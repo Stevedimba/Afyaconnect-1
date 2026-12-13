@@ -708,22 +708,36 @@ corporateRouter.post('/api/corporate/clients', (req: AuthedReq, res: Response) =
     entitlements = [],
   } = body;
 
-  if (!organization_name || !contact_person || !corporate_email || !corporate_phone) {
-    return res.status(400).json({
-      error: 'organization_name, contact_person, corporate_email, and corporate_phone are required.',
-    });
+  if (!organization_name || !String(organization_name).trim()) {
+    return res.status(400).json({ success: false, field: 'organization_name', message: 'This field is required', error: 'Organization name is required.' });
+  }
+  if (!contact_person || !String(contact_person).trim()) {
+    return res.status(400).json({ success: false, field: 'contact_person', message: 'This field is required', error: 'Contact person is required.' });
+  }
+  if (!corporate_email || !String(corporate_email).trim()) {
+    return res.status(400).json({ success: false, field: 'corporate_email', message: 'This field is required', error: 'Email is required.' });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(corporate_email).trim())) {
+    return res.status(400).json({ success: false, field: 'corporate_email', message: 'Enter a valid email address', error: 'Enter a valid email address' });
+  }
+  if (!corporate_phone || !String(corporate_phone).trim()) {
+    return res.status(400).json({ success: false, field: 'corporate_phone', message: 'This field is required', error: 'Phone number is required.' });
+  }
+  if (!/^(?:07\d{8}|\+?2547\d{8}|01\d{8}|\+?2541\d{8})$/.test(String(corporate_phone).trim().replace(/[\s()-]/g, ''))) {
+    return res.status(400).json({ success: false, field: 'corporate_phone', message: 'Enter a valid Kenyan phone number, e.g. 0712 345 678', error: 'Enter a valid Kenyan phone number, e.g. 0712 345 678' });
   }
 
   const db = ensureCorporateCollections();
   const facility = db.pharmacies.find((p) => p.id === facilityId);
   if (!facility) {
-    return res.status(404).json({ error: 'Parent facility not found.' });
+    return res.status(404).json({ success: false, message: 'Parent facility not found.', error: 'Parent facility not found.' });
   }
 
   if (isNonPharmacyFacility(facility)) {
     const gate = professionalSubscriptionEngine.checkFeatureAccess(facilityId, 'corporate_management');
     if (!gate.allowed) {
       return res.status(403).json({
+        success: false,
         error: 'FEATURE_NOT_ENTITLED',
         feature: 'corporate_management',
         upgrade_required: true,
@@ -740,8 +754,23 @@ corporateRouter.post('/api/corporate/clients', (req: AuthedReq, res: Response) =
   );
   if (duplicate) {
     return res.status(409).json({
-      error: `Corporate client "${organization_name}" already exists for ${facility.name}.`,
+      success: false,
+      field: 'organization_name',
+      code: 'DUPLICATE_IDENTIFIER',
+      message: 'This Organization Name already exists.',
+      error: 'This Organization Name already exists.',
     });
+  }
+  const dupPhone = db.corporateClients.find((c) => c.facility_id === facilityId && phonesMatch(c.corporate_phone, corporate_phone));
+  if (dupPhone) {
+    const msg = 'This phone number is already registered. Please use a different number or search for the existing record.';
+    return res.status(409).json({ success: false, field: 'corporate_phone', code: 'DUPLICATE_PHONE', message: msg, error: msg });
+  }
+  const dupEmail = db.corporateClients.find(
+    (c) => c.facility_id === facilityId && c.corporate_email.trim().toLowerCase() === String(corporate_email).trim().toLowerCase()
+  );
+  if (dupEmail) {
+    return res.status(409).json({ success: false, field: 'corporate_email', code: 'DUPLICATE_EMAIL', message: 'This email is already in use.', error: 'This email is already in use.' });
   }
 
   const now = new Date().toISOString();
@@ -1013,19 +1042,29 @@ corporateRouter.post('/api/corporate/clients/:clientId/members', (req: AuthedReq
     expiry_date,
   } = req.body || {};
 
-  if (!full_name || !phone) {
-    return res.status(400).json({ error: 'full_name and phone are required to whitelist a corporate member.' });
+  if (!full_name || !String(full_name).trim()) {
+    return res.status(400).json({ success: false, field: 'full_name', message: 'This field is required', error: 'Member full name is required.' });
+  }
+  if (!phone || !String(phone).trim()) {
+    return res.status(400).json({ success: false, field: 'phone', message: 'This field is required', error: 'Phone number is required.' });
+  }
+  if (!/^(?:07\d{8}|\+?2547\d{8}|01\d{8}|\+?2541\d{8})$/.test(String(phone).trim().replace(/[\s()-]/g, ''))) {
+    return res.status(400).json({ success: false, field: 'phone', message: 'Enter a valid Kenyan phone number, e.g. 0712 345 678', error: 'Invalid phone number.' });
+  }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+    return res.status(400).json({ success: false, field: 'email', message: 'Enter a valid email address', error: 'Enter a valid email address' });
   }
 
-  const dup = db.corporateMembers.find(
-    (m) =>
-      m.corporate_client_id === client.id &&
-      (phonesMatch(m.phone, phone) || (email && m.email && m.email.toLowerCase() === email.trim().toLowerCase()))
-  );
-  if (dup) {
-    return res.status(409).json({
-      error: `Member with this phone/email already exists in ${client.organization_name} (${dup.full_name}).`,
-    });
+  const dupPhone = db.corporateMembers.find((m) => m.corporate_client_id === client.id && phonesMatch(m.phone, phone));
+  if (dupPhone) {
+    const msg = 'This phone number is already registered. Please use a different number or search for the existing record.';
+    return res.status(409).json({ success: false, field: 'phone', code: 'DUPLICATE_PHONE', message: msg, error: msg });
+  }
+  const dupEmail = email
+    ? db.corporateMembers.find((m) => m.corporate_client_id === client.id && m.email && m.email.toLowerCase() === String(email).trim().toLowerCase())
+    : undefined;
+  if (dupEmail) {
+    return res.status(409).json({ success: false, field: 'email', code: 'DUPLICATE_EMAIL', message: 'This email is already in use.', error: 'This email is already in use.' });
   }
 
   const now = new Date().toISOString();

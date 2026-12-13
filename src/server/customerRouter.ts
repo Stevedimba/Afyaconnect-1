@@ -1448,6 +1448,52 @@ customerRouter.post('/api/customer/auth/login-password', botAuthDefenseMiddlewar
   });
 });
 
+function extractSupabaseTokenFromReq(req: Request): string | undefined {
+  const h = (req.headers['x-supabase-token'] as string | undefined)?.trim();
+  if (h) return h;
+  const auth = req.headers['authorization'];
+  if (auth && auth.startsWith('Bearer ') && auth.length > 40) {
+    return auth.slice(7).trim();
+  }
+  return undefined;
+}
+
+customerRouter.post('/api/customer/auth/ensure-patient', async (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession | undefined;
+  const supabaseToken = extractSupabaseTokenFromReq(req);
+  if (!supabaseRepository.isConfigured()) {
+    return res.json({ success: true, skipped: true });
+  }
+  const body = req.body || {};
+  const patientId = String(actor?.id || body.patient_id || '').trim();
+  if (!patientId || !isUuidString(patientId)) {
+    return res.status(400).json({ error: 'Valid patient UUID is required.' });
+  }
+  const result = await supabaseRepository.ensurePatientExistsInSupabase(
+    {
+      patient_id: patientId,
+      facility_id: String(body.facility_id || actor?.pharmacy_id || 'all'),
+      name: String(body.name || actor?.name || 'AfyaConnect Patient'),
+      phone: body.phone || actor?.phone,
+      email: body.email || actor?.email,
+      dob: body.dob,
+      gender: body.gender,
+      address: body.address,
+      county: body.county,
+    },
+    supabaseToken
+  );
+  if (!result.ok) {
+    return res.status(result.error?.code === '23505' ? 409 : 400).json({
+      error: result.error?.message || 'Failed to ensure patient record.',
+      code: result.error?.code || null,
+      details: result.error?.details || null,
+      hint: result.error?.hint || null,
+    });
+  }
+  return res.json({ success: true, created: result.created, patient: result.row });
+});
+
 /**
  * Customer OTP Passwordless Login
  */
@@ -3882,7 +3928,7 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
       customer_id: ticket.customer_id,
       category: 'order',
       title: `Out for Delivery: ${ticket.id}`,
-      message: `Your prescription package is on the way! Dispatched from ${ticket.pharmacy_name}. Assigned courier: ${ticket.assigned_courier_name || 'AfyaConnect Express Rider'}.`,
+      message: `Your prescription package is on the way! Dispatched from ${ticket.pharmacy_name}.${ticket.assigned_courier_name ? ` Assigned courier: ${ticket.assigned_courier_name}.` : ''}`,
       timestamp: now,
       read: false,
       link_tab: 'prescriptions',
@@ -3981,7 +4027,7 @@ customerRouter.post('/api/tickets/:id/pack', (req: Request, res: Response) => {
 /**
  * 9C. Attach Courier Rider & Dispatch Prescription (Delivery Tickets)
  */
-customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Response) => {
+customerRouter.post('/api/tickets/:id/attach-courier', async (req: Request, res: Response) => {
   const actor = (req as any).actor as UserSession;
   if (!isFacilityStaffRole(actor.role) && actor.role !== 'superadmin') {
     return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can attach a courier rider.' });
@@ -3994,8 +4040,13 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
     user_id = actor.id,
     user_name = actor.name,
     user_role = actor.role,
-  } = req.body;
+  } = req.body || {};
 
+  if (!courier_id) {
+    return res.status(400).json({ error: 'Please select a courier rider before confirming dispatch.' });
+  }
+
+  const supabaseToken = extractSupabaseTokenFromReq(req);
   const {
     prescriptionTickets,
     courierProfiles,
@@ -4017,30 +4068,65 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
     return res.status(400).json({ error: 'This ticket is marked for Customer Self-Pickup, not courier delivery.' });
   }
 
-  // Require an actual registered courier profile
-  const courier = courier_id
-    ? courierProfiles.find((c) => c.id === courier_id)
-    : courierProfiles.find((c) => c.status === 'active');
+  let courier = undefined;
+  if (supabaseRepository.isConfigured()) {
+    const supaCourierRes = await supabaseRepository.getCourierProfileByIdFromSupabase(
+      String(courier_id).trim(),
+      supabaseToken
+    );
+    courier = supaCourierRes.courier || undefined;
+  } else {
+    courier = courierProfiles.find((c) => c.id === courier_id);
+  }
   if (!courier) {
     return res.status(400).json({
-      error: 'No active registered courier found. Register or select a valid courier before dispatching.',
+      error: 'Selected courier profile was not found. Register or select a valid courier before dispatching.',
     });
   }
 
   const fleet = fleetPartners.find((f) => f.id === (fleet_partner_id || courier.fleet_partner_id));
-
   const ph = pharmacies.find((p) => p.id === ticket.pharmacy_id);
   const now = new Date().toISOString();
-  const deliveryTaskId = ticket.delivery_task_id || `TASK-DEL-${Date.now()}`;
+  const deliveryTaskId = ticket.delivery_task_id || ticket.order_id || `TASK-DEL-${Date.now()}`;
   const prevStatus = ticket.status;
 
-  const fleetName = (fleet as any)?.fleet_name || (fleet as any)?.company_name || courier.fleet_partner_name || 'Independent Courier';
+  const fleetName = (fleet as any)?.fleet_name || (fleet as any)?.company_name || courier.fleet_partner_name || '';
   const pickupCode = ticket.dispatch_pickup_code || Math.floor(1000 + Math.random() * 9000).toString();
   const deliveryOtp = ticket.delivery_otp || Math.floor(100000 + Math.random() * 900000).toString();
   const deliveryFee = ticket.quotation?.delivery_fee_kes ?? ph?.delivery_fee ?? 150;
   const courierFee = Math.round(deliveryFee * 0.85);
   const fleetCommission = Math.max(0, deliveryFee - courierFee);
   const tamperSeal = `SEAL-${Math.floor(100000 + Math.random() * 900000)}`;
+  const vehiclePlate = String((courier as any).vehicle_registration || (courier as any).vehicle_plate || '').trim();
+
+  if (supabaseRepository.isConfigured() && (ticket.order_id || isUuidString(ticket.id))) {
+    const supaAssign = await supabaseRepository.assignCourierToPrescriptionInSupabase(
+      {
+        prescriptionId: ticket.order_id || ticket.id,
+        courierId: courier.id,
+        courierName: courier.full_name,
+        courierPhone: courier.phone,
+        courierVehiclePlate: vehiclePlate,
+        fleetPartnerId: fleet?.id || courier.fleet_partner_id,
+        fleetPartnerName: fleetName,
+        dispatchPickupCode: pickupCode,
+        deliveryOtp,
+        notes: comments,
+        assignedBy: user_name,
+        assignedAt: now,
+        tamperSealNumber: tamperSeal,
+      },
+      supabaseToken
+    );
+    if (!supaAssign.ok && supaAssign.status !== 404) {
+      return res.status(supaAssign.status || 400).json({
+        error: supaAssign.error || 'Failed to assign courier in Supabase.',
+        code: supaAssign.code || null,
+        details: supaAssign.details || null,
+        hint: supaAssign.hint || null,
+      });
+    }
+  }
 
   const orderItems = (ticket.quotation?.items || []).map((it: any) => ({
     name: it.medicine_name,
@@ -4079,7 +4165,7 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
       patient_id: ticket.customer_id,
       patient_name: ticket.customer_name,
       patient_number: ticket.customer_id,
-      prescription_id: ticket.id,
+      prescription_id: ticket.order_id || ticket.id,
       order_number: ticket.ticket_number,
       ticket_number: ticket.ticket_number,
       order_type: 'prescription',
@@ -4092,7 +4178,7 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
       assigned_to_id: courier.id,
       assigned_to_name: courier.full_name,
       assigned_courier_name: courier.full_name,
-      courier_vehicle_plate: (courier as any).vehicle_registration || 'KMDE 482B',
+      courier_vehicle_plate: vehiclePlate || undefined,
       customer_id: ticket.customer_id,
       courier_id: courier.id,
       courier_name: courier.full_name,
@@ -4124,7 +4210,7 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
     task.assigned_to_id = courier.id;
     task.assigned_to_name = courier.full_name;
     task.assigned_courier_name = courier.full_name;
-    task.courier_vehicle_plate = (courier as any).vehicle_registration || 'KMDE 482B';
+    task.courier_vehicle_plate = vehiclePlate || undefined;
     task.fleet_partner_id = fleet?.id || courier.fleet_partner_id || '';
     task.fleet_partner_name = fleetName;
     task.pharmacy_name = ph?.name || ticket.pharmacy_name;
@@ -4158,15 +4244,15 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
     user_role,
     previous_status: prevStatus,
     new_status: 'OUT FOR DELIVERY',
-    comments: `Courier rider attached: ${courier.full_name} (${courier.phone}) from ${fleetName}. Task ID: ${deliveryTaskId}. Rider Handover OTP: ${pickupCode}.${comments ? ` Notes: ${comments}` : ''}`,
+    comments: `Courier rider attached: ${courier.full_name}${courier.phone ? ` (${courier.phone})` : ''}${fleetName ? ` from ${fleetName}` : ''}. Task ID: ${deliveryTaskId}. Rider Handover OTP: ${pickupCode}.${comments ? ` Notes: ${comments}` : ''}`,
   });
 
   customerNotifications.unshift({
     id: `notif-${Date.now()}`,
     customer_id: ticket.customer_id,
     category: 'order',
-    title: `Out for Delivery: ${ticket.id}`,
-    message: `Your prescription package has been dispatched from ${ticket.pharmacy_name}. Assigned Rider: ${courier.full_name} (${courier.phone}) · Plate: ${(courier as any).vehicle_registration || 'KMDE 482B'}. Delivery Confirmation OTP: ${deliveryOtp}.`,
+    title: `Courier Assigned: ${ticket.id}`,
+    message: `Your prescription package from ${ticket.pharmacy_name} has been assigned to ${courier.full_name}${courier.phone ? ` (${courier.phone})` : ''}${vehiclePlate ? ` · Plate: ${vehiclePlate}` : ''}. Delivery Confirmation OTP: ${deliveryOtp}.`,
     timestamp: now,
     read: false,
     reference_id: ticket.id,
@@ -4178,7 +4264,7 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
 
   res.json({
     success: true,
-    message: `Courier rider attached and consignment marked OUT FOR DELIVERY. Rider Pickup OTP: ${pickupCode}`,
+    message: `Courier rider assigned (${courier.full_name}). Delivery OTP: ${deliveryOtp}`,
     ticket,
     delivery_task: task,
   });
@@ -4546,42 +4632,35 @@ customerRouter.post('/api/tickets/:id/verify-pickup', (req: Request, res: Respon
 /**
  * 9E. List Available Couriers & Fleet Partners for Dispatch (Filtered by Pharmacy Assignment)
  */
-customerRouter.get('/api/couriers/available', (req: Request, res: Response) => {
-  const requestedPharmacyId = (req.query.pharmacy_id as string) || (req.headers['x-pharmacy-id'] as string);
-  const userRole = req.headers['x-user-role'] as string;
+customerRouter.get('/api/couriers/available', async (req: Request, res: Response) => {
+  const supabaseToken = extractSupabaseTokenFromReq(req);
+
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.getCourierProfilesFromSupabase(supabaseToken);
+    if (supaRes.error) {
+      return res.status(400).json({
+        success: false,
+        couriers: [],
+        fleets: [],
+        error: supaRes.error,
+        code: supaRes.code || null,
+        details: supaRes.details || null,
+        hint: supaRes.hint || null,
+      });
+    }
+    return res.json({
+      success: true,
+      couriers: supaRes.couriers,
+      fleets: [],
+    });
+  }
+
   const { courierProfiles, fleetPartners } = getCustomerCollections();
-
-  const matchesPharmacy = (assignedIds?: string[], createdByPharm?: string) => {
-    if (!requestedPharmacyId || userRole === 'superadmin') return true;
-    if (createdByPharm === requestedPharmacyId) return true;
-    if (!assignedIds || assignedIds.length === 0) return true; // Global / unassigned pool
-    return assignedIds.includes(requestedPharmacyId) || assignedIds.includes('all');
-  };
-
-  const activeFleets = fleetPartners.filter(
-    (f) => f.status === 'active' && matchesPharmacy(f.assigned_pharmacy_ids, f.created_by_pharmacy_id)
-  );
-  const activeFleetIds = new Set(activeFleets.map((f) => f.id));
-
-  const filteredCouriers = courierProfiles.filter((c) => {
-    if (c.status !== 'active') return false;
-    if (!requestedPharmacyId || userRole === 'superadmin') return true;
-    if (c.assigned_pharmacy_ids && c.assigned_pharmacy_ids.length > 0) {
-      return c.assigned_pharmacy_ids.includes(requestedPharmacyId) || c.assigned_pharmacy_ids.includes('all');
-    }
-    if (c.created_by_pharmacy_id === requestedPharmacyId) return true;
-    if (c.fleet_partner_id && activeFleetIds.has(c.fleet_partner_id)) return true;
-    const fleet = fleetPartners.find((f) => f.id === c.fleet_partner_id);
-    if (fleet && fleet.assigned_pharmacy_ids && fleet.assigned_pharmacy_ids.length > 0) {
-      return fleet.assigned_pharmacy_ids.includes(requestedPharmacyId) || fleet.assigned_pharmacy_ids.includes('all');
-    }
-    return true;
-  });
-
-  res.json({
+  const activeCouriers = courierProfiles.filter((c) => c.status === 'active');
+  return res.json({
     success: true,
-    couriers: filteredCouriers,
-    fleets: activeFleets,
+    couriers: activeCouriers,
+    fleets: fleetPartners.filter((f) => f.status === 'active'),
   });
 });
 
@@ -5404,10 +5483,15 @@ customerRouter.get('/api/customer/orders', async (req: Request, res: Response) =
           ...(localShadow || {}),
           ...supaOrd,
           // Preserve local ticket/delivery fields if absent on prescriptions row
-          ticket_id: localShadow?.ticket_id,
-          delivery_task_id: localShadow?.delivery_task_id,
+          ticket_id: supaOrd.ticket_id ?? localShadow?.ticket_id,
+          delivery_task_id: supaOrd.delivery_task_id || localShadow?.delivery_task_id,
           pickup_verification_code: localShadow?.pickup_verification_code,
-          delivery_otp: localShadow?.delivery_otp,
+          delivery_otp: supaOrd.delivery_otp || localShadow?.delivery_otp,
+          dispatch_pickup_code: supaOrd.dispatch_pickup_code || localShadow?.dispatch_pickup_code,
+          assigned_courier_id: supaOrd.assigned_courier_id || localShadow?.assigned_courier_id,
+          assigned_courier_name: supaOrd.assigned_courier_name || localShadow?.assigned_courier_name,
+          assigned_courier_phone: supaOrd.assigned_courier_phone || localShadow?.assigned_courier_phone,
+          delivery_status: supaOrd.delivery_status || localShadow?.delivery_status,
           pharmacy_name: supaOrd.pharmacy_name || localShadow?.pharmacy_name,
         });
       }
@@ -6359,7 +6443,7 @@ customerRouter.post('/api/customer/orders/:id/pay', async (req: Request, res: Re
 /**
  * OTC Order: Pharmacy Attach Courier Rider & Create Synchronized DeliveryTask
  */
-customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/orders/:id/attach-courier', async (req: Request, res: Response) => {
   const actor = (req as any).actor as UserSession;
   if (!isFacilityStaffRole(actor.role) && actor.role !== 'superadmin') {
     return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can attach a courier rider.' });
@@ -6372,6 +6456,11 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
     user_name = actor.name,
   } = req.body || {};
 
+  if (!courier_id) {
+    return res.status(400).json({ error: 'Please select a courier rider before confirming dispatch.' });
+  }
+
+  const supabaseToken = extractSupabaseTokenFromReq(req);
   const {
     customerOrders,
     courierProfiles,
@@ -6382,7 +6471,14 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
     courierNotifications,
   } = getCustomerCollections();
 
-  const order = customerOrders.find((o) => o.id === id || o.order_number === id);
+  let order = customerOrders.find((o) => o.id === id || o.order_number === id || o.prescription_id === id);
+  if (!order && supabaseRepository.isConfigured()) {
+    const supaLookup = await supabaseRepository.getPrescriptionByIdOrCodeFromSupabase(id, supabaseToken);
+    if (supaLookup.row) {
+      order = supabaseRepository.mapPrescriptionAndTxnToCustomerOrder(supaLookup.row, supaLookup.txn);
+      customerOrders.unshift(order);
+    }
+  }
   if (!order) {
     return res.status(404).json({ error: 'Customer order not found.' });
   }
@@ -6393,13 +6489,25 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
     return res.status(400).json({ error: 'This order is marked for In-Store Collection, not courier delivery.' });
   }
 
-  const courier = courierProfiles.find((c) => c.id === courier_id) || courierProfiles[0];
+  let courier = undefined;
+  if (supabaseRepository.isConfigured()) {
+    const supaCourierRes = await supabaseRepository.getCourierProfileByIdFromSupabase(
+      String(courier_id).trim(),
+      supabaseToken
+    );
+    if (supaCourierRes.error) {
+      return res.status(400).json({ error: supaCourierRes.error, code: supaCourierRes.code || null });
+    }
+    courier = supaCourierRes.courier || undefined;
+  } else {
+    courier = courierProfiles.find((c) => c.id === courier_id);
+  }
   if (!courier) {
-    return res.status(400).json({ error: 'No active courier rider available to attach.' });
+    return res.status(400).json({ error: 'Selected courier was not found in public.profiles (role = courier).' });
   }
 
   const fleet = fleetPartners.find((f) => f.id === (fleet_partner_id || courier.fleet_partner_id));
-  const fleetName = fleet?.fleet_name || courier.fleet_partner_name || 'Express Logistics';
+  const fleetName = fleet?.fleet_name || courier.fleet_partner_name || '';
   const ph = pharmacies.find((p) => p.id === order.pharmacy_id);
   const now = new Date().toISOString();
 
@@ -6409,6 +6517,42 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
   const courierFee = Math.round(deliveryFee * 0.85);
   const fleetCommission = Math.max(0, deliveryFee - courierFee);
   const tamperSeal = `SEAL-${Math.floor(100000 + Math.random() * 900000)}`;
+  const vehiclePlate = String((courier as any).vehicle_registration || (courier as any).vehicle_plate || '').trim();
+
+  const prescriptionId = order.prescription_id || order.id;
+  if (supabaseRepository.isConfigured()) {
+    const supaAssign = await supabaseRepository.assignCourierToPrescriptionInSupabase(
+      {
+        prescriptionId,
+        courierId: courier.id,
+        courierName: courier.full_name,
+        courierPhone: courier.phone,
+        courierVehiclePlate: vehiclePlate,
+        fleetPartnerId: fleet?.id || courier.fleet_partner_id,
+        fleetPartnerName: fleetName,
+        dispatchPickupCode: pickupCode,
+        deliveryOtp,
+        notes,
+        assignedBy: user_name,
+        assignedAt: now,
+        tamperSealNumber: tamperSeal,
+      },
+      supabaseToken
+    );
+
+    if (!supaAssign.ok) {
+      return res.status(supaAssign.status || 400).json({
+        error: supaAssign.error || 'Failed to persist courier assignment in Supabase.',
+        code: supaAssign.code || null,
+        details: supaAssign.details || null,
+        hint: supaAssign.hint || null,
+      });
+    }
+    if (supaAssign.order) {
+      Object.assign(order, supaAssign.order);
+    }
+  }
+
   const orderItems = (order.items || []).map((it: any) => ({
     name: it.brand_name || it.medicine_name || 'Medication',
     strength: it.strength,
@@ -6418,8 +6562,10 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
     total_kes: it.total_kes ?? it.total_price,
   }));
 
-  let task = deliveryTasks.find((t) => t.id === order.delivery_task_id || t.order_id === order.id);
-  const taskId = task?.id || `TASK-ORD-${Date.now()}`;
+  let task = deliveryTasks.find(
+    (t) => t.id === order.delivery_task_id || t.order_id === order.id || t.prescription_id === prescriptionId
+  );
+  const taskId = supabaseRepository.isConfigured() ? prescriptionId : (task?.id || `TASK-ORD-${Date.now()}`);
 
   order.assigned_courier_id = courier.id;
   order.assigned_courier_name = courier.full_name;
@@ -6430,7 +6576,9 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
   order.dispatch_pickup_code = pickupCode;
   order.delivery_otp = deliveryOtp;
   if (!order.delivery_otp_generated_at) order.delivery_otp_generated_at = now;
-  order.status = 'dispatched';
+  order.status = 'assigned';
+  (order as any).delivery_status = 'assigned';
+  (order as any).assigned_at = now;
   order.updated_at = now;
 
   if (!task) {
@@ -6445,6 +6593,7 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
       patient_id: order.customer_id,
       patient_name: order.customer_name || 'Customer',
       customer_id: order.customer_id,
+      prescription_id: prescriptionId,
       order_id: order.id,
       order_number: order.order_number || order.id,
       order_type: order.order_type || 'otc',
@@ -6457,7 +6606,7 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
       assigned_to_id: courier.id,
       assigned_to_name: courier.full_name,
       assigned_courier_name: courier.full_name,
-      courier_vehicle_plate: courier.vehicle_registration || 'KMDE 482B',
+      courier_vehicle_plate: vehiclePlate || undefined,
       courier_id: courier.id,
       courier_name: courier.full_name,
       courier_phone: courier.phone,
@@ -6481,11 +6630,14 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
     } as any;
     deliveryTasks.unshift(task!);
   } else {
+    task.prescription_id = prescriptionId;
     task.courier_id = courier.id;
     task.courier_name = courier.full_name;
     task.courier_phone = courier.phone;
+    task.assigned_to_id = courier.id;
+    task.assigned_to_name = courier.full_name;
     task.assigned_courier_name = courier.full_name;
-    task.courier_vehicle_plate = courier.vehicle_registration || 'KMDE 482B';
+    task.courier_vehicle_plate = vehiclePlate || undefined;
     task.fleet_partner_id = fleet?.id || courier.fleet_partner_id;
     task.fleet_partner_name = fleetName;
     task.pharmacy_name = ph?.name || order.pharmacy_name;
@@ -6514,7 +6666,7 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
     customer_id: order.customer_id,
     category: 'order',
     title: `Courier Assigned: ${order.order_number || order.id}`,
-    message: `${courier.full_name} (${courier.phone}) has been assigned to deliver your order from ${order.pharmacy_name}. Delivery OTP: ${deliveryOtp}.`,
+    message: `${courier.full_name}${courier.phone ? ` (${courier.phone})` : ''} has been assigned to deliver your order from ${order.pharmacy_name || 'the dispensary'}. Delivery OTP: ${deliveryOtp}.`,
     timestamp: now,
     read: false,
     reference_id: order.id,
@@ -6533,7 +6685,7 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
   storageManager.saveImmediate();
   res.json({
     success: true,
-    message: `Courier ${courier.full_name} attached to order ${order.order_number || order.id}. Rider Pickup OTP: ${pickupCode}`,
+    message: `Courier ${courier.full_name} assigned to order ${order.order_number || order.id} (status: assigned).`,
     order,
     delivery_task: task,
   });
@@ -6542,12 +6694,20 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
 /**
  * OTC Order: Pharmacy Generate Pickup / Rider Dispatch OTP
  */
-customerRouter.post('/api/customer/orders/:id/generate-pickup-otp', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/orders/:id/generate-pickup-otp', async (req: Request, res: Response) => {
   const { id } = req.params;
   const { user_name = 'Dispensary Staff' } = req.body || {};
+  const supabaseToken = extractSupabaseTokenFromReq(req);
   const { customerOrders, deliveryTasks, customerNotifications, pharmacies } = getCustomerCollections();
 
-  const order = customerOrders.find((o) => o.id === id || o.order_number === id);
+  let order = customerOrders.find((o) => o.id === id || o.order_number === id || o.prescription_id === id);
+  if (!order && supabaseRepository.isConfigured()) {
+    const supaLookup = await supabaseRepository.getPrescriptionByIdOrCodeFromSupabase(id, supabaseToken);
+    if (supaLookup.row) {
+      order = supabaseRepository.mapPrescriptionAndTxnToCustomerOrder(supaLookup.row, supaLookup.txn);
+      customerOrders.unshift(order);
+    }
+  }
   if (!order) return res.status(404).json({ error: 'Order not found.' });
 
   const now = new Date().toISOString();
@@ -6556,6 +6716,14 @@ customerRouter.post('/api/customer/orders/:id/generate-pickup-otp', (req: Reques
     order.pickup_verification_code = pin;
     order.pickup_verification_status = 'unverified';
     order.updated_at = now;
+
+    if (supabaseRepository.isConfigured()) {
+      await supabaseRepository.updatePrescriptionOtpFieldsInSupabase(
+        order.prescription_id || order.id,
+        { dispatch_pickup_code: pin },
+        supabaseToken
+      );
+    }
 
     customerNotifications.unshift({
       id: `notif-${Date.now()}`,
@@ -6584,10 +6752,18 @@ customerRouter.post('/api/customer/orders/:id/generate-pickup-otp', (req: Reques
   order.dispatch_pickup_code = pickupCode;
   order.updated_at = now;
 
+  if (supabaseRepository.isConfigured()) {
+    await supabaseRepository.updatePrescriptionOtpFieldsInSupabase(
+      order.prescription_id || order.id,
+      { dispatch_pickup_code: pickupCode },
+      supabaseToken
+    );
+  }
+
   let task = deliveryTasks.find((t) => t.id === order.delivery_task_id || t.order_id === order.id);
   if (!task) {
     const ph = pharmacies.find((p) => p.id === order.pharmacy_id);
-    const taskId = `TASK-ORD-${Date.now()}`;
+    const taskId = supabaseRepository.isConfigured() ? (order.prescription_id || order.id) : `TASK-ORD-${Date.now()}`;
     const orderItems = (order.items || []).map((it: any) => ({
       name: it.brand_name || it.medicine_name || 'Medication',
       strength: it.strength,
@@ -6609,6 +6785,7 @@ customerRouter.post('/api/customer/orders/:id/generate-pickup-otp', (req: Reques
       patient_id: order.customer_id,
       patient_name: order.customer_name || 'Customer',
       customer_id: order.customer_id,
+      prescription_id: order.prescription_id || order.id,
       order_id: order.id,
       order_number: order.order_number || order.id,
       order_type: order.order_type || 'otc',
@@ -6618,14 +6795,14 @@ customerRouter.post('/api/customer/orders/:id/generate-pickup-otp', (req: Reques
       recipient_name: order.customer_name || 'Customer',
       delivery_address: order.delivery_address || 'Customer Address',
       contact_phone: order.contact_phone || order.customer_phone || '',
-      assigned_to_id: order.assigned_courier_id || 'pending',
-      assigned_to_name: order.assigned_courier_name || 'Awaiting Courier',
+      assigned_to_id: order.assigned_courier_id || '',
+      assigned_to_name: order.assigned_courier_name || '',
       courier_id: order.assigned_courier_id,
       courier_name: order.assigned_courier_name,
       courier_phone: order.assigned_courier_phone,
       task_type: 'delivery',
       priority: 'normal',
-      status: order.assigned_courier_id ? 'assigned' : 'pending',
+      status: order.assigned_courier_id ? ((order.status as any) || 'assigned') : 'pending',
       scheduled_date: now.slice(0, 10),
       delivery_fee_kes: deliveryFee,
       courier_fee_kes: courierFee,
@@ -6661,12 +6838,20 @@ customerRouter.post('/api/customer/orders/:id/generate-pickup-otp', (req: Reques
 /**
  * OTC Order: Pharmacy Validate In-Store Pickup OTP OR Rider Dispatch Handover OTP
  */
-customerRouter.post('/api/customer/orders/:id/validate-pickup-otp', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/orders/:id/validate-pickup-otp', async (req: Request, res: Response) => {
   const { id } = req.params;
   const { pickup_code, id_document_number, collector_name, user_name = 'Dispensary Staff' } = req.body || {};
+  const supabaseToken = extractSupabaseTokenFromReq(req);
   const { customerOrders, deliveryTasks, customerNotifications } = getCustomerCollections();
 
-  const order = customerOrders.find((o) => o.id === id || o.order_number === id);
+  let order = customerOrders.find((o) => o.id === id || o.order_number === id || o.prescription_id === id);
+  if (!order && supabaseRepository.isConfigured()) {
+    const supaLookup = await supabaseRepository.getPrescriptionByIdOrCodeFromSupabase(id, supabaseToken);
+    if (supaLookup.row) {
+      order = supabaseRepository.mapPrescriptionAndTxnToCustomerOrder(supaLookup.row, supaLookup.txn);
+      customerOrders.unshift(order);
+    }
+  }
   if (!order) return res.status(404).json({ error: 'Order not found.' });
   if (!pickup_code || !pickup_code.toString().trim()) {
     return res.status(400).json({ error: 'OTP code is required for verification.' });
@@ -6676,7 +6861,7 @@ customerRouter.post('/api/customer/orders/:id/validate-pickup-otp', (req: Reques
   const now = new Date().toISOString();
 
   if (order.delivery_type === 'collection' || order.delivery_type === 'pickup') {
-    const expected = (order.pickup_verification_code || '').toString().trim();
+    const expected = (order.pickup_verification_code || order.dispatch_pickup_code || '').toString().trim();
     if (!expected) {
       return res.status(400).json({ error: 'No In-Store Pickup OTP generated yet. Generate one first.' });
     }
@@ -6690,6 +6875,14 @@ customerRouter.post('/api/customer/orders/:id/validate-pickup-otp', (req: Reques
     order.status = 'completed';
     order.completed_at = now;
     order.updated_at = now;
+
+    if (supabaseRepository.isConfigured()) {
+      await supabaseRepository.updatePrescriptionOtpFieldsInSupabase(
+        order.prescription_id || order.id,
+        { status: 'completed' },
+        supabaseToken
+      );
+    }
 
     customerNotifications.unshift({
       id: `notif-${Date.now()}`,
@@ -6717,13 +6910,22 @@ customerRouter.post('/api/customer/orders/:id/validate-pickup-otp', (req: Reques
     return res.status(400).json({ error: `Invalid Rider Dispatch OTP (${entered}).` });
   }
 
-  order.status = 'dispatched';
+  order.status = 'picked_up';
+  order.delivery_status = 'picked_up';
   order.updated_at = now;
   if (task) {
-    task.status = 'out_for_delivery';
+    task.status = 'picked_up';
     task.picked_up_at = now;
     task.pickup_code_verified_at = now;
     task.pickup_code_verified_by = user_name;
+  }
+
+  if (supabaseRepository.isConfigured()) {
+    await supabaseRepository.updatePrescriptionOtpFieldsInSupabase(
+      order.prescription_id || order.id,
+      { status: 'picked_up' },
+      supabaseToken
+    );
   }
 
   syncLinkedRecords({ source: 'order', orderId: order.id, ticketId: order.ticket_id, deliveryTaskId: task?.id, actorName: user_name, actorRole: 'pharmacist' });
@@ -6732,19 +6934,27 @@ customerRouter.post('/api/customer/orders/:id/validate-pickup-otp', (req: Reques
     success: true,
     order,
     delivery_task: task,
-    message: 'Rider Dispatch Handover OTP validated. Package released to courier.',
+    message: 'Rider Dispatch Handover OTP validated. Package released to courier (picked_up).',
   });
 });
 
 /**
  * OTC Order: Customer Generate / Regenerate Delivery Confirmation OTP (for Rider POD)
  */
-customerRouter.post('/api/customer/orders/:id/generate-delivery-otp', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/orders/:id/generate-delivery-otp', async (req: Request, res: Response) => {
   const { id } = req.params;
   const { user_name = 'Customer' } = req.body || {};
+  const supabaseToken = extractSupabaseTokenFromReq(req);
   const { customerOrders, deliveryTasks, customerNotifications } = getCustomerCollections();
 
-  const order = customerOrders.find((o) => o.id === id || o.order_number === id);
+  let order = customerOrders.find((o) => o.id === id || o.order_number === id || o.prescription_id === id);
+  if (!order && supabaseRepository.isConfigured()) {
+    const supaLookup = await supabaseRepository.getPrescriptionByIdOrCodeFromSupabase(id, supabaseToken);
+    if (supaLookup.row) {
+      order = supabaseRepository.mapPrescriptionAndTxnToCustomerOrder(supaLookup.row, supaLookup.txn);
+      customerOrders.unshift(order);
+    }
+  }
   if (!order) return res.status(404).json({ error: 'Order not found.' });
 
   const now = new Date().toISOString();
@@ -6752,6 +6962,14 @@ customerRouter.post('/api/customer/orders/:id/generate-delivery-otp', (req: Requ
   order.delivery_otp = newOtp;
   order.delivery_otp_generated_at = now;
   order.updated_at = now;
+
+  if (supabaseRepository.isConfigured()) {
+    await supabaseRepository.updatePrescriptionOtpFieldsInSupabase(
+      order.prescription_id || order.id,
+      { delivery_otp: newOtp },
+      supabaseToken
+    );
+  }
 
   const task = deliveryTasks.find((t) => t.id === order.delivery_task_id || t.order_id === order.id);
   if (task) {

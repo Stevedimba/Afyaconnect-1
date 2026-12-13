@@ -1,6 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { X, Truck, Phone, Mail, Shield, MapPin, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { X, Truck, Phone, Mail, Shield, MapPin, CheckCircle2, Loader2 } from 'lucide-react';
 import { CourierPartner, PharmacyBranch } from '../../types';
+import { api } from '../../services/api';
+import {
+  useCreateForm,
+  checkProfileDuplicatesInSupabase,
+  emitAppToast,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CourierModalProps {
   isOpen: boolean;
@@ -10,6 +23,14 @@ interface CourierModalProps {
   pharmacyId: string;
   branches?: PharmacyBranch[];
 }
+
+type CourierModalField =
+  | 'name'
+  | 'phone'
+  | 'email'
+  | 'vehicle_plate'
+  | 'national_id'
+  | 'suspension_reason';
 
 const EMPTY_BRANCHES: PharmacyBranch[] = [];
 
@@ -22,6 +43,7 @@ export const CourierModal: React.FC<CourierModalProps> = ({
   branches = EMPTY_BRANCHES,
 }) => {
   const isEdit = !!courier;
+  const form = useCreateForm<CourierModalField>({ identifierLabel: 'Vehicle Plate / ID' });
 
   const [formData, setFormData] = useState({
     name: '',
@@ -38,8 +60,6 @@ export const CourierModal: React.FC<CourierModalProps> = ({
     notes: '',
   });
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const defaultBranchId = branches[0]?.id || '';
 
   useEffect(() => {
@@ -75,43 +95,50 @@ export const CourierModal: React.FC<CourierModalProps> = ({
         notes: '',
       });
     }
-    setError(null);
-  }, [courier, isOpen, defaultBranchId]);
+    form.resetFormState();
+  }, [courier, isOpen, defaultBranchId, form.resetFormState]);
 
   if (!isOpen) return null;
 
-  const validateKenyanPhone = (phone: string) => {
-    const cleaned = phone.replace(/[\s-]/g, '');
-    return /^(\+?254|0)[17]\d{8}$/.test(cleaned);
+  const handleClose = () => {
+    form.resetFormState();
+    onClose();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    if (form.isSubmitting) return;
 
-    if (!formData.name.trim()) {
-      setError('Courier full name or logistics company name is required.');
-      return;
-    }
+    const cleanName = formData.name.trim();
+    const cleanPhone = formData.phone.trim();
+    const cleanEmail = formData.email.trim().toLowerCase();
 
-    if (!formData.phone.trim()) {
-      setError('A valid contact phone number is required.');
-      return;
-    }
+    const valid = form.validateFields([
+      { field: 'name', value: cleanName, required: true },
+      { field: 'phone', value: cleanPhone, required: true, type: 'phone' },
+      ...(cleanEmail ? [{ field: 'email' as const, value: cleanEmail, type: 'email' as const }] : []),
+      ...(formData.status === 'suspended'
+        ? [{ field: 'suspension_reason' as const, value: formData.suspension_reason, required: true }]
+        : []),
+    ]);
 
-    if (!validateKenyanPhone(formData.phone)) {
-      setError('Please provide a valid Kenyan phone number (e.g. +254 712 345 678 or 0712345678).');
-      return;
-    }
+    if (!valid) return;
 
-    if (formData.status === 'suspended' && !formData.suspension_reason.trim()) {
-      setError('A suspension reason is mandatory when setting courier status to suspended.');
-      return;
-    }
+    await form.runSubmit(async () => {
+      if (!isEdit) {
+        const dup = await checkProfileDuplicatesInSupabase({
+          phone: cleanPhone,
+          email: cleanEmail || undefined,
+          roleFilter: 'courier',
+        });
+        if (dup.duplicateField) {
+          const dupErr: any = new Error(dup.message || FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+          dupErr.field = dup.duplicateField;
+          dupErr.code = dup.duplicateField === 'phone' ? 'DUPLICATE_PHONE' : 'DUPLICATE_EMAIL';
+          throw dupErr;
+        }
+      }
 
-    setIsSubmitting(true);
-
-    try {
       const zones = formData.coverage_zones_text
         .split(',')
         .map((z) => z.trim())
@@ -120,10 +147,10 @@ export const CourierModal: React.FC<CourierModalProps> = ({
       const selectedBranch = branches.find((b) => b.id === formData.assigned_branch_id);
 
       const payload: Partial<CourierPartner> = {
-        name: formData.name.trim(),
+        name: cleanName,
         courier_type: formData.courier_type,
-        phone: formData.phone.trim(),
-        email: formData.email.trim() || undefined,
+        phone: cleanPhone,
+        email: cleanEmail || undefined,
         vehicle_type: formData.vehicle_type,
         vehicle_plate: formData.vehicle_plate.trim().toUpperCase() || undefined,
         national_id: formData.national_id.trim() || undefined,
@@ -136,23 +163,25 @@ export const CourierModal: React.FC<CourierModalProps> = ({
         notes: formData.notes.trim() || undefined,
       };
 
-      // Call API
-      const res = isEdit && courier
-        ? await (await import('../../services/api')).api.updateCourier(pharmacyId, courier.id, payload)
-        : await (await import('../../services/api')).api.createCourier(pharmacyId, payload);
+      const res =
+        isEdit && courier
+          ? await api.updateCourier(pharmacyId, courier.id, payload)
+          : await api.createCourier(pharmacyId, payload);
 
       if (res.success && res.courier) {
+        emitAppToast(
+          isEdit
+            ? `Courier ${res.courier.name} updated successfully`
+            : `Courier ${res.courier.name} created successfully`,
+          'success'
+        );
         onSaved(res.courier);
+        form.resetFormState();
         onClose();
       } else {
-        throw new Error(res.message || 'Operation failed');
+        throw new Error(res.message || FRIENDLY_FORM_ERRORS.UNKNOWN);
       }
-    } catch (err: any) {
-      console.error('[CourierModal] Save error:', err);
-      setError(err.message || 'Failed to save courier details. Please verify your inputs.');
-    } finally {
-      setIsSubmitting(false);
-    }
+    });
   };
 
   return (
@@ -178,18 +207,24 @@ export const CourierModal: React.FC<CourierModalProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={(e) => {
-                const form = (e.currentTarget.closest('.bg-white') as HTMLElement)?.querySelector('form');
-                if (form) form.requestSubmit();
+              onClick={() => {
+                if (!form.isSubmitting) {
+                  form.formRef.current?.requestSubmit();
+                }
               }}
-              disabled={isSubmitting}
+              disabled={form.isSubmitting}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-xs shadow-xs transition-colors cursor-pointer disabled:opacity-50"
             >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{isEdit ? 'Save' : 'Register'}</span>
+              {form.isSubmitting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              )}
+              <span>{form.isSubmitting ? 'Saving...' : isEdit ? 'Save' : 'Register'}</span>
             </button>
             <button
-              onClick={onClose}
+              type="button"
+              onClick={handleClose}
               className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/50 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -198,257 +233,297 @@ export const CourierModal: React.FC<CourierModalProps> = ({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <form ref={form.formRef} onSubmit={handleSubmit} noValidate className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4 text-xs">
-          {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-              <div className="text-xs font-medium leading-relaxed">{error}</div>
-            </div>
-          )}
+            <FormBannerError message={form.fieldErrors.form} />
 
-          {/* Row 1: Name and Courier Type */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Courier / Partner Name <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                placeholder="Enter courier or fleet partner name"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Courier Operational Model <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={formData.courier_type}
-                onChange={(e) =>
-                  setFormData({ ...formData, courier_type: e.target.value as CourierPartner['courier_type'] })
-                }
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
-              >
-                <option value="in_house_rider">In-House Dedicated Rider</option>
-                <option value="pharmacy_assistant">Pharmacy Clinical Assistant / Dispenser</option>
-                <option value="third_party_logistics">Third-Party Logistics (3PL Agency)</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Row 2: Phone & Email */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Contact Phone <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
-                <input
-                  type="text"
-                  placeholder="+254 712 345 678"
-                  value={formData.phone}
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 font-mono bg-white"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Email Address (Optional)</label>
-              <div className="relative">
-                <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
-                <input
-                  type="email"
-                  placeholder="courier@logistics.co.ke"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Row 3: Vehicle Type, Vehicle Plate & National ID */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Vehicle Mode</label>
-              <select
-                value={formData.vehicle_type}
-                onChange={(e) =>
-                  setFormData({ ...formData, vehicle_type: e.target.value as any })
-                }
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
-              >
-                <option value="motorcycle">Motorcycle (Boda Boda)</option>
-                <option value="van">Delivery Van</option>
-                <option value="car">Small Car</option>
-                <option value="bicycle">Bicycle</option>
-                <option value="foot">Walking / Foot Courier</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Vehicle Plate / Reg #</label>
-              <input
-                type="text"
-                placeholder="e.g. KMD 482B"
-                value={formData.vehicle_plate}
-                onChange={(e) => setFormData({ ...formData, vehicle_plate: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 uppercase font-mono bg-white"
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">National ID / License #</label>
-              <input
-                type="text"
-                placeholder="e.g. 29384756"
-                value={formData.national_id}
-                onChange={(e) => setFormData({ ...formData, national_id: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 font-mono bg-white"
-              />
-            </div>
-          </div>
-
-          {/* Row 4: Coverage Zones & Branch */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Operational Coverage Zones (Comma-separated)
-              </label>
-              <div className="relative">
-                <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
-                <input
-                  type="text"
-                  placeholder="e.g. Nairobi CBD, Westlands, Kilimani"
-                  value={formData.coverage_zones_text}
-                  onChange={(e) => setFormData({ ...formData, coverage_zones_text: e.target.value })}
-                  className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Assigned Branch Base</label>
-              <select
-                value={formData.assigned_branch_id}
-                onChange={(e) => setFormData({ ...formData, assigned_branch_id: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
-              >
-                <option value="">All Branches / Main Dispensary</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name} ({b.county || b.address})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Row 5: Operational Status & Suspension */}
-          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
-            <div className="flex items-center justify-between">
+            {/* Row 1: Name and Courier Type */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <div className="font-semibold text-slate-900 text-xs flex items-center gap-1.5">
-                  <Shield className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Fleet Operational Status</span>
-                </div>
-                <div className="text-[11px] text-slate-500">
-                  Suspended couriers cannot be dispatched new delivery orders
-                </div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Courier / Partner Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  name="name"
+                  type="text"
+                  placeholder="Enter courier or fleet partner name"
+                  value={formData.name}
+                  onChange={(e) => {
+                    setFormData({ ...formData, name: e.target.value });
+                    form.clearFieldError('name');
+                  }}
+                  className={getInputErrorClass(
+                    form.fieldErrors.name,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 text-slate-900',
+                    'border-slate-300 bg-white focus:ring-emerald-500/20 focus:border-emerald-500'
+                  )}
+                />
+                <FormFieldError message={form.fieldErrors.name} />
               </div>
 
-              <div className="flex items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="status"
-                    checked={formData.status === 'active'}
-                    onChange={() => setFormData({ ...formData, status: 'active', suspension_reason: '' })}
-                    className="text-emerald-600 focus:ring-emerald-500 h-3.5 w-3.5"
-                  />
-                  <span className="font-semibold text-emerald-800 text-xs">Active</span>
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Courier Operational Model <span className="text-rose-500">*</span>
                 </label>
-
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="status"
-                    checked={formData.status === 'suspended'}
-                    onChange={() => setFormData({ ...formData, status: 'suspended' })}
-                    className="text-rose-600 focus:ring-rose-500 h-3.5 w-3.5"
-                  />
-                  <span className="font-semibold text-rose-800 text-xs">Suspended</span>
-                </label>
+                <select
+                  value={formData.courier_type}
+                  onChange={(e) =>
+                    setFormData({ ...formData, courier_type: e.target.value as CourierPartner['courier_type'] })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
+                >
+                  <option value="in_house_rider">In-House Dedicated Rider</option>
+                  <option value="pharmacy_assistant">Pharmacy Clinical Assistant / Dispenser</option>
+                  <option value="third_party_logistics">Third-Party Logistics (3PL Agency)</option>
+                </select>
               </div>
             </div>
 
-            {formData.status === 'suspended' && (
-              <div className="pt-2 border-t border-slate-200/80">
-                <label className="block text-rose-800 font-semibold mb-1">
-                  Suspension Reason <span className="text-rose-500">*</span>
+            {/* Row 2: Phone & Email */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Contact Phone <span className="text-rose-500">*</span>
                 </label>
-                <input
-                  type="text"
-                  placeholder="e.g. License renewal pending, conduct review, or vehicle repair"
-                  value={formData.suspension_reason}
-                  onChange={(e) => setFormData({ ...formData, suspension_reason: e.target.value })}
-                  className="w-full px-3 py-2 border border-rose-300 rounded-lg text-rose-900 bg-rose-50/50 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
-                  required
-                />
+                <div className="relative">
+                  <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+                  <input
+                    name="phone"
+                    type="tel"
+                    placeholder="0712 345 678"
+                    value={formData.phone}
+                    onChange={(e) => {
+                      setFormData({ ...formData, phone: e.target.value });
+                      form.clearFieldError('phone');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.phone,
+                      'w-full pl-9 pr-3 py-2 border rounded-lg focus:outline-none focus:ring-2 text-slate-900 font-mono',
+                      'border-slate-300 bg-white focus:ring-emerald-500/20 focus:border-emerald-500'
+                    )}
+                  />
+                </div>
+                <FormFieldError message={form.fieldErrors.phone} />
               </div>
-            )}
-          </div>
 
-          {/* Notes */}
-          <div>
-            <label className="block text-slate-700 font-semibold mb-1">
-              Internal Dispatch Notes &amp; Guidelines (Optional)
-            </label>
-            <textarea
-              rows={2}
-              placeholder="e.g. Cold-chain insulated bag certified; carries Bluetooth verification receipt printer"
-              value={formData.notes}
-              onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
-            />
-          </div>
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Email Address (Optional)</label>
+                <div className="relative">
+                  <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+                  <input
+                    name="email"
+                    type="email"
+                    placeholder="courier@logistics.co.ke"
+                    value={formData.email}
+                    onChange={(e) => {
+                      setFormData({ ...formData, email: e.target.value });
+                      form.clearFieldError('email');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.email,
+                      'w-full pl-9 pr-3 py-2 border rounded-lg focus:outline-none focus:ring-2 text-slate-900',
+                      'border-slate-300 bg-white focus:ring-emerald-500/20 focus:border-emerald-500'
+                    )}
+                  />
+                </div>
+                <FormFieldError message={form.fieldErrors.email} />
+              </div>
+            </div>
+
+            {/* Row 3: Vehicle Type, Vehicle Plate & National ID */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Vehicle Mode</label>
+                <select
+                  value={formData.vehicle_type}
+                  onChange={(e) =>
+                    setFormData({ ...formData, vehicle_type: e.target.value as any })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
+                >
+                  <option value="motorcycle">Motorcycle (Boda Boda)</option>
+                  <option value="van">Delivery Van</option>
+                  <option value="car">Small Car</option>
+                  <option value="bicycle">Bicycle</option>
+                  <option value="foot">Walking / Foot Courier</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Vehicle Plate / Reg #</label>
+                <input
+                  name="vehicle_plate"
+                  type="text"
+                  placeholder="e.g. KMD 482B"
+                  value={formData.vehicle_plate}
+                  onChange={(e) => {
+                    setFormData({ ...formData, vehicle_plate: e.target.value.toUpperCase() });
+                    form.clearFieldError('vehicle_plate');
+                  }}
+                  className={getInputErrorClass(
+                    form.fieldErrors.vehicle_plate,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 text-slate-900 uppercase font-mono',
+                    'border-slate-300 bg-white focus:ring-emerald-500/20 focus:border-emerald-500'
+                  )}
+                />
+                <FormFieldError message={form.fieldErrors.vehicle_plate} />
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">National ID / License #</label>
+                <input
+                  name="national_id"
+                  type="text"
+                  placeholder="e.g. 29384756"
+                  value={formData.national_id}
+                  onChange={(e) => {
+                    setFormData({ ...formData, national_id: e.target.value });
+                    form.clearFieldError('national_id');
+                  }}
+                  className={getInputErrorClass(
+                    form.fieldErrors.national_id,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 text-slate-900 font-mono',
+                    'border-slate-300 bg-white focus:ring-emerald-500/20 focus:border-emerald-500'
+                  )}
+                />
+                <FormFieldError message={form.fieldErrors.national_id} />
+              </div>
+            </div>
+
+            {/* Row 4: Coverage Zones & Branch */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Operational Coverage Zones (Comma-separated)
+                </label>
+                <div className="relative">
+                  <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+                  <input
+                    type="text"
+                    placeholder="e.g. Nairobi CBD, Westlands, Kilimani"
+                    value={formData.coverage_zones_text}
+                    onChange={(e) => setFormData({ ...formData, coverage_zones_text: e.target.value })}
+                    className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Assigned Branch Base</label>
+                <select
+                  value={formData.assigned_branch_id}
+                  onChange={(e) => setFormData({ ...formData, assigned_branch_id: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
+                >
+                  <option value="">All Branches / Main Dispensary</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.county || b.address})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Row 5: Operational Status & Suspension */}
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="font-semibold text-slate-900 text-xs flex items-center gap-1.5">
+                    <Shield className="w-3.5 h-3.5 text-slate-600" />
+                    <span>Fleet Operational Status</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Suspended couriers cannot be dispatched new delivery orders
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="status"
+                      checked={formData.status === 'active'}
+                      onChange={() => {
+                        setFormData({ ...formData, status: 'active', suspension_reason: '' });
+                        form.clearFieldError('suspension_reason');
+                      }}
+                      className="text-emerald-600 focus:ring-emerald-500 h-3.5 w-3.5"
+                    />
+                    <span className="font-semibold text-emerald-800 text-xs">Active</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="status"
+                      checked={formData.status === 'suspended'}
+                      onChange={() => setFormData({ ...formData, status: 'suspended' })}
+                      className="text-rose-600 focus:ring-rose-500 h-3.5 w-3.5"
+                    />
+                    <span className="font-semibold text-rose-800 text-xs">Suspended</span>
+                  </label>
+                </div>
+              </div>
+
+              {formData.status === 'suspended' && (
+                <div className="pt-2 border-t border-slate-200/80">
+                  <label className="block text-rose-800 font-semibold mb-1">
+                    Suspension Reason <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    name="suspension_reason"
+                    type="text"
+                    placeholder="e.g. License renewal pending, conduct review, or vehicle repair"
+                    value={formData.suspension_reason}
+                    onChange={(e) => {
+                      setFormData({ ...formData, suspension_reason: e.target.value });
+                      form.clearFieldError('suspension_reason');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.suspension_reason,
+                      'w-full px-3 py-2 border rounded-lg text-rose-900 focus:outline-none focus:ring-2',
+                      'border-rose-300 bg-rose-50/50 focus:ring-rose-500/20'
+                    )}
+                  />
+                  <FormFieldError message={form.fieldErrors.suspension_reason} />
+                </div>
+              )}
+            </div>
+
+            {/* Notes */}
+            <div>
+              <label className="block text-slate-700 font-semibold mb-1">
+                Internal Dispatch Notes &amp; Guidelines (Optional)
+              </label>
+              <textarea
+                rows={2}
+                placeholder="e.g. Cold-chain insulated bag certified; carries Bluetooth verification receipt printer"
+                value={formData.notes}
+                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"
+              />
+            </div>
           </div>
 
           {/* Modal Actions - ALWAYS VISIBLE PINNED FOOTER */}
           <div className="shrink-0 flex items-center justify-between px-6 py-3.5 border-t border-slate-200 bg-slate-50/95 backdrop-blur-xs">
             <button
               type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200/60 rounded-lg transition-colors cursor-pointer"
+              onClick={handleClose}
+              disabled={form.isSubmitting}
+              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200/60 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg shadow-sm transition-all cursor-pointer"
-            >
-              {isSubmitting ? (
-                <>
-                  <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Saving Courier...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{isEdit ? 'Save Changes' : 'Register Courier'} &rarr;</span>
-                </>
-              )}
-            </button>
+            <FormSubmitButton
+              isSubmitting={form.isSubmitting}
+              isSlow={form.isSlow}
+              label={isEdit ? 'Save Changes' : 'Register Courier'}
+              loadingLabel={isEdit ? 'Saving...' : 'Creating...'}
+              icon={<CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+              className="px-5 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm"
+            />
           </div>
         </form>
       </div>

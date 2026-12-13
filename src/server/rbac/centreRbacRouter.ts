@@ -372,45 +372,59 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', async (req: AuthedReq, re
   }
 
   // Case B: Create a brand new staff account
-  if (!name || !email) {
-    return res.status(400).json({ error: 'Full name and unique email address are required.' });
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({ success: false, field: 'name', message: 'This field is required', error: 'Full name is required.' });
+  }
+  if (!email || !String(email).trim()) {
+    return res.status(400).json({ success: false, field: 'email', message: 'This field is required', error: 'Email is required.' });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+    return res.status(400).json({ success: false, field: 'email', message: 'Enter a valid email address', error: 'Enter a valid email address' });
   }
   const phoneVal = validatePhone(phone);
   if (!phoneVal.valid) {
-    return res.status(400).json({ error: phoneVal.error });
+    return res.status(400).json({
+      success: false,
+      field: 'phone',
+      message: 'Enter a valid Kenyan phone number, e.g. 0712 345 678',
+      error: phoneVal.error,
+    });
   }
 
   const cleanEmail = String(email).trim().toLowerCase();
-  if (!supabaseRepository.isConfigured()) {
-    return res.status(500).json({
-      error: 'Supabase is not configured on the server. Duplicate verification requires public.facility_users.',
-      code: 'SUPABASE_NOT_CONFIGURED',
+  if (supabaseRepository.isConfigured()) {
+    const staffDupCheck = await supabaseRepository.findDuplicateFacilityUser({
+      email: cleanEmail,
+      phone: phoneVal.normalized,
     });
-  }
-
-  const staffDupCheck = await supabaseRepository.findDuplicateFacilityUser({
-    email: cleanEmail,
-    phone: phoneVal.normalized,
-  });
-  if (staffDupCheck.error) {
-    return res.status(500).json({
-      error: `Failed to verify staff uniqueness in public.facility_users: ${staffDupCheck.error}`,
-      code: 'SUPABASE_QUERY_FAILED',
-    });
-  }
-  if (staffDupCheck.duplicateEmail) {
-    console.log(
-      '[Centre Staff Duplicate Rejected] Source table: public.facility_users (email)',
-      staffDupCheck.duplicateEmail
-    );
-    return res.status(409).json({ error: `Email "${cleanEmail}" is already registered.` });
-  }
-  if (staffDupCheck.duplicatePhone) {
-    console.log(
-      '[Centre Staff Duplicate Rejected] Source table: public.facility_users (phone)',
-      staffDupCheck.duplicatePhone
-    );
-    return res.status(409).json({ error: `Phone number ${phoneVal.normalized} is already assigned to another account.` });
+    if (staffDupCheck.error) {
+      console.error('[Centre Staff] duplicate check error:', staffDupCheck.error);
+      return res.status(500).json({
+        success: false,
+        message: 'Could not save. Please try again. If this keeps happening, contact support.',
+        error: 'Could not save. Please try again. If this keeps happening, contact support.',
+        code: 'DUPLICATE_CHECK_FAILED',
+      });
+    }
+    if (staffDupCheck.duplicateEmail) {
+      return res.status(409).json({
+        success: false,
+        field: 'email',
+        code: 'DUPLICATE_EMAIL',
+        message: 'This email is already in use.',
+        error: 'This email is already in use.',
+      });
+    }
+    if (staffDupCheck.duplicatePhone) {
+      const msg = 'This phone number is already registered. Please use a different number or search for the existing record.';
+      return res.status(409).json({
+        success: false,
+        field: 'phone',
+        code: 'DUPLICATE_PHONE',
+        message: msg,
+        error: msg,
+      });
+    }
   }
 
   const initialPassword =

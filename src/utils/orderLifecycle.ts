@@ -113,13 +113,18 @@ export function mapOrderStatusToCustomerLabel(
   if (s === 'cancelled') {
     return { label: 'Cancelled', tone: 'slate' };
   }
-  if (s === 'out_for_delivery' || s === 'dispatched') {
+  if (
+    s === 'picked_up' ||
+    s === 'out_for_delivery' ||
+    s === 'dispatched' ||
+    s === 'arrived_at_customer'
+  ) {
     return { label: 'Out for Delivery', tone: 'blue' };
   }
   if (s === 'ready_for_collection' || s === 'ready_for_pickup') {
     return { label: 'Ready for Collection', tone: 'teal' };
   }
-  if (s === 'processing') {
+  if (s === 'processing' || s === 'assigned' || s === 'accepted' || s === 'arrived_at_pickup') {
     return { label: 'Processing', tone: 'blue' };
   }
   if (s === 'paid' || ps === 'paid' || ps === 'verified') {
@@ -231,7 +236,21 @@ export function deriveAuthoritativeLifecycleState(params: {
     prescriptionUpload?.payment_status === 'paid' ||
     (prescriptionUpload as any)?.payment_status === 'verified' ||
     ['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY', 'COMPLETED'].includes(tStatus) ||
-    ['paid', 'processing', 'ready_for_pickup', 'ready_for_collection', 'out_for_delivery', 'dispatched', 'delivered', 'completed'].includes(oStatus) ||
+    [
+      'paid',
+      'processing',
+      'assigned',
+      'accepted',
+      'arrived_at_pickup',
+      'picked_up',
+      'ready_for_pickup',
+      'ready_for_collection',
+      'out_for_delivery',
+      'arrived_at_customer',
+      'dispatched',
+      'delivered',
+      'completed',
+    ].includes(oStatus) ||
     ['paid', 'approved', 'processing', 'ready_for_collection', 'out_for_delivery', 'dispensed', 'delivered', 'completed'].includes(rxStatus);
 
   const paymentStatus: 'unpaid' | 'paid' | 'refunded' =
@@ -279,9 +298,13 @@ export function deriveAuthoritativeLifecycleState(params: {
 
   if (
     tStatus === 'OUT FOR DELIVERY' ||
+    oStatus === 'picked_up' ||
     oStatus === 'out_for_delivery' ||
+    oStatus === 'arrived_at_customer' ||
     oStatus === 'dispatched' ||
+    dStatus === 'picked_up' ||
     dStatus === 'out_for_delivery' ||
+    dStatus === 'arrived_at_customer' ||
     rxStatus === 'out_for_delivery'
   ) {
     return {
@@ -312,7 +335,17 @@ export function deriveAuthoritativeLifecycleState(params: {
     };
   }
 
-  if (tStatus === 'PROCESSING' || oStatus === 'processing' || rxStatus === 'processing') {
+  if (
+    tStatus === 'PROCESSING' ||
+    oStatus === 'processing' ||
+    oStatus === 'assigned' ||
+    oStatus === 'accepted' ||
+    oStatus === 'arrived_at_pickup' ||
+    dStatus === 'assigned' ||
+    dStatus === 'accepted' ||
+    dStatus === 'arrived_at_pickup' ||
+    rxStatus === 'processing'
+  ) {
     return {
       customerLabel: 'Processing',
       tone: 'blue',

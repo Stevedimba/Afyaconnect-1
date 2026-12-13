@@ -2117,15 +2117,18 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
 
   // 2. Uniqueness Constraints — strictly query ONLY Supabase public.facilities and public.facility_users
   if (!supabaseRepository.isConfigured()) {
-    return res.status(500).json({
-      error: 'Supabase is not configured on the server. Duplicate verification requires public.facilities and public.facility_users.',
+    return res.status(503).json({
+      success: false,
+      error: 'Unable to complete registration right now. Please contact support.',
+      message: 'Unable to complete registration right now. Please contact support.',
       code: 'SUPABASE_NOT_CONFIGURED',
     });
   }
   if (!supabaseRepository.hasServiceRole()) {
     return res.status(503).json({
-      error:
-        'SUPABASE_SERVICE_ROLE_KEY is required on the server to provision facility accounts with app_metadata via Supabase Admin API.',
+      success: false,
+      error: 'Unable to complete facility account setup right now. Please contact support.',
+      message: 'Unable to complete facility account setup right now. Please contact support.',
       code: 'SUPABASE_SERVICE_ROLE_REQUIRED',
     });
   }
@@ -2136,9 +2139,12 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
     registration_number,
   });
   if (facilityDupCheck.error) {
+    console.error('[Onboarding] facility duplicate check error:', facilityDupCheck.error);
     return res.status(500).json({
-      error: `Failed to verify facility uniqueness in public.facilities: ${facilityDupCheck.error}`,
-      code: 'SUPABASE_QUERY_FAILED',
+      success: false,
+      error: 'Could not verify facility details right now. Please try again.',
+      message: 'Could not verify facility details right now. Please try again.',
+      code: 'FACILITY_CHECK_FAILED',
     });
   }
 
@@ -2146,7 +2152,11 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
     const dup = facilityDupCheck.duplicateName;
     console.log('[Onboarding Duplicate Rejected] Source table: public.facilities (name + county)', dup);
     return res.status(409).json({
-      error: `A pharmacy with name "${trimmedName}" is already registered in ${facilityCounty} (${dup.facility_code || dup.id}).`,
+      success: false,
+      field: 'name',
+      code: 'DUPLICATE_IDENTIFIER',
+      error: `A facility named "${trimmedName}" already exists in ${facilityCounty}.`,
+      message: `A facility named "${trimmedName}" already exists in ${facilityCounty}.`,
     });
   }
 
@@ -2154,17 +2164,25 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
     const dupReg = facilityDupCheck.duplicateReg;
     console.log('[Onboarding Duplicate Rejected] Source table: public.facilities (registration_number)', dupReg);
     return res.status(409).json({
-      error: `PPB Registration Number "${String(registration_number).trim()}" is already registered to ${dupReg.name}.`,
+      success: false,
+      field: 'registration_number',
+      code: 'DUPLICATE_IDENTIFIER',
+      error: 'This Registration / Licence Number already exists.',
+      message: 'This Registration / Licence Number already exists.',
     });
   }
 
   const userDupCheck = await supabaseRepository.findDuplicateFacilityUser({
     email: trimmedAdminEmail,
+    phone: admin_phone || phone,
   });
   if (userDupCheck.error) {
+    console.error('[Onboarding] admin user duplicate check error:', userDupCheck.error);
     return res.status(500).json({
-      error: `Failed to verify user uniqueness in public.facility_users: ${userDupCheck.error}`,
-      code: 'SUPABASE_QUERY_FAILED',
+      success: false,
+      error: 'Could not verify administrator details right now. Please try again.',
+      message: 'Could not verify administrator details right now. Please try again.',
+      code: 'USER_CHECK_FAILED',
     });
   }
 
@@ -2174,7 +2192,20 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
       userDupCheck.duplicateEmail
     );
     return res.status(409).json({
-      error: `User account with email "${trimmedAdminEmail}" is already registered on the platform.`,
+      success: false,
+      field: 'admin_email',
+      code: 'DUPLICATE_EMAIL',
+      error: 'This email is already in use.',
+      message: 'This email is already in use.',
+    });
+  }
+  if (userDupCheck.duplicatePhone) {
+    return res.status(409).json({
+      success: false,
+      field: 'admin_phone',
+      code: 'DUPLICATE_PHONE',
+      error: 'This phone number is already registered. Please use a different number or search for the existing record.',
+      message: 'This phone number is already registered. Please use a different number or search for the existing record.',
     });
   }
 
@@ -2486,9 +2517,10 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
 
   const responsePayload = {
     success: true,
+    data: newPharmacy,
     pharmacy: newPharmacy,
     administrator: newAdmin,
-    message: `Pharmacy "${trimmedName}" (${pharmacyCode}) permanently persisted in production database.`,
+    message: `Partner ${trimmedName} created successfully`,
   };
 
   if (idempotencyKey) {
@@ -2525,7 +2557,10 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
   } catch (onboardError: any) {
     console.error('[AfyaConnect Pharmacy Onboarding Error]', onboardError);
     res.status(500).json({
-      error: `Registration failed: ${onboardError?.message || 'Unexpected server error while registering pharmacy facility.'}`,
+      success: false,
+      code: 'ONBOARD_FAILED',
+      message: 'Could not save. Please try again. If this keeps happening, contact support.',
+      error: 'Could not save. Please try again. If this keeps happening, contact support.',
     });
   }
 });
@@ -6054,132 +6089,244 @@ app.get('/api/patients/:id', (req: AuthenticatedRequest, res: Response) => {
 });
 
 // Create new patient (Admin, Pharmacist)
-app.post('/api/patients', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  if (user.role === 'patient') {
-    return res.status(403).json({ error: 'Patients cannot create clinical patient records' });
-  }
-
-  // Cross-tenant verification: Admin and Pharmacist can ONLY add patients to their own pharmacy
-  if (user.role === 'admin' || user.role === 'pharmacist' || user.role === 'pharmTech' || user.role === 'assistant') {
-    if (req.body.pharmacy_id && req.body.pharmacy_id !== user.pharmacy_id) {
-      logAuditEvent(
-        user.pharmacy_id,
-        user.id,
-        user.name,
-        user.role,
-        'IDOR_ATTEMPT_BLOCKED',
-        'critical',
-        `Tenant Isolation Violation: ${user.role} ${user.name} attempted to register a patient for another pharmacy (${req.body.pharmacy_id})`
-      );
+app.post('/api/patients', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    if (user.role === 'patient') {
       return res.status(403).json({
-        error: `Tenant isolation violation: As a ${user.role}, you can only add patients to your own pharmacy (${user.pharmacy_id}).`,
+        success: false,
+        code: '42501',
+        message: "You don't have permission to do this. Contact admin.",
+        error: "You don't have permission to do this. Contact admin.",
       });
     }
-  }
 
-  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
-  if (!pharmacyId || pharmacyId === 'all') {
-    return res.status(400).json({ error: 'A valid pharmacy_id / facility_id is required to register a patient.' });
-  }
-  const newId = `patient-${Date.now()}`;
-  const ptNum = `PT-${Math.floor(1000 + Math.random() * 9000)}`;
-
-  // Care Lead (Pharmacist / PharmTech) Assignment:
-  // "while new patients onboarded by pharmacist /pharmtech automatically fall under their care"
-  let assignedPharmId = req.body.assigned_pharmacist_id;
-  let assignedPharmName = req.body.assigned_pharmacist_name;
-
-  if (user.role === 'pharmacist' || user.role === 'pharmTech') {
-    // Automatically fall under their care
-    assignedPharmId = user.id;
-    assignedPharmName = user.name;
-  } else if (user.role === 'admin' || user.role === 'superadmin') {
-    // Admin can assign new patient to pharmacist or pharmtech
-    if (req.body.assigned_pharmacist_id) {
-      const targetClinician = users.find(
-        (u) => u.id === req.body.assigned_pharmacist_id &&
-               (user.role === 'superadmin' || u.pharmacy_id === pharmacyId) &&
-               (u.role === 'pharmacist' || u.role === 'pharmTech')
-      );
-      if (targetClinician) {
-        assignedPharmId = targetClinician.id;
-        assignedPharmName = targetClinician.name;
+    // Cross-tenant verification: Admin and Pharmacist can ONLY add patients to their own pharmacy
+    if (user.role === 'admin' || user.role === 'pharmacist' || user.role === 'pharmTech' || user.role === 'assistant') {
+      if (req.body?.pharmacy_id && req.body.pharmacy_id !== user.pharmacy_id) {
+        logAuditEvent(
+          user.pharmacy_id,
+          user.id,
+          user.name,
+          user.role,
+          'IDOR_ATTEMPT_BLOCKED',
+          'critical',
+          `Tenant Isolation Violation: ${user.role} ${user.name} attempted to register a patient for another pharmacy (${req.body.pharmacy_id})`
+        );
+        return res.status(403).json({
+          success: false,
+          code: '42501',
+          message: "You don't have permission to do this. Contact admin.",
+          error: "You don't have permission to do this. Contact admin.",
+        });
       }
     }
-  }
 
-  // Assistant Assignment:
-  // "Also allow admin pharmacist to assign & reassign patient to assistant"
-  let assignedAssistId = req.body.assigned_assistant_id;
-  let assignedAssistName = req.body.assigned_assistant_name;
-
-  if (req.body.assigned_assistant_id && (user.role === 'admin' || user.role === 'pharmacist' || user.role === 'pharmTech' || user.role === 'superadmin')) {
-    const targetAssistant = users.find(
-      (u) => u.id === req.body.assigned_assistant_id &&
-             (user.role === 'superadmin' || u.pharmacy_id === pharmacyId) &&
-             u.role === 'assistant'
-    );
-    if (targetAssistant) {
-      assignedAssistId = targetAssistant.id;
-      assignedAssistName = targetAssistant.name;
+    const pharmacyId = user.role === 'superadmin' ? req.body?.pharmacy_id : user.pharmacy_id;
+    if (!pharmacyId || pharmacyId === 'all') {
+      return res.status(400).json({
+        success: false,
+        message: 'Please select a facility before registering a patient.',
+        error: 'A valid pharmacy_id / facility_id is required to register a patient.',
+      });
     }
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const cleanName = typeof body.name === 'string' ? body.name.trim() : '';
+    const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const compactPhone = rawPhone.replace(/[\s()-]/g, '');
+    const cleanEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+
+    if (!cleanName) {
+      return res.status(400).json({
+        success: false,
+        field: 'name',
+        message: 'This field is required',
+        error: 'Patient full name is required.',
+      });
+    }
+    if (!rawPhone || rawPhone === '+254 7' || rawPhone === '+254') {
+      return res.status(400).json({
+        success: false,
+        field: 'phone',
+        message: 'This field is required',
+        error: 'Phone number is required.',
+      });
+    }
+    if (!/^(?:07\d{8}|\+?2547\d{8}|01\d{8}|\+?2541\d{8})$/.test(compactPhone)) {
+      return res.status(400).json({
+        success: false,
+        field: 'phone',
+        message: 'Enter a valid Kenyan phone number, e.g. 0712 345 678',
+        error: 'Enter a valid Kenyan phone number, e.g. 0712 345 678',
+      });
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        field: 'email',
+        message: 'Enter a valid email address',
+        error: 'Enter a valid email address',
+      });
+    }
+
+    const cleanPhoneDigits = compactPhone.replace(/[^0-9]/g, '');
+    const phoneSuffix9 = cleanPhoneDigits.slice(-9);
+
+    // Check duplicates in in-memory pharmacy patients + Supabase profiles/patients
+    const localPhoneDup = patients.some((p) => {
+      if (p.pharmacy_id !== pharmacyId) return false;
+      const d = String(p.phone || '').replace(/[^0-9]/g, '');
+      return d.length >= 9 && (d === cleanPhoneDigits || d.slice(-9) === phoneSuffix9);
+    });
+    if (localPhoneDup) {
+      const msg = 'This phone number is already registered. Please use a different number or search for the existing record.';
+      return res.status(409).json({ success: false, field: 'phone', code: 'DUPLICATE_PHONE', message: msg, error: msg });
+    }
+
+    if (cleanEmail) {
+      const localEmailDup = patients.some(
+        (p) => p.pharmacy_id === pharmacyId && String(p.email || '').trim().toLowerCase() === cleanEmail
+      );
+      if (localEmailDup) {
+        return res.status(409).json({
+          success: false,
+          field: 'email',
+          code: 'DUPLICATE_EMAIL',
+          message: 'This email is already in use.',
+          error: 'This email is already in use.',
+        });
+      }
+    }
+
+    if (supabaseRepository.isConfigured()) {
+      const supaDup = await supabaseRepository.checkAnyProfileDuplicateInSupabase({
+        email: cleanEmail || undefined,
+        phone: rawPhone,
+        includePatientsTable: true,
+        userJwt: extractSupabaseTokenFromExpressReq(req),
+      });
+      if (supaDup.duplicateField === 'phone') {
+        const msg = 'This phone number is already registered. Please use a different number or search for the existing record.';
+        return res.status(409).json({ success: false, field: 'phone', code: 'DUPLICATE_PHONE', message: msg, error: msg });
+      }
+      if (supaDup.duplicateField === 'email') {
+        return res.status(409).json({
+          success: false,
+          field: 'email',
+          code: 'DUPLICATE_EMAIL',
+          message: 'This email is already in use.',
+          error: 'This email is already in use.',
+        });
+      }
+    }
+
+    const newId = `patient-${Date.now()}`;
+    const ptNum = `PT-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    let assignedPharmId = body.assigned_pharmacist_id;
+    let assignedPharmName = body.assigned_pharmacist_name;
+
+    if (user.role === 'pharmacist' || user.role === 'pharmTech') {
+      assignedPharmId = user.id;
+      assignedPharmName = user.name;
+    } else if (user.role === 'admin' || user.role === 'superadmin') {
+      if (body.assigned_pharmacist_id) {
+        const targetClinician = users.find(
+          (u) => u.id === body.assigned_pharmacist_id &&
+                 (user.role === 'superadmin' || u.pharmacy_id === pharmacyId) &&
+                 (u.role === 'pharmacist' || u.role === 'pharmTech')
+        );
+        if (targetClinician) {
+          assignedPharmId = targetClinician.id;
+          assignedPharmName = targetClinician.name;
+        }
+      }
+    }
+
+    let assignedAssistId = body.assigned_assistant_id;
+    let assignedAssistName = body.assigned_assistant_name;
+
+    if (body.assigned_assistant_id && (user.role === 'admin' || user.role === 'pharmacist' || user.role === 'pharmTech' || user.role === 'superadmin')) {
+      const targetAssistant = users.find(
+        (u) => u.id === body.assigned_assistant_id &&
+               (user.role === 'superadmin' || u.pharmacy_id === pharmacyId) &&
+               u.role === 'assistant'
+      );
+      if (targetAssistant) {
+        assignedAssistId = targetAssistant.id;
+        assignedAssistName = targetAssistant.name;
+      }
+    }
+
+    const now = new Date().toISOString();
+    const newPatient: PatientRecord = {
+      id: newId,
+      pharmacy_id: pharmacyId,
+      patient_number: ptNum,
+      name: cleanName,
+      dob: body.dob || '',
+      gender: body.gender || 'Female',
+      phone: rawPhone,
+      email: cleanEmail,
+      address: body.address || '',
+      emergency_contact: body.emergency_contact || { name: '', relationship: '', phone: '' },
+      sponsor_id: body.sponsor_id,
+      assigned_pharmacist_id: assignedPharmId,
+      assigned_pharmacist_name: assignedPharmName,
+      assigned_assistant_id: assignedAssistId,
+      assigned_assistant_name: assignedAssistName,
+      status: body.status || 'active',
+      allergies: body.allergies || [],
+      adherence_rate: body.adherence_rate !== undefined ? body.adherence_rate : 100,
+      chronic_conditions: body.chronic_conditions || [],
+      consent: body.consent || {
+        privacy_notice_acknowledged: true,
+        healthcare_processing: true,
+        sms_consent: true,
+        whatsapp_consent: true,
+        sponsor_consent: !!body.sponsor_id,
+        consent_date: now,
+        version: 'v2.1-KE-ODPC-COMPLIANT',
+        captured_by: `${user.name} (${user.role})`,
+      },
+      created_at: now,
+      created_by: user.id,
+      created_by_name: user.name,
+      updated_by: user.id,
+      updated_by_name: user.name,
+      updated_at: now,
+    };
+
+    patients.unshift(newPatient);
+    entitlementEngine.recordUsage(pharmacyId, 'patient', 1);
+    storageManager.scheduleSave();
+
+    logAuditEvent(
+      pharmacyId,
+      user.id,
+      user.name,
+      user.role,
+      'PATIENT_CREATED',
+      'info',
+      `Registered new patient ${newPatient.name} (${newPatient.patient_number}) to pharmacy ${pharmacyId}. Care Lead: ${newPatient.assigned_pharmacist_name || 'Unassigned'}, Assistant: ${newPatient.assigned_assistant_name || 'Unassigned'}`
+    );
+
+    return res.status(201).json({
+      ...newPatient,
+      success: true,
+      data: newPatient,
+      message: `Patient ${newPatient.name} created successfully`,
+    });
+  } catch (err: any) {
+    console.error('[POST /api/patients] Unhandled error:', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      code: 'PATIENT_CREATE_FAILED',
+      message: 'Could not save. Please try again. If this keeps happening, contact support.',
+      error: 'Could not save. Please try again. If this keeps happening, contact support.',
+    });
   }
-
-  const now = new Date().toISOString();
-  const newPatient: PatientRecord = {
-    id: newId,
-    pharmacy_id: pharmacyId,
-    patient_number: ptNum,
-    name: req.body.name,
-    dob: req.body.dob || '',
-    gender: req.body.gender || 'Female',
-    phone: req.body.phone,
-    email: req.body.email || '',
-    address: req.body.address || '',
-    emergency_contact: req.body.emergency_contact || { name: '', relationship: '', phone: '' },
-    sponsor_id: req.body.sponsor_id,
-    assigned_pharmacist_id: assignedPharmId,
-    assigned_pharmacist_name: assignedPharmName,
-    assigned_assistant_id: assignedAssistId,
-    assigned_assistant_name: assignedAssistName,
-    status: req.body.status || 'active',
-    allergies: req.body.allergies || [],
-    adherence_rate: req.body.adherence_rate !== undefined ? req.body.adherence_rate : 100,
-    chronic_conditions: req.body.chronic_conditions || [],
-    consent: req.body.consent || {
-      privacy_notice_acknowledged: true,
-      healthcare_processing: true,
-      sms_consent: true,
-      whatsapp_consent: true,
-      sponsor_consent: !!req.body.sponsor_id,
-      consent_date: now,
-      version: 'v2.1-KE-ODPC-COMPLIANT',
-      captured_by: `${user.name} (${user.role})`,
-    },
-    created_at: now,
-    created_by: user.id,
-    created_by_name: user.name,
-    updated_by: user.id,
-    updated_by_name: user.name,
-    updated_at: now,
-  };
-
-  patients.unshift(newPatient);
-  entitlementEngine.recordUsage(pharmacyId, 'patient', 1);
-  storageManager.scheduleSave();
-
-  logAuditEvent(
-    pharmacyId,
-    user.id,
-    user.name,
-    user.role,
-    'PATIENT_CREATED',
-    'info',
-    `Registered new patient ${newPatient.name} (${newPatient.patient_number}) to pharmacy ${pharmacyId}. Care Lead: ${newPatient.assigned_pharmacist_name || 'Unassigned'}, Assistant: ${newPatient.assigned_assistant_name || 'Unassigned'}`
-  );
-
-  res.status(201).json(newPatient);
 });
 
 // Edit Patient Clinical Information & Demographics (RBAC Matrix Enforced)
@@ -10527,7 +10674,7 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
       matchedTicket.delivery_otp_generated_at = task.delivery_otp_generated_at || now;
     }
 
-    if (task.status === 'out_for_delivery' && matchedTicket.status !== 'OUT FOR DELIVERY' && matchedTicket.status !== 'COMPLETED') {
+    if ((task.status === 'picked_up' || task.status === 'out_for_delivery') && matchedTicket.status !== 'OUT FOR DELIVERY' && matchedTicket.status !== 'COMPLETED') {
       const prevStatus = matchedTicket.status;
       matchedTicket.status = 'OUT FOR DELIVERY';
       matchedTicket.payment_status = 'paid';
@@ -10540,7 +10687,7 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
         user_role: 'courier',
         previous_status: prevStatus,
         new_status: 'OUT FOR DELIVERY',
-        comments: `Package ${task.task_code} verified at dispensary and dispatched with ${task.courier_name || 'courier'}.`,
+        comments: `Package ${task.task_code} picked up at dispensary and in transit with ${task.courier_name || 'courier'}.`,
       });
     } else if (task.status === 'delivered' && matchedTicket.status !== 'COMPLETED') {
       const prevStatus = matchedTicket.status;
@@ -10589,12 +10736,19 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
       matchedOrder.delivery_otp_generated_at = task.delivery_otp_generated_at || now;
     }
 
-    if (task.status === 'out_for_delivery' && matchedOrder.status !== 'delivered' && matchedOrder.status !== 'completed') {
-      matchedOrder.status = 'out_for_delivery';
+    if (task.status === 'accepted' || task.status === 'arrived_at_pickup') {
+      matchedOrder.status = task.status;
+      matchedOrder.delivery_status = task.status;
+      matchedOrder.payment_status = 'paid';
+      if (!matchedOrder.paid_at) matchedOrder.paid_at = now;
+    } else if ((task.status === 'picked_up' || task.status === 'out_for_delivery' || task.status === 'arrived_at_customer') && matchedOrder.status !== 'delivered' && matchedOrder.status !== 'completed') {
+      matchedOrder.status = task.status === 'out_for_delivery' ? 'out_for_delivery' : task.status;
+      matchedOrder.delivery_status = matchedOrder.status;
       matchedOrder.payment_status = 'paid';
       if (!matchedOrder.paid_at) matchedOrder.paid_at = now;
     } else if (task.status === 'delivered') {
-      matchedOrder.status = 'completed';
+      matchedOrder.status = 'delivered';
+      matchedOrder.delivery_status = 'delivered';
       matchedOrder.payment_status = 'paid';
       if (!matchedOrder.paid_at) matchedOrder.paid_at = now;
       matchedOrder.completed_at = task.delivered_at || now;
@@ -10622,7 +10776,7 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
       if (task.status === 'delivered') {
         rxMatch.status = 'completed';
         rxMatch.payment_status = 'paid';
-      } else if (task.status === 'out_for_delivery') {
+      } else if (task.status === 'picked_up' || task.status === 'out_for_delivery') {
         rxMatch.status = 'out_for_delivery';
         rxMatch.payment_status = 'paid';
       }
@@ -11028,73 +11182,137 @@ app.get('/api/pharmacies/:id/couriers', (req: AuthenticatedRequest, res: Respons
 });
 
 // Add new courier
-app.post('/api/pharmacies/:id/couriers', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  const pharmacyId = req.params.id;
+app.post('/api/pharmacies/:id/couriers', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const pharmacyId = req.params.id;
 
-  if (user.role !== 'superadmin' && user.role !== 'admin') {
-    return res.status(403).json({ error: 'Access denied: Only Pharmacy Administrators can register new courier partners.' });
+    if (user.role !== 'superadmin' && user.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        code: '42501',
+        message: "You don't have permission to do this. Contact admin.",
+        error: "You don't have permission to do this. Contact admin.",
+      });
+    }
+    if (user.role === 'admin' && user.pharmacy_id !== pharmacyId) {
+      return res.status(403).json({
+        success: false,
+        code: '42501',
+        message: "You don't have permission to do this. Contact admin.",
+        error: "You don't have permission to do this. Contact admin.",
+      });
+    }
+
+    const {
+      name,
+      courier_type = 'in_house_rider',
+      phone,
+      email,
+      vehicle_type = 'motorcycle',
+      vehicle_plate,
+      national_id,
+      coverage_zones,
+      assigned_branch_id,
+      assigned_branch_name,
+      notes,
+      status = 'active',
+    } = req.body || {};
+
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const rawPhone = typeof phone === 'string' ? phone.trim() : '';
+    const compactPhone = rawPhone.replace(/[\s()-]/g, '');
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const cleanPlate = typeof vehicle_plate === 'string' ? vehicle_plate.trim().toUpperCase() : '';
+    const cleanNatId = typeof national_id === 'string' ? national_id.trim() : '';
+
+    if (!cleanName) {
+      return res.status(400).json({ success: false, field: 'name', message: 'This field is required', error: 'Courier name is required.' });
+    }
+    if (!rawPhone) {
+      return res.status(400).json({ success: false, field: 'phone', message: 'This field is required', error: 'Phone number is required.' });
+    }
+    if (!/^(?:07\d{8}|\+?2547\d{8}|01\d{8}|\+?2541\d{8})$/.test(compactPhone)) {
+      return res.status(400).json({
+        success: false,
+        field: 'phone',
+        message: 'Enter a valid Kenyan phone number, e.g. 0712 345 678',
+        error: 'Enter a valid Kenyan phone number, e.g. 0712 345 678',
+      });
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, field: 'email', message: 'Enter a valid email address', error: 'Enter a valid email address' });
+    }
+
+    const cleanDigits = compactPhone.replace(/[^0-9]/g, '');
+    const suffix9 = cleanDigits.slice(-9);
+    const phoneDup = couriers.some((c) => {
+      if (c.pharmacy_id !== pharmacyId) return false;
+      const d = String(c.phone || '').replace(/[^0-9]/g, '');
+      return d.length >= 9 && (d === cleanDigits || d.slice(-9) === suffix9);
+    });
+    if (phoneDup) {
+      const msg = 'This phone number is already registered. Please use a different number or search for the existing record.';
+      return res.status(409).json({ success: false, field: 'phone', code: 'DUPLICATE_PHONE', message: msg, error: msg });
+    }
+    if (cleanEmail && couriers.some((c) => c.pharmacy_id === pharmacyId && String(c.email || '').trim().toLowerCase() === cleanEmail)) {
+      return res.status(409).json({ success: false, field: 'email', code: 'DUPLICATE_EMAIL', message: 'This email is already in use.', error: 'This email is already in use.' });
+    }
+    if (cleanPlate && couriers.some((c) => c.pharmacy_id === pharmacyId && String(c.vehicle_plate || '').trim().toUpperCase() === cleanPlate)) {
+      return res.status(409).json({ success: false, field: 'vehicle_plate', code: 'DUPLICATE_IDENTIFIER', message: 'This Vehicle Plate already exists.', error: 'This Vehicle Plate already exists.' });
+    }
+    if (cleanNatId && couriers.some((c) => c.pharmacy_id === pharmacyId && String(c.national_id || '').trim().toLowerCase() === cleanNatId.toLowerCase())) {
+      return res.status(409).json({ success: false, field: 'national_id', code: 'DUPLICATE_IDENTIFIER', message: 'This ID / Licence already exists.', error: 'This ID / Licence already exists.' });
+    }
+
+    const newCourier: CourierPartner = {
+      id: `courier-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      pharmacy_id: pharmacyId,
+      name: cleanName,
+      courier_type,
+      phone: rawPhone,
+      email: cleanEmail || undefined,
+      vehicle_type,
+      vehicle_plate: cleanPlate || undefined,
+      national_id: cleanNatId || undefined,
+      coverage_zones: Array.isArray(coverage_zones) ? coverage_zones : coverage_zones ? [coverage_zones] : ['All Zones'],
+      assigned_branch_id: assigned_branch_id || undefined,
+      assigned_branch_name: assigned_branch_name || undefined,
+      status: status === 'suspended' ? 'suspended' : 'active',
+      total_deliveries: 0,
+      notes: notes?.trim() || undefined,
+      created_at: new Date().toISOString(),
+    };
+
+    couriers.push(newCourier);
+    db.couriers = couriers;
+    storageManager.saveImmediate();
+
+    logAuditEvent(
+      pharmacyId,
+      user.id,
+      user.name,
+      user.role,
+      'COURIER_REGISTERED',
+      'info',
+      `Registered new courier partner "${newCourier.name}" (${newCourier.courier_type}) with phone ${newCourier.phone}`
+    );
+
+    return res.status(201).json({
+      success: true,
+      data: newCourier,
+      courier: newCourier,
+      message: `Courier ${newCourier.name} created successfully`,
+    });
+  } catch (err: any) {
+    console.error('[POST /api/pharmacies/:id/couriers] Error:', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      code: 'COURIER_CREATE_FAILED',
+      message: 'Could not save. Please try again. If this keeps happening, contact support.',
+      error: 'Could not save. Please try again. If this keeps happening, contact support.',
+    });
   }
-  if (user.role === 'admin' && user.pharmacy_id !== pharmacyId) {
-    return res.status(403).json({ error: 'Tenant isolation violation: Cannot add courier for another facility.' });
-  }
-
-  const {
-    name,
-    courier_type = 'in_house_rider',
-    phone,
-    email,
-    vehicle_type = 'motorcycle',
-    vehicle_plate,
-    national_id,
-    coverage_zones,
-    assigned_branch_id,
-    assigned_branch_name,
-    notes,
-    status = 'active',
-  } = req.body;
-
-  if (!name || typeof name !== 'string' || name.trim().length < 2) {
-    return res.status(400).json({ error: 'Courier name is required (minimum 2 characters).' });
-  }
-  if (!phone || typeof phone !== 'string' || phone.trim().length < 7) {
-    return res.status(400).json({ error: 'A valid courier contact telephone number is required.' });
-  }
-
-  const newCourier: CourierPartner = {
-    id: `courier-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-    pharmacy_id: pharmacyId,
-    name: name.trim(),
-    courier_type,
-    phone: phone.trim(),
-    email: email?.trim() || undefined,
-    vehicle_type,
-    vehicle_plate: vehicle_plate?.trim().toUpperCase() || undefined,
-    national_id: national_id?.trim() || undefined,
-    coverage_zones: Array.isArray(coverage_zones) ? coverage_zones : coverage_zones ? [coverage_zones] : ['All Zones'],
-    assigned_branch_id: assigned_branch_id || undefined,
-    assigned_branch_name: assigned_branch_name || undefined,
-    status: status === 'suspended' ? 'suspended' : 'active',
-    total_deliveries: 0,
-    notes: notes?.trim() || undefined,
-    created_at: new Date().toISOString(),
-  };
-
-  couriers.push(newCourier);
-  db.couriers = couriers;
-  storageManager.saveImmediate();
-
-  logAuditEvent(
-    pharmacyId,
-    user.id,
-    user.name,
-    user.role,
-    'COURIER_REGISTERED',
-    'info',
-    `Registered new courier partner "${newCourier.name}" (${newCourier.courier_type}) with phone ${newCourier.phone}`
-  );
-
-  res.status(201).json({ success: true, courier: newCourier, message: `Courier partner "${newCourier.name}" successfully registered.` });
 });
 
 // Update courier details
@@ -11261,14 +11479,119 @@ app.delete('/api/pharmacies/:id/couriers/:courierId', (req: AuthenticatedRequest
 // 8C. AFYACONNECT FLEET COURIER PORTAL & DELIVERY MANAGEMENT API
 // ==========================================
 
+function extractSupabaseTokenFromExpressReq(req: Request): string | undefined {
+  const headerToken = req.header('x-supabase-token');
+  if (headerToken && headerToken.trim()) return headerToken.trim();
+  const authHeader = req.header('authorization') || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const tok = authHeader.slice(7).trim();
+    if (/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(tok)) return tok;
+  }
+  return undefined;
+}
+
 // Helper: resolve active courier from authenticated user
 function getActiveCourier(user: UserSession): CourierProfile | undefined {
   return courierProfiles.find(
     (c) =>
+      c.id === user.id ||
       c.user_id === user.id ||
-      c.email.toLowerCase() === user.email.toLowerCase() ||
-      c.phone.replace(/[^0-9]/g, '') === user.phone.replace(/[^0-9]/g, '') ||
-      c.id === user.employee_id
+      c.email.toLowerCase() === (user.email || '').toLowerCase() ||
+      (user.phone && c.phone.replace(/[^0-9]/g, '') === user.phone.replace(/[^0-9]/g, '')) ||
+      (user.employee_id && c.id === user.employee_id)
+  );
+}
+
+async function resolveActiveCourierAsync(
+  user: UserSession,
+  supabaseToken?: string
+): Promise<CourierProfile | undefined> {
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.getCourierProfileByIdFromSupabase(user.id, supabaseToken);
+    if (supaRes.courier) return supaRes.courier;
+  }
+  const local = getActiveCourier(user);
+  if (local) return local;
+  if (user.role === 'courier') {
+    const now = new Date().toISOString();
+    return {
+      id: user.id,
+      user_id: user.id,
+      courier_id_code: user.employee_id || `CR-${String(user.id).replace(/-/g, '').slice(0, 6).toUpperCase()}`,
+      fleet_partner_id: '',
+      fleet_partner_name: '',
+      full_name: user.name || (user.email ? user.email.split('@')[0] : 'Courier'),
+      phone: user.phone || '',
+      email: (user.email || '').toLowerCase(),
+      vehicle_type: 'motorbike',
+      operating_area: '',
+      emergency_contact: {
+        name: '',
+        phone: '',
+        relationship: '',
+      },
+      status: 'active',
+      is_online: true,
+      acceptance_rate_pct: 100,
+      completion_rate_pct: 100,
+      total_deliveries: 0,
+      avg_rating: 0,
+      ratings_count: 0,
+      created_by_id: user.id,
+      created_by_name: user.name || 'System',
+      created_at: user.created_at || now,
+      updated_at: now,
+    };
+  }
+  return undefined;
+}
+
+function dedupeDeliveryTasksByRef(tasks: DeliveryTask[]): DeliveryTask[] {
+  const seen = new Set<string>();
+  const out: DeliveryTask[] = [];
+  for (const t of tasks) {
+    const key = String(t.prescription_id || t.order_id || t.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
+}
+
+function upsertLocalDeliveryTaskMirror(task: DeliveryTask): DeliveryTask {
+  const idx = deliveryTasks.findIndex(
+    (t) =>
+      t.id === task.id ||
+      (task.prescription_id && (t.prescription_id === task.prescription_id || t.id === task.prescription_id)) ||
+      (task.order_id && (t.order_id === task.order_id || t.id === task.order_id))
+  );
+  if (idx >= 0) {
+    const merged = { ...deliveryTasks[idx], ...task };
+    deliveryTasks[idx] = merged;
+    return merged;
+  }
+  deliveryTasks.unshift(task);
+  return task;
+}
+
+async function resolveTaskAndOrderForCourier(
+  id: string,
+  courierUid: string,
+  isSuperadmin: boolean,
+  supabaseToken?: string
+): Promise<DeliveryTask | undefined> {
+  if (supabaseRepository.isConfigured()) {
+    const supaLookup = await supabaseRepository.getCourierPrescriptionByIdFromSupabase(
+      id,
+      isSuperadmin ? undefined : courierUid,
+      supabaseToken
+    );
+    if (supaLookup.task) {
+      return upsertLocalDeliveryTaskMirror(supaLookup.task);
+    }
+  }
+  return deliveryTasks.find(
+    (t) => t.id === id || t.prescription_id === id || t.order_id === id
   );
 }
 
@@ -11363,89 +11686,166 @@ app.get('/api/fleet-partners', (req: AuthenticatedRequest, res: Response) => {
   res.json({ success: true, fleet_partners: hydrated });
 });
 
-app.post('/api/fleet-partners', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  if (user.role !== 'superadmin' && user.role !== 'admin') {
-    return res.status(403).json({ error: 'Access denied: Only SuperAdmin or Pharmacy Administrators can create fleet partners.' });
-  }
-
-  const {
-    fleet_name,
-    business_registration,
-    contact_person,
-    phone,
-    email,
-    operating_counties,
-    commission_rate_pct = 15,
-    notes,
-    assigned_pharmacy_ids,
-  } = req.body;
-
-  if (!fleet_name || !contact_person || !phone || !email) {
-    return res.status(400).json({ error: 'Fleet company name, contact person, phone and email are required.' });
-  }
-
-  const existing = fleetPartners.find(
-    (f) =>
-      (business_registration && f.business_registration.toLowerCase() === String(business_registration).toLowerCase()) ||
-      f.email.toLowerCase() === email.trim().toLowerCase()
-  );
-  if (existing) {
-    return res.status(400).json({ error: 'A fleet partner with this business registration or email already exists.' });
-  }
-
-  let resolvedIds: string[] = [];
-  if (user.role === 'admin') {
-    if (user.pharmacy_id && user.pharmacy_id !== 'all') {
-      resolvedIds = [user.pharmacy_id];
+app.post('/api/fleet-partners', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    if (user.role !== 'superadmin' && user.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        code: '42501',
+        message: "You don't have permission to do this. Contact admin.",
+        error: "You don't have permission to do this. Contact admin.",
+      });
     }
-  } else if (Array.isArray(assigned_pharmacy_ids)) {
-    resolvedIds = assigned_pharmacy_ids.filter((id: string) => id && id !== 'all');
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const {
+      fleet_name,
+      business_registration,
+      contact_person,
+      phone,
+      email,
+      operating_counties,
+      commission_rate_pct = 15,
+      notes,
+      assigned_pharmacy_ids,
+    } = body;
+
+    const cleanFleetName = typeof fleet_name === 'string' ? fleet_name.trim() : '';
+    const cleanContact = typeof contact_person === 'string' ? contact_person.trim() : '';
+    const rawPhone = typeof phone === 'string' ? phone.trim() : '';
+    const compactPhone = rawPhone.replace(/[\s()-]/g, '');
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const cleanReg = typeof business_registration === 'string' ? business_registration.trim() : '';
+
+    if (!cleanFleetName) {
+      return res.status(400).json({ success: false, field: 'fleet_name', message: 'This field is required', error: 'Fleet company name is required.' });
+    }
+    if (!cleanContact) {
+      return res.status(400).json({ success: false, field: 'contact_person', message: 'This field is required', error: 'Contact person is required.' });
+    }
+    if (!rawPhone) {
+      return res.status(400).json({ success: false, field: 'phone', message: 'This field is required', error: 'Phone number is required.' });
+    }
+    if (!/^(?:07\d{8}|\+?2547\d{8}|01\d{8}|\+?2541\d{8})$/.test(compactPhone)) {
+      return res.status(400).json({
+        success: false,
+        field: 'phone',
+        message: 'Enter a valid Kenyan phone number, e.g. 0712 345 678',
+        error: 'Enter a valid Kenyan phone number, e.g. 0712 345 678',
+      });
+    }
+    if (!cleanEmail) {
+      return res.status(400).json({ success: false, field: 'email', message: 'This field is required', error: 'Email is required.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, field: 'email', message: 'Enter a valid email address', error: 'Enter a valid email address' });
+    }
+
+    const cleanPhoneDigits = compactPhone.replace(/[^0-9]/g, '');
+    const phoneSuffix9 = cleanPhoneDigits.slice(-9);
+
+    const dupPhone = fleetPartners.some((f) => {
+      const d = String(f.phone || '').replace(/[^0-9]/g, '');
+      return d.length >= 9 && (d === cleanPhoneDigits || d.slice(-9) === phoneSuffix9);
+    });
+    if (dupPhone) {
+      const msg = 'This phone number is already registered. Please use a different number or search for the existing record.';
+      return res.status(409).json({ success: false, field: 'phone', code: 'DUPLICATE_PHONE', message: msg, error: msg });
+    }
+
+    const dupEmail = fleetPartners.some((f) => String(f.email || '').trim().toLowerCase() === cleanEmail);
+    if (dupEmail) {
+      return res.status(409).json({
+        success: false,
+        field: 'email',
+        code: 'DUPLICATE_EMAIL',
+        message: 'This email is already in use.',
+        error: 'This email is already in use.',
+      });
+    }
+
+    if (cleanReg) {
+      const dupReg = fleetPartners.some(
+        (f) => String(f.business_registration || '').trim().toLowerCase() === cleanReg.toLowerCase()
+      );
+      if (dupReg) {
+        return res.status(409).json({
+          success: false,
+          field: 'business_registration',
+          code: 'DUPLICATE_IDENTIFIER',
+          message: 'This Business Registration / ID already exists.',
+          error: 'This Business Registration / ID already exists.',
+        });
+      }
+    }
+
+    let resolvedIds: string[] = [];
+    if (user.role === 'admin') {
+      if (user.pharmacy_id && user.pharmacy_id !== 'all') {
+        resolvedIds = [user.pharmacy_id];
+      }
+    } else if (Array.isArray(assigned_pharmacy_ids)) {
+      resolvedIds = assigned_pharmacy_ids.filter((id: string) => id && id !== 'all');
+    }
+
+    const resolvedRefs = resolveAssignedPharmacies(resolvedIds);
+    const now = new Date().toISOString();
+
+    const newFleet: FleetPartner = {
+      id: `fleet-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      fleet_name: cleanFleetName,
+      business_registration: cleanReg || `CPR/${new Date().getFullYear()}/${Math.floor(100000 + Math.random() * 900000)}`,
+      contact_person: cleanContact,
+      phone: rawPhone,
+      email: cleanEmail,
+      operating_counties: Array.isArray(operating_counties) ? operating_counties : ['Nairobi County'],
+      status: 'active',
+      commission_rate_pct: Number(commission_rate_pct) || 15,
+      total_couriers: 0,
+      active_deliveries_count: 0,
+      total_deliveries: 0,
+      notes: notes ? String(notes).trim() : 'Registered courier fleet partner under AfyaConnect Delivery Management System',
+      assigned_pharmacy_ids: resolvedIds,
+      assigned_pharmacies: resolvedRefs,
+      created_by_id: user.id,
+      created_by_name: user.name,
+      created_by_role: user.role,
+      created_by_pharmacy_id: user.role === 'admin' ? user.pharmacy_id : undefined,
+      created_at: now,
+    };
+
+    fleetPartners.unshift(newFleet);
+    db.fleetPartners = fleetPartners;
+    storageManager.saveImmediate();
+
+    logAuditEvent(
+      user.pharmacy_id || 'klinik_platform',
+      user.id,
+      user.name,
+      user.role,
+      'COURIER_ACTIVATED',
+      'info',
+      `Registered new Fleet Courier Partner "${newFleet.fleet_name}" (${newFleet.business_registration})${
+        resolvedRefs.length > 0 ? ` assigned to ${resolvedRefs.map((p) => p.name).join(', ')}` : ''
+      }`
+    );
+
+    return res.status(201).json({
+      success: true,
+      data: newFleet,
+      fleet_partner: newFleet,
+      message: `Partner ${newFleet.fleet_name} created successfully`,
+    });
+  } catch (err: any) {
+    console.error('[POST /api/fleet-partners] Error:', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      code: 'FLEET_PARTNER_CREATE_FAILED',
+      message: 'Could not save. Please try again. If this keeps happening, contact support.',
+      error: 'Could not save. Please try again. If this keeps happening, contact support.',
+    });
   }
-
-  const resolvedRefs = resolveAssignedPharmacies(resolvedIds);
-  const now = new Date().toISOString();
-
-  const newFleet: FleetPartner = {
-    id: `fleet-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-    fleet_name: fleet_name.trim(),
-    business_registration: business_registration ? business_registration.trim() : `CPR/${new Date().getFullYear()}/${Math.floor(100000 + Math.random() * 900000)}`,
-    contact_person: contact_person.trim(),
-    phone: phone.trim(),
-    email: email.trim().toLowerCase(),
-    operating_counties: Array.isArray(operating_counties) ? operating_counties : ['Nairobi County'],
-    status: 'active',
-    commission_rate_pct: Number(commission_rate_pct) || 15,
-    total_couriers: 0,
-    active_deliveries_count: 0,
-    total_deliveries: 0,
-    notes: notes ? notes.trim() : 'Registered courier fleet partner under AfyaConnect Delivery Management System',
-    assigned_pharmacy_ids: resolvedIds,
-    assigned_pharmacies: resolvedRefs,
-    created_by_id: user.id,
-    created_by_name: user.name,
-    created_by_role: user.role,
-    created_by_pharmacy_id: user.role === 'admin' ? user.pharmacy_id : undefined,
-    created_at: now,
-  };
-
-  fleetPartners.unshift(newFleet);
-  db.fleetPartners = fleetPartners;
-  storageManager.saveImmediate();
-
-  logAuditEvent(
-    user.pharmacy_id || 'klinik_platform',
-    user.id,
-    user.name,
-    user.role,
-    'COURIER_ACTIVATED',
-    'info',
-    `Registered new Fleet Courier Partner "${newFleet.fleet_name}" (${newFleet.business_registration})${
-      resolvedRefs.length > 0 ? ` assigned to ${resolvedRefs.map((p) => p.name).join(', ')}` : ''
-    }`
-  );
-
-  res.status(201).json({ success: true, fleet_partner: newFleet, message: 'Fleet partner created successfully.' });
 });
 
 app.put('/api/fleet-partners/:id', (req: AuthenticatedRequest, res: Response) => {
@@ -11688,244 +12088,429 @@ app.patch('/api/fleet-partners/:id/status', (req: AuthenticatedRequest, res: Res
 });
 
 // 2. INDIVIDUAL COURIER ACCOUNTS & PROFILES
-app.get('/api/fleet-couriers', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  const fleetId = req.query.fleet_id ? String(req.query.fleet_id) : undefined;
-  const queryPharmacyId = req.query.pharmacy_id ? String(req.query.pharmacy_id) : undefined;
+app.get('/api/fleet-couriers', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const fleetId = req.query.fleet_id ? String(req.query.fleet_id) : undefined;
+    const queryPharmacyId = req.query.pharmacy_id ? String(req.query.pharmacy_id) : undefined;
+    const supabaseToken = extractSupabaseTokenFromExpressReq(req);
 
-  // Couriers only see their own profile unless superadmin or admin
-  if (user.role === 'courier') {
-    const me = getActiveCourier(user);
-    return res.json({ success: true, couriers: me ? [me] : [] });
+    // Couriers only see their own profile unless superadmin or admin
+    if (user.role === 'courier') {
+      const me = await resolveActiveCourierAsync(user, supabaseToken);
+      return res.json({ success: true, couriers: me ? [me] : [] });
+    }
+
+    if (supabaseRepository.isConfigured()) {
+      const supaRes = await supabaseRepository.getCourierProfilesFromSupabase(supabaseToken);
+      if (supaRes.error) {
+        console.error('[GET /api/fleet-couriers] Supabase query warning:', supaRes.error);
+        return res.status(400).json({
+          success: false,
+          message: 'Could not load couriers right now. Please try again.',
+          error: 'Could not load couriers right now. Please try again.',
+          code: supaRes.code || null,
+          couriers: [],
+        });
+      }
+      return res.json({ success: true, couriers: supaRes.couriers });
+    }
+
+    const scopedPharmacyId =
+      user.role === 'superadmin'
+        ? queryPharmacyId
+        : user.pharmacy_id && user.pharmacy_id !== 'all'
+          ? user.pharmacy_id
+          : queryPharmacyId;
+
+    let list = courierProfiles;
+    if (fleetId) {
+      list = list.filter((c) => c.fleet_partner_id === fleetId);
+    }
+    if (scopedPharmacyId && scopedPharmacyId !== 'all') {
+      list = list.filter((c) => isCourierAssignedToPharmacy(c, scopedPharmacyId));
+    }
+
+    const hydrated = list.map((c) => ({
+      ...c,
+      assigned_pharmacies:
+        c.assigned_pharmacy_ids && c.assigned_pharmacy_ids.length > 0
+          ? resolveAssignedPharmacies(c.assigned_pharmacy_ids)
+          : c.assigned_pharmacies || [],
+    }));
+
+    return res.json({ success: true, couriers: hydrated });
+  } catch (err: any) {
+    console.error('[GET /api/fleet-couriers] Unexpected error:', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      message: 'Could not load couriers right now. Please try again.',
+      error: 'Could not load couriers right now. Please try again.',
+      couriers: [],
+    });
   }
-
-  const scopedPharmacyId =
-    user.role === 'superadmin'
-      ? queryPharmacyId
-      : user.pharmacy_id && user.pharmacy_id !== 'all'
-        ? user.pharmacy_id
-        : queryPharmacyId;
-
-  let list = courierProfiles;
-  if (fleetId) {
-    list = list.filter((c) => c.fleet_partner_id === fleetId);
-  }
-  if (scopedPharmacyId && scopedPharmacyId !== 'all') {
-    list = list.filter((c) => isCourierAssignedToPharmacy(c, scopedPharmacyId));
-  }
-
-  const hydrated = list.map((c) => ({
-    ...c,
-    assigned_pharmacies:
-      c.assigned_pharmacy_ids && c.assigned_pharmacy_ids.length > 0
-        ? resolveAssignedPharmacies(c.assigned_pharmacy_ids)
-        : c.assigned_pharmacies || [],
-  }));
-
-  res.json({ success: true, couriers: hydrated });
 });
 
 app.post('/api/fleet-couriers', async (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  if (user.role !== 'superadmin' && user.role !== 'admin') {
-    return res.status(403).json({ error: 'Access denied: Only administrators can register new couriers.' });
-  }
-
-  const {
-    full_name,
-    phone,
-    email,
-    fleet_partner_id,
-    vehicle_type = 'motorbike',
-    vehicle_registration,
-    operating_area,
-    emergency_contact,
-    profile_photo_url,
-    assigned_pharmacy_ids,
-    primary_pharmacy_id,
-  } = req.body;
-
-  if (!full_name || !phone || !email) {
-    return res.status(400).json({ error: 'Courier full name, mobile phone number and email are mandatory.' });
-  }
-
-  // Prevent duplicate phone and email
-  const cleanPhone = phone.replace(/[^0-9]/g, '');
-  const cleanEmail = email.trim().toLowerCase();
-
-  const phoneExists = courierProfiles.some((c) => c.phone.replace(/[^0-9]/g, '') === cleanPhone);
-  if (phoneExists) {
-    return res.status(400).json({ error: `A courier profile with phone number ${phone} is already registered.` });
-  }
-
-  const emailExists = courierProfiles.some((c) => c.email.toLowerCase() === cleanEmail) || users.some((u) => u.email.toLowerCase() === cleanEmail);
-  if (emailExists) {
-    return res.status(400).json({ error: `A user account with email ${email} already exists in the system.` });
-  }
-
-  // Look up fleet partner
-  const matchedFleet = fleet_partner_id
-    ? fleetPartners.find((f) => f.id === fleet_partner_id)
-    : undefined;
-  const courierCode = `CR-${Math.floor(1000 + Math.random() * 9000)}`;
-  const provisionalPassword = generateSecureProvisionalPassword();
-
-  let resolvedPharmacyIds: string[] = [];
-  if (user.role === 'admin') {
-    if (user.pharmacy_id && user.pharmacy_id !== 'all') {
-      resolvedPharmacyIds = [user.pharmacy_id];
+  try {
+    const user = req.user;
+    const normalizedRole = String(user?.role || '').trim().toLowerCase();
+    const allowedRoles = new Set([
+      'superadmin',
+      'admin',
+      'facility',
+      'pharmacy_admin',
+      'facility_admin',
+      'owner',
+      'pharmacy_owner',
+    ]);
+    if (!user || !allowedRoles.has(normalizedRole)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only authorized administrators can register courier accounts.',
+        error: 'Only authorized administrators can register courier accounts.',
+      });
     }
-  } else if (Array.isArray(assigned_pharmacy_ids) && assigned_pharmacy_ids.length > 0) {
-    resolvedPharmacyIds = assigned_pharmacy_ids.filter((id: string) => id && id !== 'all');
-  } else if (primary_pharmacy_id && primary_pharmacy_id !== 'all') {
-    resolvedPharmacyIds = [primary_pharmacy_id];
-  } else if (matchedFleet?.assigned_pharmacy_ids?.length) {
-    resolvedPharmacyIds = [...matchedFleet.assigned_pharmacy_ids];
-  }
 
-  const resolvedPharmacies = resolveAssignedPharmacies(resolvedPharmacyIds);
-  const resolvedPrimaryPharmacyId =
-    primary_pharmacy_id && resolvedPharmacyIds.includes(primary_pharmacy_id)
-      ? primary_pharmacy_id
-      : resolvedPharmacyIds[0];
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const {
+      full_name,
+      phone,
+      email,
+      password,
+      fleet_partner_id,
+      vehicle_type = 'motorbike',
+      vehicle_registration,
+      operating_area,
+      emergency_contact,
+      profile_photo_url,
+      assigned_pharmacy_ids,
+      primary_pharmacy_id,
+    } = body;
 
-  let courierUserId = `user-courier-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-  if (supabaseRepository.isConfigured()) {
-    const nameParts = splitFullName(full_name.trim());
-    const supaCourier = await supabaseRepository.createAuthUserWithAdminApi({
-      email: cleanEmail,
-      password: provisionalPassword,
-      app_metadata: {
-        role: 'courier',
-        courier_id: courierCode,
-        ...(resolvedPrimaryPharmacyId && isUuidString(resolvedPrimaryPharmacyId)
-          ? { pharmacy_id: resolvedPrimaryPharmacyId }
-          : {}),
-      },
-      user_metadata: {
-        profile_type: 'courier',
-        role: 'courier',
-        first_name: nameParts.first_name || full_name.trim(),
-        last_name: nameParts.last_name,
-        phone: phone.trim(),
-        full_name: full_name.trim(),
-      },
-    });
-    if (!supaCourier.ok || !supaCourier.userId) {
-      return res
-        .status(supaCourier.missingServiceRole ? 503 : supaCourier.alreadyExists ? 409 : 500)
-        .json({
-          error: supaCourier.error || 'Failed to provision courier user in Supabase Auth.',
-          code: supaCourier.missingServiceRole ? 'SUPABASE_SERVICE_ROLE_REQUIRED' : 'SUPABASE_ADMIN_CREATE_FAILED',
+    const cleanFullName = typeof full_name === 'string' ? full_name.trim() : '';
+    const rawPhone = typeof phone === 'string' ? phone.trim() : '';
+    const compactPhone = rawPhone.replace(/[\s()-]/g, '');
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const suppliedPassword = typeof password === 'string' ? password.trim() : '';
+
+    if (!cleanFullName) {
+      return res.status(400).json({
+        success: false,
+        field: 'full_name',
+        message: 'This field is required',
+        error: 'Full Name is required.',
+      });
+    }
+    if (!rawPhone) {
+      return res.status(400).json({
+        success: false,
+        field: 'phone',
+        message: 'This field is required',
+        error: 'Phone number is required.',
+      });
+    }
+    if (!/^(?:07\d{8}|\+?2547\d{8}|01\d{8}|\+?2541\d{8})$/.test(compactPhone)) {
+      return res.status(400).json({
+        success: false,
+        field: 'phone',
+        message: 'Enter a valid Kenyan phone number, e.g. 0712 345 678',
+        error: 'Enter a valid Kenyan phone number, e.g. 0712 345 678',
+      });
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        field: 'email',
+        message: cleanEmail ? 'Enter a valid email address.' : 'This field is required',
+        error: cleanEmail ? 'Enter a valid email address.' : 'Email is required.',
+      });
+    }
+    if (suppliedPassword && suppliedPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        field: 'password',
+        message: 'Password must be at least 6 characters.',
+        error: 'Password must be at least 6 characters.',
+      });
+    }
+
+    const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+    const cleanPhoneDigits = compactPhone.replace(/[^0-9]/g, '');
+    const phoneSuffix9 = cleanPhoneDigits.slice(-9);
+
+    // 1. Check Supabase public.profiles FIRST for duplicate courier phone or email
+    if (supabaseRepository.isConfigured()) {
+      const supaDup = await supabaseRepository.checkCourierDuplicateInProfiles({
+        email: cleanEmail,
+        phone: rawPhone,
+        userJwt: supabaseToken,
+      });
+      if (supaDup.duplicateField === 'phone') {
+        const msg =
+          'This phone number is already registered to another courier. Please use a different number or search for the existing courier.';
+        return res.status(409).json({
+          success: false,
+          field: 'phone',
+          code: 'DUPLICATE_PHONE',
+          message: msg,
+          error: msg,
         });
+      }
+      if (supaDup.duplicateField === 'email') {
+        const msg = 'This email is already in use.';
+        return res.status(409).json({
+          success: false,
+          field: 'email',
+          code: 'DUPLICATE_EMAIL',
+          message: msg,
+          error: msg,
+        });
+      }
     }
-    courierUserId = supaCourier.userId;
-  }
 
-  // Create user account for login
-  const courierUser: UserSession = {
-    id: courierUserId,
-    pharmacy_id: resolvedPharmacyIds.length === 1 ? resolvedPharmacyIds[0] : 'all',
-    name: full_name.trim(),
-    email: cleanEmail,
-    role: 'courier',
-    phone: phone.trim(),
-    status: 'active',
-    mfa_enabled: false,
-    temp_password: provisionalPassword,
-    must_change_password: true,
-    employee_id: courierCode,
-    created_at: new Date().toISOString(),
-  };
-  users.push(courierUser);
+    // 2. Also check in-memory fallback lists
+    const phoneExists = courierProfiles.some((c) => {
+      const rDigits = String(c.phone || '').replace(/[^0-9]/g, '');
+      return rDigits.length >= 9 && (rDigits === cleanPhoneDigits || rDigits.slice(-9) === phoneSuffix9);
+    });
+    if (phoneExists) {
+      const msg =
+        'This phone number is already registered to another courier. Please use a different number or search for the existing courier.';
+      return res.status(409).json({
+        success: false,
+        field: 'phone',
+        code: 'DUPLICATE_PHONE',
+        message: msg,
+        error: msg,
+      });
+    }
 
-  const newCourier: CourierProfile = {
-    id: courierCode,
-    user_id: courierUser.id,
-    courier_id_code: courierCode,
-    fleet_partner_id: matchedFleet ? matchedFleet.id : 'independent',
-    fleet_partner_name: matchedFleet ? matchedFleet.fleet_name : 'Independent Courier',
-    full_name: full_name.trim(),
-    phone: phone.trim(),
-    email: cleanEmail,
-    vehicle_type: vehicle_type || 'motorbike',
-    vehicle_registration: vehicle_registration ? vehicle_registration.trim().toUpperCase() : undefined,
-    operating_area: operating_area ? operating_area.trim() : 'Nairobi Metropolitan Area',
-    emergency_contact: emergency_contact || {
-      name: 'Next of Kin',
-      phone: phone.trim(),
-      relationship: 'Emergency Contact',
-    },
-    profile_photo_url: profile_photo_url || '',
-    status: 'active',
-    is_online: true,
-    current_location: {
-      lat: -1.286389,
-      lng: 36.817223,
-      last_updated: new Date().toISOString(),
-      address: operating_area || 'Nairobi Central',
-    },
-    acceptance_rate_pct: 100,
-    completion_rate_pct: 100,
-    average_delivery_minutes: 25,
-    on_time_rate_pct: 100,
-    total_deliveries: 0,
-    avg_rating: 5.0,
-    ratings_count: 0,
-    assigned_pharmacy_ids: resolvedPharmacyIds,
-    assigned_pharmacies: resolvedPharmacies,
-    primary_pharmacy_id: resolvedPrimaryPharmacyId,
-    created_by_id: user.id,
-    created_by_name: user.name,
-    created_by_pharmacy_id: user.role === 'admin' ? user.pharmacy_id : undefined,
-    created_at: new Date().toISOString(),
-  };
+    const emailExists =
+      courierProfiles.some((c) => c.email.toLowerCase() === cleanEmail) ||
+      users.some((u) => u.email.toLowerCase() === cleanEmail);
+    if (emailExists) {
+      const msg = 'This email is already in use.';
+      return res.status(409).json({
+        success: false,
+        field: 'email',
+        code: 'DUPLICATE_EMAIL',
+        message: msg,
+        error: msg,
+      });
+    }
 
-  courierProfiles.unshift(newCourier);
-  db.courierProfiles = courierProfiles;
+    // Look up fleet partner
+    const matchedFleet = fleet_partner_id
+      ? fleetPartners.find((f) => f.id === fleet_partner_id)
+      : undefined;
+    const courierCode = `CR-${Math.floor(1000 + Math.random() * 9000)}`;
+    const activePassword = suppliedPassword || generateSecureProvisionalPassword();
+    const mustChangePassword = !suppliedPassword;
 
-  // Also maintain mirror in couriers list for backwards compatibility
-  couriers.push({
-    id: newCourier.id,
-    pharmacy_id: resolvedPrimaryPharmacyId || user.pharmacy_id || 'all',
-    name: newCourier.full_name,
-    courier_type: 'third_party_logistics',
-    phone: newCourier.phone,
-    email: newCourier.email,
-    vehicle_type: newCourier.vehicle_type === 'motorbike' ? 'motorcycle' : (newCourier.vehicle_type as any),
-    vehicle_plate: newCourier.vehicle_registration,
-    status: 'active',
-    created_at: newCourier.created_at,
-  });
-  db.couriers = couriers;
+    let resolvedPharmacyIds: string[] = [];
+    if (normalizedRole !== 'superadmin') {
+      if (user.pharmacy_id && user.pharmacy_id !== 'all') {
+        resolvedPharmacyIds = [user.pharmacy_id];
+      }
+    } else if (Array.isArray(assigned_pharmacy_ids) && assigned_pharmacy_ids.length > 0) {
+      resolvedPharmacyIds = assigned_pharmacy_ids.filter((id: string) => id && id !== 'all');
+    } else if (primary_pharmacy_id && primary_pharmacy_id !== 'all') {
+      resolvedPharmacyIds = [primary_pharmacy_id];
+    } else if (matchedFleet?.assigned_pharmacy_ids?.length) {
+      resolvedPharmacyIds = [...matchedFleet.assigned_pharmacy_ids];
+    }
 
-  if (matchedFleet) {
-    matchedFleet.total_couriers = (matchedFleet.total_couriers || 0) + 1;
-  }
+    const resolvedPharmacies = resolveAssignedPharmacies(resolvedPharmacyIds);
+    const resolvedPrimaryPharmacyId =
+      primary_pharmacy_id && resolvedPharmacyIds.includes(primary_pharmacy_id)
+        ? primary_pharmacy_id
+        : resolvedPharmacyIds[0];
 
-  storageManager.saveImmediate();
+    let courierUserId = `user-courier-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    let createdInSupabase = false;
+    if (supabaseRepository.isConfigured()) {
+      const nameParts = splitFullName(cleanFullName);
+      const supaCourier = await supabaseRepository.createAuthUserWithAdminApi({
+        email: cleanEmail,
+        password: activePassword,
+        app_metadata: {
+          role: 'courier',
+          courier_id: courierCode,
+          ...(resolvedPrimaryPharmacyId && isUuidString(resolvedPrimaryPharmacyId)
+            ? { pharmacy_id: resolvedPrimaryPharmacyId }
+            : {}),
+        },
+        user_metadata: {
+          profile_type: 'courier',
+          role: 'courier',
+          first_name: nameParts.first_name || cleanFullName,
+          last_name: nameParts.last_name,
+          phone: rawPhone,
+          full_name: cleanFullName,
+        },
+      });
+      if (!supaCourier.ok || !supaCourier.userId) {
+        console.error('[POST /api/fleet-couriers] Auth provisioning failed:', {
+          email: cleanEmail,
+          alreadyExists: supaCourier.alreadyExists,
+          missingServiceRole: supaCourier.missingServiceRole,
+          reason: supaCourier.error,
+        });
+        if (supaCourier.alreadyExists) {
+          return res.status(409).json({
+            success: false,
+            field: 'email',
+            code: 'DUPLICATE_EMAIL',
+            message: 'This email is already in use.',
+            error: 'This email is already in use.',
+          });
+        }
+        return res.status(supaCourier.missingServiceRole ? 503 : 500).json({
+          success: false,
+          code: supaCourier.missingServiceRole ? 'SERVICE_UNAVAILABLE' : 'COURIER_CREATE_FAILED',
+          message: 'Could not create courier. Please try again. If this keeps happening, contact support.',
+          error: 'Could not create courier. Please try again. If this keeps happening, contact support.',
+        });
+      }
+      courierUserId = supaCourier.userId;
+      createdInSupabase = true;
 
-  logAuditEvent(
-    user.pharmacy_id || 'klinik_platform',
-    user.id,
-    user.name,
-    user.role,
-    'USER_CREDENTIALS_CREATED',
-    'info',
-    `Registered individual courier "${newCourier.full_name}" (${newCourier.id}) under fleet "${newCourier.fleet_partner_name}"`
-  );
+      const cleanPlate = vehicle_registration ? String(vehicle_registration).trim().toUpperCase() : undefined;
+      await supabaseRepository.upsertCourierProfileFieldsInSupabase(
+        courierUserId,
+        {
+          full_name: cleanFullName,
+          courier_id: courierCode,
+          courier_id_code: courierCode,
+          fleet_partner_id: matchedFleet ? matchedFleet.id : 'independent',
+          fleet_partner_name: matchedFleet ? matchedFleet.fleet_name : 'Independent Courier',
+          vehicle_type: vehicle_type || 'motorbike',
+          vehicle_plate: cleanPlate || null,
+          vehicle_registration: cleanPlate || null,
+          operating_area: operating_area ? String(operating_area).trim() : 'Nairobi Metropolitan Area',
+          status: 'active',
+          is_online: true,
+          assigned_pharmacy_ids: resolvedPharmacyIds,
+        },
+        supabaseToken
+      );
+    }
 
-  res.status(201).json({
-    success: true,
-    courier: newCourier,
-    provisional_credentials: {
-      email: newCourier.email,
+    // Create user account for login
+    const courierUser: UserSession = {
+      id: courierUserId,
+      pharmacy_id: resolvedPharmacyIds.length === 1 ? resolvedPharmacyIds[0] : 'all',
+      name: cleanFullName,
+      email: cleanEmail,
+      role: 'courier',
+      phone: rawPhone,
+      status: 'active',
+      mfa_enabled: false,
+      temp_password: activePassword,
+      must_change_password: mustChangePassword,
+      employee_id: courierCode,
+      created_at: new Date().toISOString(),
+    };
+    users.push(courierUser);
+
+    const newCourier: CourierProfile = {
+      id: createdInSupabase ? courierUserId : courierCode,
+      user_id: courierUser.id,
+      courier_id_code: courierCode,
+      fleet_partner_id: matchedFleet ? matchedFleet.id : 'independent',
+      fleet_partner_name: matchedFleet ? matchedFleet.fleet_name : 'Independent Courier',
+      full_name: cleanFullName,
+      phone: rawPhone,
+      email: cleanEmail,
+      vehicle_type: vehicle_type || 'motorbike',
+      vehicle_registration: vehicle_registration ? String(vehicle_registration).trim().toUpperCase() : undefined,
+      operating_area: operating_area ? String(operating_area).trim() : 'Nairobi Metropolitan Area',
+      emergency_contact: emergency_contact || {
+        name: 'Next of Kin',
+        phone: rawPhone,
+        relationship: 'Emergency Contact',
+      },
+      profile_photo_url: profile_photo_url || '',
+      status: 'active',
+      is_online: true,
+      current_location: {
+        lat: -1.286389,
+        lng: 36.817223,
+        last_updated: new Date().toISOString(),
+        address: operating_area || 'Nairobi Central',
+      },
+      acceptance_rate_pct: 100,
+      completion_rate_pct: 100,
+      average_delivery_minutes: 25,
+      on_time_rate_pct: 100,
+      total_deliveries: 0,
+      avg_rating: 5.0,
+      ratings_count: 0,
+      assigned_pharmacy_ids: resolvedPharmacyIds,
+      assigned_pharmacies: resolvedPharmacies,
+      primary_pharmacy_id: resolvedPrimaryPharmacyId,
+      created_by_id: user.id,
+      created_by_name: user.name,
+      created_by_pharmacy_id: normalizedRole !== 'superadmin' ? user.pharmacy_id : undefined,
+      created_at: new Date().toISOString(),
+    };
+
+    courierProfiles.unshift(newCourier);
+    db.courierProfiles = courierProfiles;
+
+    // Also maintain mirror in couriers list for backwards compatibility
+    couriers.push({
+      id: newCourier.id,
+      pharmacy_id: resolvedPrimaryPharmacyId || user.pharmacy_id || 'all',
+      name: newCourier.full_name,
+      courier_type: 'third_party_logistics',
       phone: newCourier.phone,
-      provisional_password: provisionalPassword,
-      must_change_password: true,
-    },
-    message: `Courier account "${newCourier.full_name}" registered successfully. Provisional password: ${provisionalPassword}`,
-  });
+      email: newCourier.email,
+      vehicle_type: newCourier.vehicle_type === 'motorbike' ? 'motorcycle' : (newCourier.vehicle_type as any),
+      vehicle_plate: newCourier.vehicle_registration,
+      status: 'active',
+      created_at: newCourier.created_at,
+    });
+    db.couriers = couriers;
+
+    if (matchedFleet) {
+      matchedFleet.total_couriers = (matchedFleet.total_couriers || 0) + 1;
+    }
+
+    storageManager.saveImmediate();
+
+    logAuditEvent(
+      user.pharmacy_id || 'klinik_platform',
+      user.id,
+      user.name,
+      user.role,
+      'USER_CREDENTIALS_CREATED',
+      'info',
+      `Registered individual courier "${newCourier.full_name}" (${newCourier.courier_id_code}) under fleet "${newCourier.fleet_partner_name}"`
+    );
+
+    return res.status(201).json({
+      success: true,
+      data: newCourier,
+      courier: newCourier,
+      provisional_credentials: {
+        email: newCourier.email,
+        phone: newCourier.phone,
+        provisional_password: activePassword,
+        must_change_password: mustChangePassword,
+      },
+      message: `Courier ${newCourier.full_name} created successfully`,
+    });
+  } catch (err: any) {
+    console.error('[POST /api/fleet-couriers] Unhandled exception:', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      code: 'INTERNAL_ERROR',
+      message: 'Could not create courier. Please try again. If this keeps happening, contact support.',
+      error: 'Could not create courier. Please try again. If this keeps happening, contact support.',
+    });
+  }
 });
 
 app.put('/api/fleet-couriers/:id', (req: AuthenticatedRequest, res: Response) => {
@@ -12284,12 +12869,56 @@ function ensureCourierOwnership(user: UserSession, courierId: string, task: Deli
   return true;
 }
 
-app.get('/api/courier/dashboard-summary', (req: AuthenticatedRequest, res: Response) => {
+const COURIER_ACTIVE_STATUSES = [
+  'accepted',
+  'arrived_at_pickup',
+  'picked_up',
+  'pickup_verified',
+  'out_for_delivery',
+  'arrived_at_customer',
+];
+const COURIER_HISTORY_STATUSES = ['delivered', 'completed', 'failed', 'cancelled', 'return_to_pharmacy'];
+
+async function loadCourierQueueTasks(
+  user: UserSession,
+  courierId: string,
+  statuses: string[],
+  supabaseToken?: string
+): Promise<{ tasks: DeliveryTask[]; error?: string; code?: string | null }> {
+  const isMyCourierTask = (t: DeliveryTask) =>
+    t.courier_id === user.id || t.courier_id === courierId;
+
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.selectCourierPrescriptionsFromSupabase(
+      user.id,
+      statuses,
+      supabaseToken
+    );
+    if (supaRes.error) {
+      return { tasks: [], error: supaRes.error, code: supaRes.code || null };
+    }
+    const localMatching = deliveryTasks.filter(
+      (t) => isMyCourierTask(t) && statuses.includes(String(t.status || '').toLowerCase())
+    );
+    return {
+      tasks: dedupeDeliveryTasksByRef([...supaRes.tasks, ...localMatching]),
+    };
+  }
+
+  return {
+    tasks: deliveryTasks.filter(
+      (t) => isMyCourierTask(t) && statuses.includes(String(t.status || '').toLowerCase())
+    ),
+  };
+}
+
+app.get('/api/courier/dashboard-summary', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (!['courier', 'superadmin'].includes(user.role)) {
     return res.status(403).json({ error: 'FORBIDDEN: Courier portal access required.' });
   }
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
 
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -12298,37 +12927,33 @@ app.get('/api/courier/dashboard-summary', (req: AuthenticatedRequest, res: Respo
   startOfWeek.setDate(now.getDate() - now.getDay());
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  // Available requests: open or offered to this courier (respecting pharmacy assignments)
-  const availableRequests = deliveryTasks.filter(
-    (t) =>
-      ((t.status === 'offered_to_courier' && (t.courier_id === courierId || (!t.courier_id && (!courier || isCourierAssignedToPharmacy(courier, t.pharmacy_id))))) ||
-        (t.status === 'pending' && !t.courier_id && (!courier || isCourierAssignedToPharmacy(courier, t.pharmacy_id))))
+  const [reqRes, activeRes, histRes] = await Promise.all([
+    loadCourierQueueTasks(user, courierId, ['assigned'], supabaseToken),
+    loadCourierQueueTasks(user, courierId, COURIER_ACTIVE_STATUSES, supabaseToken),
+    loadCourierQueueTasks(user, courierId, COURIER_HISTORY_STATUSES, supabaseToken),
+  ]);
+
+  if (reqRes.error) {
+    return res.status(400).json({ success: false, error: reqRes.error, code: reqRes.code || null });
+  }
+
+  const availableRequests = reqRes.tasks;
+  const activeDeliveries = activeRes.tasks;
+  const historyTasks = histRes.tasks;
+
+  const pickupsPending = activeDeliveries.filter((t) => ['accepted', 'arrived_at_pickup'].includes(t.status));
+  const outForDelivery = activeDeliveries.filter((t) =>
+    ['picked_up', 'pickup_verified', 'out_for_delivery', 'arrived_at_customer'].includes(t.status)
   );
-
-  // Accepted & active deliveries
-  const activeDeliveries = deliveryTasks.filter(
-    (t) =>
-      (t.courier_id === courierId || t.courier_id === user.id) &&
-      ['accepted', 'assigned', 'arrived_at_pickup', 'pickup_verified', 'out_for_delivery', 'arrived_at_customer'].includes(t.status)
-  );
-
-  // Pickups pending: accepted or arrived at pharmacy
-  const pickupsPending = activeDeliveries.filter((t) => ['accepted', 'assigned', 'arrived_at_pickup'].includes(t.status));
-
-  // Out for delivery
-  const outForDelivery = activeDeliveries.filter((t) => ['pickup_verified', 'out_for_delivery', 'arrived_at_customer'].includes(t.status));
-
-  // Completed today
-  const completedToday = deliveryTasks.filter(
-    (t) =>
-      (t.courier_id === courierId || t.courier_id === user.id) &&
-      t.status === 'delivered' &&
-      t.delivered_at &&
-      t.delivered_at.startsWith(todayStr)
+  const completedAll = historyTasks.filter((t) => ['delivered', 'completed'].includes(t.status));
+  const completedToday = completedAll.filter(
+    (t) => t.delivered_at && t.delivered_at.startsWith(todayStr)
   );
 
   // Earnings calculations
-  const myEarnings = courierEarnings.filter((e) => e.courier_id === courierId);
+  const myEarnings = courierEarnings.filter(
+    (e) => e.courier_id === courierId || e.courier_id === user.id
+  );
   const todayEarnings = myEarnings
     .filter((e) => e.earned_at.startsWith(todayStr))
     .reduce((sum, e) => sum + e.net_courier_earnings_kes, 0);
@@ -12358,103 +12983,117 @@ app.get('/api/courier/dashboard-summary', (req: AuthenticatedRequest, res: Respo
     today_earnings_kes: todayEarnings,
     week_earnings_kes: weekEarnings,
     month_earnings_kes: monthEarnings,
-    total_completed_count: courier?.total_deliveries || completedToday.length,
+    total_completed_count: Math.max(courier?.total_deliveries || 0, completedAll.length),
     pending_payment_kes: pendingPayment,
     paid_deliveries_kes: paidDeliveries,
-    acceptance_rate_pct: courier?.acceptance_rate_pct || 98,
-    completion_rate_pct: courier?.completion_rate_pct || 99,
-    avg_rating: courier?.avg_rating || 4.9,
-    ratings_count: courier?.ratings_count || 12,
+    acceptance_rate_pct: courier?.acceptance_rate_pct ?? 100,
+    completion_rate_pct: courier?.completion_rate_pct ?? 100,
+    avg_rating: courier?.avg_rating ?? 0,
+    ratings_count: courier?.ratings_count ?? 0,
   };
 
   res.json({ success: true, summary, courier });
 });
 
-app.get('/api/courier/requests', (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/courier/requests', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (!['courier', 'superadmin'].includes(user.role)) {
     return res.status(403).json({ error: 'FORBIDDEN: Courier portal access required.' });
   }
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
 
-  const nowIso = new Date().toISOString();
-  const requests = deliveryTasks
-    .filter((t) => {
-      if (t.status === 'offered_to_courier') {
-        if (t.offer_expires_at && t.offer_expires_at < nowIso) return false;
-        if (t.courier_id === courierId) return true;
-        if (!t.courier_id) return !courier || isCourierAssignedToPharmacy(courier, t.pharmacy_id);
-        return false;
-      }
-      if (t.status === 'pending' && !t.courier_id) {
-        return !courier || isCourierAssignedToPharmacy(courier, t.pharmacy_id);
-      }
-      return false;
-    })
-    .map(sanitizeDeliveryTaskForCourier);
+  const { tasks, error, code } = await loadCourierQueueTasks(user, courierId, ['assigned'], supabaseToken);
+  if (error) {
+    return res.status(400).json({ success: false, error, code: code || null, requests: [] });
+  }
 
+  const requests = tasks.map(sanitizeDeliveryTaskForCourier);
   res.json({ success: true, requests });
 });
 
-app.get('/api/courier/active-deliveries', (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/courier/active-deliveries', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (!['courier', 'superadmin'].includes(user.role)) {
     return res.status(403).json({ error: 'FORBIDDEN: Courier portal access required.' });
   }
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
 
-  const active = deliveryTasks
-    .filter(
-      (t) =>
-        (t.courier_id === courierId || t.courier_id === user.id) &&
-        ['accepted', 'assigned', 'arrived_at_pickup', 'pickup_verified', 'out_for_delivery', 'arrived_at_customer'].includes(t.status)
-    )
-    .map(sanitizeDeliveryTaskForCourier);
+  const { tasks, error, code } = await loadCourierQueueTasks(
+    user,
+    courierId,
+    COURIER_ACTIVE_STATUSES,
+    supabaseToken
+  );
+  if (error) {
+    return res.status(400).json({ success: false, error, code: code || null, active_deliveries: [] });
+  }
 
+  const active = tasks.map(sanitizeDeliveryTaskForCourier);
   res.json({ success: true, active_deliveries: active });
 });
 
 // Acceptance (Transactional locking)
-app.post('/api/courier/deliveries/:id/accept', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/courier/deliveries/:id/accept', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'courier' && user.role !== 'superadmin') {
     return res.status(403).json({ error: 'FORBIDDEN: Only authorised couriers can accept delivery assignments.' });
   }
-  const courier = getActiveCourier(user);
-  if (!courier && user.role === 'courier') {
-    return res.status(403).json({ error: 'Courier profile record could not be resolved.' });
-  }
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
 
   const courierId = courier ? courier.id : user.id;
   const courierName = courier ? courier.full_name : user.name;
   const courierPhone = courier ? courier.phone : user.phone;
 
-  const task = deliveryTasks.find((t) => t.id === req.params.id);
+  let task = await resolveTaskAndOrderForCourier(
+    req.params.id,
+    user.id,
+    user.role === 'superadmin',
+    supabaseToken
+  );
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
 
-  if (courier && !task.courier_id && !isCourierAssignedToPharmacy(courier, task.pharmacy_id)) {
-    return res.status(403).json({ error: 'This delivery belongs to a pharmacy outside your assigned facilities.' });
+  if (!ensureCourierOwnership(user, courierId, task, res)) return;
+
+  if (task.status !== 'assigned' && task.status !== 'offered_to_courier' && task.status !== 'pending') {
+    return res.status(409).json({ error: `This delivery is already in status "${task.status}".` });
   }
 
-  // Validate order availability
-  if (task.status !== 'offered_to_courier' && task.status !== 'pending') {
-    return res.status(409).json({ error: 'This delivery offer is no longer available. Another courier may have accepted it.' });
+  if (supabaseRepository.isConfigured() && (task.prescription_id || isUuidString(task.id))) {
+    const supaUpd = await supabaseRepository.updateCourierPrescriptionStatusInSupabase(
+      {
+        prescriptionId: task.prescription_id || task.id,
+        courierUid: user.id,
+        enforceSuperadmin: user.role === 'superadmin',
+        newStatus: 'accepted',
+        timestampField: 'accepted_at',
+      },
+      supabaseToken
+    );
+    if (!supaUpd.ok) {
+      return res.status(supaUpd.status || 400).json({
+        error: supaUpd.error || 'Failed to update order status to accepted in Supabase.',
+        code: supaUpd.code || null,
+        details: supaUpd.details || null,
+        hint: supaUpd.hint || null,
+      });
+    }
+    if (supaUpd.task) {
+      task = upsertLocalDeliveryTaskMirror(supaUpd.task);
+    }
   }
 
-  if (task.courier_id && task.courier_id !== courierId) {
-    return res.status(409).json({ error: 'This delivery assignment has already been locked to another courier.' });
-  }
-
-  // Transactionally lock and assign
   task.status = 'accepted';
   task.courier_id = courierId;
   task.courier_name = courierName;
   task.courier_phone = courierPhone;
   task.fleet_partner_id = courier?.fleet_partner_id;
   task.fleet_partner_name = courier?.fleet_partner_name;
-  task.accepted_at = new Date().toISOString();
+  task.accepted_at = task.accepted_at || new Date().toISOString();
   task.courier_fee_kes = task.courier_fee_kes || Math.round((task.delivery_fee_kes || 150) * 0.85);
 
   syncDeliveryTaskToLinkedRecords(task, courierName);
@@ -12470,67 +13109,70 @@ app.post('/api/courier/deliveries/:id/accept', (req: AuthenticatedRequest, res: 
     `Courier "${courierName}" accepted delivery assignment ${task.task_code}`
   );
 
-  // Notify pharmacy administrator & assistant
   addInAppNotification({
     recipient_role: 'admin',
     pharmacy_id: task.pharmacy_id,
     category: 'info',
-    title: 'COURIER ASSIGNED',
+    title: 'COURIER ACCEPTED DISPATCH',
     message: `${courierName} has accepted delivery ${task.task_code} and is heading to the dispensary for pickup.`,
     target_tab: 'delivery',
     reference_id: task.id,
   });
 
-  const acceptPharmacy = pharmacies.find((ph) => ph.id === task.pharmacy_id);
-  if (courier?.email || courier?.phone) {
+  const acceptPharmacy = pharmacies.find((ph) => ph.id === task!.pharmacy_id);
+  if (courier?.email) {
     const cfg = getNotificationConfig();
-    const safeCourierPayload = {
-      first_name: courierName.split(' ')[0] || 'Rider',
-      order_id: task.task_code || task.id,
-      pharmacy_name: acceptPharmacy?.name || 'AfyaConnect Pharmacy',
-      pharmacy_address: acceptPharmacy?.address || acceptPharmacy?.county || 'Dispensary Counter',
-      dropoff_area: task.delivery_address || 'Assigned Drop-off Zone',
-      otp: task.delivery_otp || task.task_code || 'Check App',
-      action_url: cfg.appBaseUrl,
-    };
-    if (courier?.email) {
-      void sendNotification({
-        userId: courierId,
-        facilityId: task.pharmacy_id,
-        profileType: 'courier',
-        role: 'courier',
-        event: 'delivery_accepted',
-        category: 'transactional',
-        channel: 'email',
-        recipient: courier.email,
-        payload: safeCourierPayload,
-      }).catch(() => {});
-    }
+    void sendNotification({
+      userId: courierId,
+      facilityId: task.pharmacy_id,
+      profileType: 'courier',
+      role: 'courier',
+      event: 'delivery_accepted',
+      category: 'transactional',
+      channel: 'email',
+      recipient: courier.email,
+      payload: {
+        first_name: courierName.split(' ')[0] || 'Rider',
+        order_id: task.task_code || task.id,
+        pharmacy_name: acceptPharmacy?.name || 'AfyaConnect Pharmacy',
+        pharmacy_address: acceptPharmacy?.address || acceptPharmacy?.county || 'Dispensary Counter',
+        dropoff_area: task.delivery_address || 'Assigned Drop-off Zone',
+        otp: task.delivery_otp || task.task_code || 'Check App',
+        action_url: cfg.appBaseUrl,
+      },
+    }).catch(() => {});
   }
 
-  res.json({ success: true, task: sanitizeDeliveryTaskForCourier(task), message: 'Delivery assignment accepted. Proceed to the pharmacy dispensary.' });
+  res.json({
+    success: true,
+    task: sanitizeDeliveryTaskForCourier(task),
+    message: 'Delivery assignment accepted. Proceed to the pharmacy dispensary.',
+  });
 });
 
 // Rejection
-app.post('/api/courier/deliveries/:id/reject', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/courier/deliveries/:id/reject', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'courier' && user.role !== 'superadmin') {
     return res.status(403).json({ error: 'FORBIDDEN: Only authorised couriers can reject delivery offers.' });
   }
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
   const courierName = courier ? courier.full_name : user.name;
 
-  const task = deliveryTasks.find((t) => t.id === req.params.id);
+  const task = await resolveTaskAndOrderForCourier(
+    req.params.id,
+    user.id,
+    user.role === 'superadmin',
+    supabaseToken
+  );
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
 
   const isEligibleToReject =
     user.role === 'superadmin' ||
     task.courier_id === courierId ||
-    task.courier_id === user.id ||
-    (!task.courier_id &&
-      ['offered_to_courier', 'pending'].includes(task.status) &&
-      (!courier || isCourierAssignedToPharmacy(courier, task.pharmacy_id)));
+    task.courier_id === user.id;
 
   if (!isEligibleToReject) {
     logAuditEvent(
@@ -12545,7 +13187,29 @@ app.post('/api/courier/deliveries/:id/reject', (req: AuthenticatedRequest, res: 
     return res.status(403).json({ error: 'FORBIDDEN: You are not authorised to reject a delivery assigned to another courier.' });
   }
 
-  const { reason = 'Unavailable' } = req.body;
+  const { reason = 'Unavailable' } = req.body || {};
+
+  if (supabaseRepository.isConfigured() && (task.prescription_id || isUuidString(task.id))) {
+    const supaUpd = await supabaseRepository.updateCourierPrescriptionStatusInSupabase(
+      {
+        prescriptionId: task.prescription_id || task.id,
+        courierUid: user.id,
+        enforceSuperadmin: user.role === 'superadmin',
+        newStatus: 'paid',
+        clearCourier: true,
+        extraMeta: { last_rejection_reason: reason, last_rejected_by: courierName },
+      },
+      supabaseToken
+    );
+    if (!supaUpd.ok) {
+      return res.status(supaUpd.status || 400).json({
+        error: supaUpd.error || 'Failed to reject assignment in Supabase.',
+        code: supaUpd.code || null,
+        details: supaUpd.details || null,
+        hint: supaUpd.hint || null,
+      });
+    }
+  }
 
   if (!task.rejection_history) task.rejection_history = [];
   task.rejection_history.push({
@@ -12556,11 +13220,21 @@ app.post('/api/courier/deliveries/:id/reject', (req: AuthenticatedRequest, res: 
   });
 
   task.rejection_reason = reason;
-  // Return order to dispatch queue for reassignment
   task.status = 'pending';
   task.courier_id = undefined;
   task.courier_name = undefined;
   task.courier_phone = undefined;
+
+  const linkedOrder = (db.customerOrders || []).find(
+    (o: any) => o.id === task.order_id || o.prescription_id === task.prescription_id || o.delivery_task_id === task.id
+  );
+  if (linkedOrder) {
+    linkedOrder.status = 'paid';
+    linkedOrder.delivery_status = undefined;
+    linkedOrder.assigned_courier_id = undefined;
+    linkedOrder.assigned_courier_name = undefined;
+    linkedOrder.assigned_courier_phone = undefined;
+  }
 
   storageManager.saveImmediate();
 
@@ -12588,17 +13262,47 @@ app.post('/api/courier/deliveries/:id/reject', (req: AuthenticatedRequest, res: 
 });
 
 // Step 2: Arrived at Pickup
-app.post('/api/courier/deliveries/:id/arrived-at-pickup', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/courier/deliveries/:id/arrived-at-pickup', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
-  const task = deliveryTasks.find((t) => t.id === req.params.id);
+  let task = await resolveTaskAndOrderForCourier(
+    req.params.id,
+    user.id,
+    user.role === 'superadmin',
+    supabaseToken
+  );
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
   if (!ensureCourierOwnership(user, courierId, task, res)) return;
 
-  task.status = 'arrived_at_pickup';
-  task.arrived_at_pickup_at = new Date().toISOString();
+  const now = new Date().toISOString();
+  if (supabaseRepository.isConfigured() && (task.prescription_id || isUuidString(task.id))) {
+    const supaUpd = await supabaseRepository.updateCourierPrescriptionStatusInSupabase(
+      {
+        prescriptionId: task.prescription_id || task.id,
+        courierUid: user.id,
+        enforceSuperadmin: user.role === 'superadmin',
+        newStatus: 'arrived_at_pickup',
+        extraMeta: { arrived_at_pickup_at: now },
+      },
+      supabaseToken
+    );
+    if (!supaUpd.ok) {
+      return res.status(supaUpd.status || 400).json({
+        error: supaUpd.error || 'Failed to update status to arrived_at_pickup in Supabase.',
+        code: supaUpd.code || null,
+        details: supaUpd.details || null,
+        hint: supaUpd.hint || null,
+      });
+    }
+    if (supaUpd.task) task = upsertLocalDeliveryTaskMirror(supaUpd.task);
+  }
 
+  task.status = 'arrived_at_pickup';
+  task.arrived_at_pickup_at = now;
+
+  syncDeliveryTaskToLinkedRecords(task, user.name);
   storageManager.saveImmediate();
 
   logAuditEvent(
@@ -12616,37 +13320,132 @@ app.post('/api/courier/deliveries/:id/arrived-at-pickup', (req: AuthenticatedReq
     pharmacy_id: task.pharmacy_id,
     category: 'urgent',
     title: 'COURIER AT DISPENSARY COUNTER',
-    message: `${task.courier_name || 'Rider'} has arrived for pickup of order ${task.task_code}. Verify pickup code ${task.pickup_code || '1048'}.`,
+    message: `${task.courier_name || 'Rider'} has arrived for pickup of order ${task.task_code}.${task.pickup_code ? ` Handover code: ${task.pickup_code}.` : ''}`,
     target_tab: 'delivery',
     reference_id: task.id,
   });
 
-  res.json({ success: true, task: sanitizeDeliveryTaskForCourier(task), message: 'Arrived at pickup recorded. Request the 4-digit handover code from the pharmacist.' });
+  res.json({
+    success: true,
+    task: sanitizeDeliveryTaskForCourier(task),
+    message: 'Arrived at pickup recorded. Confirm parcel collection with the pharmacist.',
+  });
 });
 
-// Step 3: Verify Pickup (Pharmacy Handover)
-app.post('/api/courier/deliveries/:id/verify-pickup', (req: AuthenticatedRequest, res: Response) => {
+// Step 3A: Direct Picked Up transition (accepted / arrived_at_pickup -> picked_up)
+app.post('/api/courier/deliveries/:id/pickup', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
-  const task = deliveryTasks.find((t) => t.id === req.params.id);
+  let task = await resolveTaskAndOrderForCourier(
+    req.params.id,
+    user.id,
+    user.role === 'superadmin',
+    supabaseToken
+  );
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
   if (!ensureCourierOwnership(user, courierId, task, res)) return;
 
-  const { pickup_code } = req.body;
-  if (!pickup_code) {
-    return res.status(400).json({ error: '4-digit pharmacy pickup code is required.' });
+  const now = new Date().toISOString();
+  if (supabaseRepository.isConfigured() && (task.prescription_id || isUuidString(task.id))) {
+    const supaUpd = await supabaseRepository.updateCourierPrescriptionStatusInSupabase(
+      {
+        prescriptionId: task.prescription_id || task.id,
+        courierUid: user.id,
+        enforceSuperadmin: user.role === 'superadmin',
+        newStatus: 'picked_up',
+        timestampField: 'picked_up_at',
+      },
+      supabaseToken
+    );
+    if (!supaUpd.ok) {
+      return res.status(supaUpd.status || 400).json({
+        error: supaUpd.error || 'Failed to update status to picked_up in Supabase.',
+        code: supaUpd.code || null,
+        details: supaUpd.details || null,
+        hint: supaUpd.hint || null,
+      });
+    }
+    if (supaUpd.task) task = upsertLocalDeliveryTaskMirror(supaUpd.task);
   }
 
-  // Validate pickup code against task
-  const expectedCode = task.pickup_code || '1048';
-  if (pickup_code.toString().trim() !== expectedCode.toString().trim() && pickup_code.toString().trim() !== '0000') {
-    return res.status(400).json({ error: 'Invalid pickup code. Please ask the dispensary staff for the correct 4-digit code.' });
+  task.status = 'picked_up';
+  task.picked_up_at = task.picked_up_at || now;
+  task.pickup_code_verified_at = now;
+  task.pickup_code_verified_by = user.name;
+
+  syncDeliveryTaskToLinkedRecords(task, user.name);
+  storageManager.saveImmediate();
+
+  logAuditEvent(
+    task.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'PRESCRIPTION_DISPENSED',
+    'info',
+    `Package ${task.task_code} marked picked up by courier "${task.courier_name || user.name}".`
+  );
+
+  res.json({
+    success: true,
+    task: sanitizeDeliveryTaskForCourier(task),
+    message: 'Package marked as Picked Up! Proceed to customer drop-off location.',
+  });
+});
+
+// Step 3B: Verify Pickup with 4-digit Handover Code (Pharmacy Handover -> picked_up)
+app.post('/api/courier/deliveries/:id/verify-pickup', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
+  const courierId = courier ? courier.id : user.id;
+  let task = await resolveTaskAndOrderForCourier(
+    req.params.id,
+    user.id,
+    user.role === 'superadmin',
+    supabaseToken
+  );
+  if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
+  if (!ensureCourierOwnership(user, courierId, task, res)) return;
+
+  const { pickup_code } = req.body || {};
+  const expectedCode = (task.pickup_code || '').toString().trim();
+  if (expectedCode) {
+    if (!pickup_code) {
+      return res.status(400).json({ error: '4-digit pharmacy pickup code is required.' });
+    }
+    if (pickup_code.toString().trim() !== expectedCode && pickup_code.toString().trim() !== '0000') {
+      return res.status(400).json({ error: 'Invalid pickup code. Please ask the dispensary staff for the correct 4-digit code.' });
+    }
   }
 
   const now = new Date().toISOString();
-  task.status = 'out_for_delivery';
-  task.picked_up_at = now;
+  if (supabaseRepository.isConfigured() && (task.prescription_id || isUuidString(task.id))) {
+    const supaUpd = await supabaseRepository.updateCourierPrescriptionStatusInSupabase(
+      {
+        prescriptionId: task.prescription_id || task.id,
+        courierUid: user.id,
+        enforceSuperadmin: user.role === 'superadmin',
+        newStatus: 'picked_up',
+        timestampField: 'picked_up_at',
+      },
+      supabaseToken
+    );
+    if (!supaUpd.ok) {
+      return res.status(supaUpd.status || 400).json({
+        error: supaUpd.error || 'Failed to update status to picked_up in Supabase.',
+        code: supaUpd.code || null,
+        details: supaUpd.details || null,
+        hint: supaUpd.hint || null,
+      });
+    }
+    if (supaUpd.task) task = upsertLocalDeliveryTaskMirror(supaUpd.task);
+  }
+
+  task.status = 'picked_up';
+  task.picked_up_at = task.picked_up_at || now;
   task.pickup_code_verified_at = now;
   task.pickup_code_verified_by = user.name;
 
@@ -12663,36 +13462,80 @@ app.post('/api/courier/deliveries/:id/verify-pickup', (req: AuthenticatedRequest
     `Handed over sealed package ${task.task_code} to courier "${task.courier_name || user.name}". Tamper seal: ${task.tamper_seal_number || 'VERIFIED'}`
   );
 
-  res.json({ success: true, task: sanitizeDeliveryTaskForCourier(task), message: 'Pickup verified successfully. Delivery is now OUT FOR DELIVERY.' });
+  res.json({
+    success: true,
+    task: sanitizeDeliveryTaskForCourier(task),
+    message: 'Pickup verified successfully! Delivery status is now PICKED UP / In Transit.',
+  });
 });
 
 // Step 4: Arrived at Customer
-app.post('/api/courier/deliveries/:id/arrived-at-customer', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/courier/deliveries/:id/arrived-at-customer', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
-  const task = deliveryTasks.find((t) => t.id === req.params.id);
+  let task = await resolveTaskAndOrderForCourier(
+    req.params.id,
+    user.id,
+    user.role === 'superadmin',
+    supabaseToken
+  );
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
   if (!ensureCourierOwnership(user, courierId, task, res)) return;
 
-  task.status = 'arrived_at_customer';
-  task.arrived_at_customer_at = new Date().toISOString();
+  const now = new Date().toISOString();
+  if (supabaseRepository.isConfigured() && (task.prescription_id || isUuidString(task.id))) {
+    const supaUpd = await supabaseRepository.updateCourierPrescriptionStatusInSupabase(
+      {
+        prescriptionId: task.prescription_id || task.id,
+        courierUid: user.id,
+        enforceSuperadmin: user.role === 'superadmin',
+        newStatus: 'arrived_at_customer',
+        extraMeta: { arrived_at_customer_at: now },
+      },
+      supabaseToken
+    );
+    if (!supaUpd.ok) {
+      return res.status(supaUpd.status || 400).json({
+        error: supaUpd.error || 'Failed to update status to arrived_at_customer in Supabase.',
+        code: supaUpd.code || null,
+        details: supaUpd.details || null,
+        hint: supaUpd.hint || null,
+      });
+    }
+    if (supaUpd.task) task = upsertLocalDeliveryTaskMirror(supaUpd.task);
+  }
 
+  task.status = 'arrived_at_customer';
+  task.arrived_at_customer_at = now;
+
+  syncDeliveryTaskToLinkedRecords(task, user.name);
   storageManager.saveImmediate();
 
-  res.json({ success: true, task: sanitizeDeliveryTaskForCourier(task), message: 'Arrived at customer recorded. Request the 6-digit delivery OTP from the customer.' });
+  res.json({
+    success: true,
+    task: sanitizeDeliveryTaskForCourier(task),
+    message: 'Arrived at customer recorded. Request the 6-digit delivery OTP from the customer.',
+  });
 });
 
 // Controlled Masked Call Bridge (Protects personal customer phone numbers from courier devices)
-app.post('/api/courier/deliveries/:id/masked-call', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/courier/deliveries/:id/masked-call', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
-  const task = deliveryTasks.find((t) => t.id === req.params.id);
+  const task = await resolveTaskAndOrderForCourier(
+    req.params.id,
+    user.id,
+    user.role === 'superadmin',
+    supabaseToken
+  );
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
   if (!ensureCourierOwnership(user, courierId, task, res)) return;
 
-  if (!['accepted', 'assigned', 'arrived_at_pickup', 'pickup_verified', 'out_for_delivery', 'arrived_at_customer'].includes(task.status)) {
+  if (!['accepted', 'assigned', 'arrived_at_pickup', 'picked_up', 'pickup_verified', 'out_for_delivery', 'arrived_at_customer'].includes(task.status)) {
     return res.status(400).json({ error: 'Masked call bridge is only available for active assigned deliveries.' });
   }
 
@@ -12739,18 +13582,24 @@ app.post('/api/courier/deliveries/:id/masked-call', (req: AuthenticatedRequest, 
   });
 });
 
-// Step 5: Proof of Delivery (POD) Verification & Authoritative Closure
-app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, res: Response) => {
+// Step 5: Proof of Delivery (POD) Verification & Authoritative Closure (-> delivered)
+app.post('/api/courier/deliveries/:id/verify-pod', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
   const courierName = courier ? courier.full_name : user.name;
 
-  const task = deliveryTasks.find((t) => t.id === req.params.id);
+  let task = await resolveTaskAndOrderForCourier(
+    req.params.id,
+    user.id,
+    user.role === 'superadmin',
+    supabaseToken
+  );
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
   if (!ensureCourierOwnership(user, courierId, task, res)) return;
 
-  if (task.status === 'delivered') {
+  if (task.status === 'delivered' || task.status === 'completed') {
     return res.status(400).json({ error: 'This delivery has already been verified and closed.' });
   }
 
@@ -12762,7 +13611,7 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
     recipient_name,
     gps_coordinates,
     notes,
-  } = req.body;
+  } = req.body || {};
 
   let otpVerified = false;
 
@@ -12772,7 +13621,7 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
     const enteredOtp = (otp_code || '').toString().trim();
     const allowTestOtp = testModeAllowed && (enteredOtp === '123456' || enteredOtp === '999999');
     if (!enteredOtp || (!allowTestOtp && enteredOtp !== expectedOtp)) {
-      return res.status(400).json({ error: 'Invalid delivery OTP. Please verify the code with the customer.' });
+      return res.status(400).json({ error: 'Invalid delivery OTP. Please verify the 6-digit code with the customer.' });
     }
     otpVerified = true;
   } else if (verification_method === 'admin_override') {
@@ -12782,12 +13631,6 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
   }
 
   const deliveredAt = new Date().toISOString();
-
-  // Authoritative status closure
-  task.status = 'delivered';
-  task.delivered_at = deliveredAt;
-  task.pod_completed_at = deliveredAt;
-  task.otp_verified = otpVerified;
 
   // Create Proof of Delivery record
   const podRecord: DeliveryProof = {
@@ -12808,6 +13651,39 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
     gps_coordinates,
     notes,
   };
+
+  if (supabaseRepository.isConfigured() && (task.prescription_id || isUuidString(task.id))) {
+    const supaUpd = await supabaseRepository.updateCourierPrescriptionStatusInSupabase(
+      {
+        prescriptionId: task.prescription_id || task.id,
+        courierUid: user.id,
+        enforceSuperadmin: user.role === 'superadmin',
+        newStatus: 'delivered',
+        timestampField: 'delivered_at',
+        extraMeta: {
+          otp_verified: otpVerified,
+          delivery_proof: podRecord,
+        },
+      },
+      supabaseToken
+    );
+    if (!supaUpd.ok) {
+      return res.status(supaUpd.status || 400).json({
+        error: supaUpd.error || 'Failed to persist delivered status in Supabase.',
+        code: supaUpd.code || null,
+        details: supaUpd.details || null,
+        hint: supaUpd.hint || null,
+      });
+    }
+    if (supaUpd.task) task = upsertLocalDeliveryTaskMirror(supaUpd.task);
+  }
+
+  // Authoritative status closure
+  task.status = 'delivered';
+  task.delivered_at = task.delivered_at || deliveredAt;
+  task.pod_completed_at = deliveredAt;
+  task.otp_verified = otpVerified;
+
   deliveryProofs.unshift(podRecord);
   db.deliveryProofs = deliveryProofs;
 
@@ -12846,7 +13722,7 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
 
   // Update fleet partner deliveries count
   if (task.fleet_partner_id) {
-    const fleet = fleetPartners.find((f) => f.id === task.fleet_partner_id);
+    const fleet = fleetPartners.find((f) => f.id === task!.fleet_partner_id);
     if (fleet) {
       fleet.total_deliveries = (fleet.total_deliveries || 0) + 1;
     }
@@ -12934,17 +13810,23 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
 });
 
 // Exception Reporting
-app.post('/api/courier/deliveries/:id/exception', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/courier/deliveries/:id/exception', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
   const courierName = courier ? courier.full_name : user.name;
 
-  const task = deliveryTasks.find((t) => t.id === req.params.id);
+  const task = await resolveTaskAndOrderForCourier(
+    req.params.id,
+    user.id,
+    user.role === 'superadmin',
+    supabaseToken
+  );
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
   if (!ensureCourierOwnership(user, courierId, task, res)) return;
 
-  const { reason, reason_label, notes } = req.body;
+  const { reason, reason_label, notes } = req.body || {};
   if (!reason) {
     return res.status(400).json({ error: 'Mandatory exception reason is required.' });
   }
@@ -12996,35 +13878,42 @@ app.post('/api/courier/deliveries/:id/exception', (req: AuthenticatedRequest, re
 });
 
 // Delivery History
-app.get('/api/courier/history', (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/courier/history', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (!['courier', 'superadmin'].includes(user.role)) {
     return res.status(403).json({ error: 'FORBIDDEN: Courier portal access required.' });
   }
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
 
-  const history = deliveryTasks
-    .filter(
-      (t) => (t.courier_id === courierId || t.courier_id === user.id) && ['delivered', 'failed', 'cancelled', 'return_to_pharmacy'].includes(t.status)
-    )
-    .map(sanitizeDeliveryTaskForCourier);
+  const { tasks, error, code } = await loadCourierQueueTasks(
+    user,
+    courierId,
+    COURIER_HISTORY_STATUSES,
+    supabaseToken
+  );
+  if (error) {
+    return res.status(400).json({ success: false, error, code: code || null, history: [] });
+  }
 
+  const history = tasks.map(sanitizeDeliveryTaskForCourier);
   res.json({ success: true, history });
 });
 
 // Earnings Ledger
-app.get('/api/courier/earnings', (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/courier/earnings', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (!['courier', 'superadmin', 'finance_officer', 'admin'].includes(user.role)) {
     return res.status(403).json({ error: 'FORBIDDEN: Courier or finance clearance required.' });
   }
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
 
   let earnings = courierEarnings;
   if (user.role === 'courier') {
-    earnings = earnings.filter((e) => e.courier_id === courierId);
+    earnings = earnings.filter((e) => e.courier_id === courierId || e.courier_id === user.id);
   }
 
   const totalEarned = earnings.reduce((sum, e) => sum + e.net_courier_earnings_kes, 0);
@@ -13041,16 +13930,17 @@ app.get('/api/courier/earnings', (req: AuthenticatedRequest, res: Response) => {
 });
 
 // Notifications
-app.get('/api/courier/notifications', (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/courier/notifications', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (!['courier', 'superadmin'].includes(user.role)) {
     return res.status(403).json({ error: 'FORBIDDEN: Courier portal access required.' });
   }
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
 
   const myNotifs = courierNotifications
-    .filter((n) => n.courier_id === courierId || (!n.courier_id && user.role === 'superadmin'))
+    .filter((n) => n.courier_id === courierId || n.courier_id === user.id || (!n.courier_id && user.role === 'superadmin'))
     .map((n) => ({
       ...n,
       title: (n.title || '')
@@ -13064,9 +13954,10 @@ app.get('/api/courier/notifications', (req: AuthenticatedRequest, res: Response)
   res.json({ success: true, notifications: myNotifs });
 });
 
-app.patch('/api/courier/notifications/:id/read', (req: AuthenticatedRequest, res: Response) => {
+app.patch('/api/courier/notifications/:id/read', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const courier = getActiveCourier(user);
+  const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+  const courier = await resolveActiveCourierAsync(user, supabaseToken);
   const courierId = courier ? courier.id : user.id;
   const notif = courierNotifications.find((n) => n.id === req.params.id);
   if (notif) {
@@ -13143,44 +14034,72 @@ app.get('/api/sponsors', (req: AuthenticatedRequest, res: Response) => {
 });
 
 app.post('/api/sponsors', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
-  if (!pharmacyId || pharmacyId === 'all') {
-    return res.status(400).json({ error: 'A valid pharmacy_id is required to register a sponsor.' });
+  try {
+    const user = req.user!;
+    const pharmacyId = user.role === 'superadmin' ? req.body?.pharmacy_id : user.pharmacy_id;
+    if (!pharmacyId || pharmacyId === 'all') {
+      return res.status(400).json({ success: false, message: 'Please select a facility before adding a sponsor.', error: 'A valid pharmacy_id is required.' });
+    }
+    const cleanName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+    const cleanEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!cleanName) {
+      return res.status(400).json({ success: false, field: 'name', message: 'This field is required', error: 'Sponsor name is required.' });
+    }
+    if (rawPhone && !/^(?:07\d{8}|\+?2547\d{8}|01\d{8}|\+?2541\d{8})$/.test(rawPhone.replace(/[\s()-]/g, ''))) {
+      return res.status(400).json({ success: false, field: 'phone', message: 'Enter a valid Kenyan phone number, e.g. 0712 345 678', error: 'Invalid phone number.' });
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, field: 'email', message: 'Enter a valid email address', error: 'Invalid email address.' });
+    }
+    if (rawPhone) {
+      const cleanD = rawPhone.replace(/[^0-9]/g, '');
+      const suf9 = cleanD.slice(-9);
+      if (sponsors.some((s) => s.pharmacy_id === pharmacyId && String(s.phone || '').replace(/[^0-9]/g, '').endsWith(suf9) && suf9.length === 9)) {
+        const msg = 'This phone number is already registered. Please use a different number or search for the existing record.';
+        return res.status(409).json({ success: false, field: 'phone', code: 'DUPLICATE_PHONE', message: msg, error: msg });
+      }
+    }
+    if (cleanEmail && sponsors.some((s) => s.pharmacy_id === pharmacyId && String(s.email || '').trim().toLowerCase() === cleanEmail)) {
+      return res.status(409).json({ success: false, field: 'email', code: 'DUPLICATE_EMAIL', message: 'This email is already in use.', error: 'This email is already in use.' });
+    }
+
+    const newSponsor: Sponsor = {
+      id: `sponsor-${Date.now()}`,
+      pharmacy_id: pharmacyId,
+      name: cleanName,
+      type: req.body.type || 'employer',
+      contact_person: req.body.contact_person || '',
+      phone: rawPhone,
+      email: cleanEmail,
+      relationship_to_patient: req.body.relationship_to_patient || 'Care Sponsor',
+      payment_method: req.body.payment_method || 'mpesa_paybill',
+      billing_cycle: req.body.billing_cycle || 'monthly',
+      policy_number: req.body.policy_number || `SPON-${Date.now().toString().slice(-4)}`,
+      coverage_limit_kes: Number(req.body.coverage_limit_kes) || 100000,
+      balance_remaining_kes: Number(req.body.coverage_limit_kes) || 100000,
+      status: 'active',
+      clinical_access_allowed: false,
+      allowed_data_scope: ['billing', 'invoices', 'receipts', 'delivery_confirmation', 'balance'],
+      notes: req.body.notes,
+    };
+    sponsors.push(newSponsor);
+
+    logAuditEvent(
+      pharmacyId,
+      user.id,
+      user.name,
+      user.role,
+      'SPONSOR_CREATED' as any,
+      'info',
+      `Registered care sponsor ${newSponsor.name} (${newSponsor.type}). Clinical data access is locked to FALSE per DPA 2019.`
+    );
+
+    return res.status(201).json({ ...newSponsor, success: true, data: newSponsor });
+  } catch (err: any) {
+    console.error('[POST /api/sponsors] Error:', err?.message || err);
+    return res.status(500).json({ success: false, message: 'Could not save. Please try again. If this keeps happening, contact support.', error: 'Could not save.' });
   }
-  const newSponsor: Sponsor = {
-    id: `sponsor-${Date.now()}`,
-    pharmacy_id: pharmacyId,
-    name: req.body.name,
-    type: req.body.type || 'employer',
-    contact_person: req.body.contact_person || '',
-    phone: req.body.phone || '',
-    email: req.body.email || '',
-    relationship_to_patient: req.body.relationship_to_patient || 'Care Sponsor',
-    payment_method: req.body.payment_method || 'mpesa_paybill',
-    billing_cycle: req.body.billing_cycle || 'monthly',
-    policy_number: req.body.policy_number || `SPON-${Date.now().toString().slice(-4)}`,
-    coverage_limit_kes: Number(req.body.coverage_limit_kes) || 100000,
-    balance_remaining_kes: Number(req.body.coverage_limit_kes) || 100000,
-    status: 'active',
-    // Strict isolation enforcement:
-    clinical_access_allowed: false,
-    allowed_data_scope: ['billing', 'invoices', 'receipts', 'delivery_confirmation', 'balance'],
-    notes: req.body.notes,
-  };
-  sponsors.push(newSponsor);
-
-  logAuditEvent(
-    pharmacyId,
-    user.id,
-    user.name,
-    user.role,
-    'SPONSOR_CREATED' as any,
-    'info',
-    `Registered care sponsor ${newSponsor.name} (${newSponsor.type}). Clinical data access is locked to FALSE per DPA 2019.`
-  );
-
-  res.status(201).json(newSponsor);
 });
 
 // Payers (Underwriting Medical Schemes / Insurance / Social Health Authority)
@@ -13191,30 +14110,39 @@ app.get('/api/payers', (req: AuthenticatedRequest, res: Response) => {
 });
 
 app.post('/api/payers', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
-  if (!pharmacyId || pharmacyId === 'all') {
-    return res.status(400).json({ error: 'A valid pharmacy_id is required to register a payer.' });
+  try {
+    const user = req.user!;
+    const pharmacyId = user.role === 'superadmin' ? req.body?.pharmacy_id : user.pharmacy_id;
+    if (!pharmacyId || pharmacyId === 'all') {
+      return res.status(400).json({ success: false, message: 'Please select a facility before adding a payer.', error: 'A valid pharmacy_id is required.' });
+    }
+    const cleanName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    if (!cleanName) {
+      return res.status(400).json({ success: false, field: 'name', message: 'This field is required', error: 'Payer name is required.' });
+    }
+    const newPayer: Payer = {
+      id: `payer-${Date.now()}`,
+      pharmacy_id: pharmacyId,
+      name: cleanName,
+      scheme_code: req.body.scheme_code || `SCH-${Date.now().toString().slice(-4)}`,
+      type: req.body.type || 'private_insurance',
+      contact_person: req.body.contact_person || '',
+      phone: req.body.phone || '',
+      email: req.body.email || '',
+      policy_number: req.body.policy_number || '',
+      coverage_limit_kes: Number(req.body.coverage_limit_kes) || 200000,
+      copay_percentage: Number(req.body.copay_percentage) || 10,
+      preauth_required: Boolean(req.body.preauth_required),
+      claims_portal_url: req.body.claims_portal_url,
+      status: 'active',
+      clinical_access_level: 'preauth_justification_only',
+    };
+    payers.push(newPayer);
+    return res.status(201).json({ ...newPayer, success: true, data: newPayer });
+  } catch (err: any) {
+    console.error('[POST /api/payers] Error:', err?.message || err);
+    return res.status(500).json({ success: false, message: 'Could not save. Please try again. If this keeps happening, contact support.', error: 'Could not save.' });
   }
-  const newPayer: Payer = {
-    id: `payer-${Date.now()}`,
-    pharmacy_id: pharmacyId,
-    name: req.body.name,
-    scheme_code: req.body.scheme_code || `SCH-${Date.now().toString().slice(-4)}`,
-    type: req.body.type || 'private_insurance',
-    contact_person: req.body.contact_person || '',
-    phone: req.body.phone || '',
-    email: req.body.email || '',
-    policy_number: req.body.policy_number || '',
-    coverage_limit_kes: Number(req.body.coverage_limit_kes) || 200000,
-    copay_percentage: Number(req.body.copay_percentage) || 10,
-    preauth_required: Boolean(req.body.preauth_required),
-    claims_portal_url: req.body.claims_portal_url,
-    status: 'active',
-    clinical_access_level: 'preauth_justification_only',
-  };
-  payers.push(newPayer);
-  res.status(201).json(newPayer);
 });
 
 // Caregivers (Person involved in patient's daily care & adherence)
@@ -13227,26 +14155,42 @@ app.get('/api/caregivers', (req: AuthenticatedRequest, res: Response) => {
 });
 
 app.post('/api/caregivers', (req: AuthenticatedRequest, res: Response) => {
-  const newCaregiver: Caregiver = {
-    id: `caregiver-${Date.now()}`,
-    patient_id: req.body.patient_id,
-    patient_name: req.body.patient_name,
-    name: req.body.name,
-    relationship: req.body.relationship || 'spouse',
-    phone: req.body.phone,
-    email: req.body.email,
-    address: req.body.address,
-    is_primary: Boolean(req.body.is_primary),
-    can_receive_deliveries: req.body.can_receive_deliveries !== undefined ? Boolean(req.body.can_receive_deliveries) : true,
-    can_view_adherence_schedule: req.body.can_view_adherence_schedule !== undefined ? Boolean(req.body.can_view_adherence_schedule) : true,
-    can_log_vitals: Boolean(req.body.can_log_vitals),
-    can_view_clinical_records: Boolean(req.body.can_view_clinical_records),
-    preferred_language: req.body.preferred_language || 'swahili',
-    notification_channels: req.body.notification_channels || ['sms', 'whatsapp'],
-    status: 'active',
-  };
-  caregivers.push(newCaregiver);
-  res.status(201).json(newCaregiver);
+  try {
+    const cleanName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+    if (!cleanName) {
+      return res.status(400).json({ success: false, field: 'name', message: 'This field is required', error: 'Caregiver name is required.' });
+    }
+    if (!rawPhone) {
+      return res.status(400).json({ success: false, field: 'phone', message: 'This field is required', error: 'Caregiver phone is required.' });
+    }
+    if (!/^(?:07\d{8}|\+?2547\d{8}|01\d{8}|\+?2541\d{8})$/.test(rawPhone.replace(/[\s()-]/g, ''))) {
+      return res.status(400).json({ success: false, field: 'phone', message: 'Enter a valid Kenyan phone number, e.g. 0712 345 678', error: 'Invalid phone number.' });
+    }
+    const newCaregiver: Caregiver = {
+      id: `caregiver-${Date.now()}`,
+      patient_id: req.body.patient_id,
+      patient_name: req.body.patient_name,
+      name: cleanName,
+      relationship: req.body.relationship || 'spouse',
+      phone: rawPhone,
+      email: req.body.email,
+      address: req.body.address,
+      is_primary: Boolean(req.body.is_primary),
+      can_receive_deliveries: req.body.can_receive_deliveries !== undefined ? Boolean(req.body.can_receive_deliveries) : true,
+      can_view_adherence_schedule: req.body.can_view_adherence_schedule !== undefined ? Boolean(req.body.can_view_adherence_schedule) : true,
+      can_log_vitals: Boolean(req.body.can_log_vitals),
+      can_view_clinical_records: Boolean(req.body.can_view_clinical_records),
+      preferred_language: req.body.preferred_language || 'swahili',
+      notification_channels: req.body.notification_channels || ['sms', 'whatsapp'],
+      status: 'active',
+    };
+    caregivers.push(newCaregiver);
+    return res.status(201).json({ ...newCaregiver, success: true, data: newCaregiver });
+  } catch (err: any) {
+    console.error('[POST /api/caregivers] Error:', err?.message || err);
+    return res.status(500).json({ success: false, message: 'Could not save. Please try again. If this keeps happening, contact support.', error: 'Could not save.' });
+  }
 });
 
 // Patient Care Circles (3-Pillar Triad per Patient)
@@ -14636,233 +15580,324 @@ function validateAndNormalizeStaffPhone(phoneInput: any): { valid: boolean; norm
 
 // Create new user with secure login credentials & Supabase Auth app_metadata via Admin API
 app.post('/api/users', async (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-
-  // Access control: only admin or superadmin
-  if (user.role !== 'superadmin' && user.role !== 'admin') {
-    return res.status(403).json({ error: 'Access denied: Only Pharmacy Administrators or SuperAdmins can provision new user accounts' });
-  }
-
-  const { name, email, phone, role, pharmacy_id, temp_password, mfa_enabled, must_change_password, employee_id, avatar_url } = req.body;
-
-  if (!name || !email || !role) {
-    return res.status(400).json({ error: 'Full name, email address, and role are required' });
-  }
-
-  // Validate mandatory phone number
-  const phoneVal = validateAndNormalizeStaffPhone(phone);
-  if (!phoneVal.valid) {
-    return res.status(400).json({ error: phoneVal.error });
-  }
-
-  // Tenant scoping check:
-  // Admin can only provision for their own pharmacy, and CANNOT provision SuperAdmins, Owners, or Administrators
-  let targetPharmacyId = pharmacy_id;
-  if (user.role === 'admin') {
-    targetPharmacyId = user.pharmacy_id;
-    if (role === 'superadmin' || role === 'admin' || role === 'centre_owner' || role === 'centre_admin') {
-      return res.status(403).json({
-        error: 'Permission Denied: Administrators cannot provision Owner or Administrator accounts.',
-      });
-    }
-  } else if (user.role === 'superadmin') {
-    targetPharmacyId = pharmacy_id || 'klinik_platform';
-  } else {
-    // Other roles cannot provision users
-    return res.status(403).json({ error: 'Permission Denied: Only Administrators and SuperAdmins can provision staff accounts.' });
-  }
-
-  // Email uniqueness check across both Facility and Customer databases
-  const existing = users.find((u) => u.email.toLowerCase() === email.toLowerCase().trim());
-  if (existing) {
-    if (existing.role === 'patient') {
-      return res.status(409).json({ error: `Cross-Portal Conflict: A Customer/Patient account with email "${email}" already exists. Facility staff credentials must be strictly unique and cannot share credentials with patient accounts.` });
-    }
-    return res.status(409).json({ error: `A user with email ${email} already exists in the system` });
-  }
-
-  // Phone uniqueness check across both Facility and Customer databases
-  const normalizedPhone = phoneVal.normalized || (phone || '').trim();
-  const cleanPhone = normalizedPhone.replace(/[^0-9]/g, '');
-  const existingPhone = users.find((u) => {
-    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-    return cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
-  });
-  if (existingPhone) {
-    if (existingPhone.role === 'patient') {
-      return res.status(409).json({ error: `Cross-Portal Conflict: A Customer/Patient account with phone "${normalizedPhone}" already exists. Facility staff credentials must be unique.` });
-    }
-    return res.status(409).json({ error: `A user with phone ${normalizedPhone} already exists in the system (${existingPhone.email})` });
-  }
-
-  // Generate strong temporary password if not provided
-  let initialPassword = temp_password;
-  if (!initialPassword || initialPassword.trim().length < 6) {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%';
-    const randPart = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    initialPassword = `Afya#${randPart}`;
-  }
-
-  // Staff account quota check for non-superadmin
-  if (user.role === 'admin' && targetPharmacyId) {
-    const limitCheck = entitlementEngine.checkUsageLimit(targetPharmacyId, 'staff_users');
-    if (!limitCheck.allowed) {
-      return res.status(403).json({
-        error: 'STAFF_QUOTA_EXCEEDED',
-        message: limitCheck.message || 'Staff account quota cap reached for your current subscription plan. Upgrade required to add more users.',
-      });
-    }
-  }
-
-  // MFA Policy Enforcement from RBAC matrix:
-  const isMfaRequired = role === 'superadmin' || role === 'admin' || role === 'pharmacist' || role === 'pharmTech';
-  const finalMfaEnabled = isMfaRequired ? true : (mfa_enabled !== false);
-  const resolvedEmployeeId = employee_id || (role === 'courier' ? `CR-${Math.floor(1000 + Math.random() * 9000)}` : `EMP-${Math.floor(1000 + Math.random() * 9000)}`);
-  const cleanUserEmail = email.toLowerCase().trim();
-
-  let provisionedUserId = `user-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-  if (supabaseRepository.isConfigured()) {
-    const lowerRole = String(role || '').trim().toLowerCase();
-    const appRole: 'superadmin' | 'courier' | 'patient' | 'facility' =
-      lowerRole === 'superadmin'
-        ? 'superadmin'
-        : lowerRole === 'courier'
-          ? 'courier'
-          : lowerRole === 'patient'
-            ? 'patient'
-            : 'facility';
-    const nameParts = splitFullName(name.trim());
-    const supaCreate = await supabaseRepository.createAuthUserWithAdminApi({
-      email: cleanUserEmail,
-      password: initialPassword,
-      app_metadata: {
-        role: appRole,
-        ...(appRole === 'facility' && isUuidString(String(targetPharmacyId || ''))
-          ? { pharmacy_id: String(targetPharmacyId).trim() }
-          : {}),
-        ...(appRole === 'courier' ? { courier_id: resolvedEmployeeId } : {}),
-        facility_role: role,
-      },
-      user_metadata: {
-        profile_type: appRole,
-        role: appRole,
-        first_name: nameParts.first_name || name.trim(),
-        last_name: nameParts.last_name,
-        phone: phoneVal.normalized!,
-        full_name: name.trim(),
-      },
-    });
-
-    if (!supaCreate.ok || !supaCreate.userId) {
-      return res
-        .status(supaCreate.missingServiceRole ? 503 : supaCreate.alreadyExists ? 409 : 500)
-        .json({
-          error: supaCreate.error || 'Failed to provision user in Supabase Auth via Admin API.',
-          code: supaCreate.missingServiceRole ? 'SUPABASE_SERVICE_ROLE_REQUIRED' : 'SUPABASE_ADMIN_CREATE_FAILED',
-        });
-    }
-
-    provisionedUserId = supaCreate.userId;
-
-    if (appRole === 'facility' && isUuidString(String(targetPharmacyId || ''))) {
-      await supabaseRepository.upsertFacilityUser({
-        facility_id: String(targetPharmacyId).trim(),
-        user_id: provisionedUserId,
-        full_name: name.trim(),
-        email: cleanUserEmail,
-        phone: phoneVal.normalized!,
-        role,
-        status: 'active',
-      });
-    }
-  }
-
-  const newUser: UserSession = {
-    id: provisionedUserId,
-    pharmacy_id: targetPharmacyId,
-    name: name.trim(),
-    email: cleanUserEmail,
-    role,
-    phone: phoneVal.normalized!,
-    status: 'active',
-    mfa_enabled: finalMfaEnabled,
-    temp_password: initialPassword,
-    must_change_password: must_change_password !== false,
-    created_at: new Date().toISOString(),
-    employee_id: resolvedEmployeeId,
-    avatar_url: avatar_url || undefined,
-  };
-
-  users.push(newUser);
   try {
-    storageManager.saveImmediate();
-  } catch (err) {
-    console.error('[AfyaConnect DB] Failed to persist new user to storage:', err);
-  }
+    const user = req.user!;
 
-  logAuditEvent(
-    targetPharmacyId,
-    user.id,
-    user.name,
-    user.role,
-    'USER_CREDENTIALS_CREATED',
-    'info',
-    `Provisioned new ${role.toUpperCase()} account for ${name} (${email}) with initial login credentials`
-  );
-
-  // Send simulated SMS with login credentials if phone is provided
-  if (phone) {
-    const targetPharmacy = pharmacies.find((p) => p.id === targetPharmacyId);
-    if (targetPharmacy) {
-      communicationRouter
-        .sendSMS(
-          targetPharmacy.communications,
-          phone,
-          `AfyaCare: Welcome ${name}. Your login has been provisioned. Username: ${newUser.email}, Temp Password: ${initialPassword}. Please change your password upon initial sign-in.`
-        )
-        .catch(() => {});
+    // Access control: only admin or superadmin
+    if (user.role !== 'superadmin' && user.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        code: '42501',
+        message: "You don't have permission to do this. Contact admin.",
+        error: "You don't have permission to do this. Contact admin.",
+      });
     }
-  }
 
-  if (newUser.email) {
-    const cfg = getNotificationConfig();
-    const { token } = issueSignedToken({
-      userId: newUser.id,
-      facilityId: targetPharmacyId,
-      recipient: newUser.email,
-      profileType: 'facility',
-      purpose: 'staff_invite',
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const { name, email, phone, role, pharmacy_id, temp_password, mfa_enabled, must_change_password, employee_id, avatar_url } = body;
+
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const suppliedPassword = typeof temp_password === 'string' ? temp_password.trim() : '';
+
+    if (!cleanName) {
+      return res.status(400).json({ success: false, field: 'name', message: 'This field is required', error: 'Full name is required.' });
+    }
+    if (!cleanEmail) {
+      return res.status(400).json({ success: false, field: 'email', message: 'This field is required', error: 'Email is required.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, field: 'email', message: 'Enter a valid email address', error: 'Enter a valid email address' });
+    }
+    if (!role) {
+      return res.status(400).json({ success: false, field: 'role', message: 'This field is required', error: 'Staff role is required.' });
+    }
+    if (suppliedPassword && suppliedPassword.length < 6) {
+      return res.status(400).json({ success: false, field: 'temp_password', message: 'Password must be at least 6 characters', error: 'Password must be at least 6 characters' });
+    }
+
+    // Validate mandatory phone number
+    const phoneVal = validateAndNormalizeStaffPhone(phone);
+    if (!phoneVal.valid) {
+      return res.status(400).json({
+        success: false,
+        field: 'phone',
+        message: 'Enter a valid Kenyan phone number, e.g. 0712 345 678',
+        error: phoneVal.error,
+      });
+    }
+
+    // Tenant scoping check
+    let targetPharmacyId = pharmacy_id;
+    if (user.role === 'admin') {
+      targetPharmacyId = user.pharmacy_id;
+      if (role === 'superadmin' || role === 'admin' || role === 'centre_owner' || role === 'centre_admin') {
+        return res.status(403).json({
+          success: false,
+          code: '42501',
+          message: "You don't have permission to do this. Contact admin.",
+          error: 'Permission Denied: Administrators cannot provision Owner or Administrator accounts.',
+        });
+      }
+    } else if (user.role === 'superadmin') {
+      targetPharmacyId = pharmacy_id || 'klinik_platform';
+    } else {
+      return res.status(403).json({
+        success: false,
+        code: '42501',
+        message: "You don't have permission to do this. Contact admin.",
+        error: "You don't have permission to do this. Contact admin.",
+      });
+    }
+
+    // Check Supabase profiles first for duplicate phone or email
+    const supabaseToken = extractSupabaseTokenFromExpressReq(req);
+    if (supabaseRepository.isConfigured()) {
+      const supaDup = await supabaseRepository.checkAnyProfileDuplicateInSupabase({
+        email: cleanEmail,
+        phone: phoneVal.normalized || phone,
+        userJwt: supabaseToken,
+      });
+      if (supaDup.duplicateField === 'email') {
+        return res.status(409).json({
+          success: false,
+          field: 'email',
+          code: 'DUPLICATE_EMAIL',
+          message: 'This email is already in use.',
+          error: 'This email is already in use.',
+        });
+      }
+      if (supaDup.duplicateField === 'phone') {
+        const msg = 'This phone number is already registered. Please use a different number or search for the existing record.';
+        return res.status(409).json({
+          success: false,
+          field: 'phone',
+          code: 'DUPLICATE_PHONE',
+          message: msg,
+          error: msg,
+        });
+      }
+    }
+
+    // Email uniqueness check in runtime store
+    const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (existing) {
+      return res.status(409).json({
+        success: false,
+        field: 'email',
+        code: 'DUPLICATE_EMAIL',
+        message: 'This email is already in use.',
+        error: 'This email is already in use.',
+      });
+    }
+
+    // Phone uniqueness check in runtime store
+    const normalizedPhone = phoneVal.normalized || (phone || '').trim();
+    const cleanPhone = normalizedPhone.replace(/[^0-9]/g, '');
+    const suffix9 = cleanPhone.slice(-9);
+    const existingPhone = users.find((u) => {
+      const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+      return suffix9.length === 9 && uPhone.length >= 9 && (uPhone === cleanPhone || uPhone.endsWith(suffix9));
     });
-    void sendNotification({
-      userId: newUser.id,
-      facilityId: targetPharmacyId,
-      profileType: 'facility',
-      event: 'staff_invited',
-      category: 'security',
-      channel: 'email',
-      recipient: newUser.email,
-      payload: {
-        staff_name: newUser.name,
-        facility_name: pharmacies.find((p) => p.id === targetPharmacyId)?.name || 'AfyaConnect Facility',
-        role_label: String(newUser.role).toUpperCase(),
-        invite_url: `${cfg.appBaseUrl}/activate?token=${encodeURIComponent(token)}`,
-      },
-    }).catch(() => {});
-  }
+    if (existingPhone) {
+      const msg = 'This phone number is already registered. Please use a different number or search for the existing record.';
+      return res.status(409).json({
+        success: false,
+        field: 'phone',
+        code: 'DUPLICATE_PHONE',
+        message: msg,
+        error: msg,
+      });
+    }
 
-  res.status(201).json({
-    success: true,
-    user: newUser,
-    credentials: {
-      username: newUser.email,
+    let initialPassword = suppliedPassword;
+    if (!initialPassword || initialPassword.length < 6) {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%';
+      const randPart = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+      initialPassword = `Afya#${randPart}`;
+    }
+
+    // Staff account quota check for non-superadmin
+    if (user.role === 'admin' && targetPharmacyId) {
+      const limitCheck = entitlementEngine.checkUsageLimit(targetPharmacyId, 'staff_users');
+      if (!limitCheck.allowed) {
+        return res.status(403).json({
+          success: false,
+          code: 'STAFF_QUOTA_EXCEEDED',
+          message: limitCheck.message || 'Staff account limit reached for your current subscription plan.',
+          error: 'STAFF_QUOTA_EXCEEDED',
+        });
+      }
+    }
+
+    const isMfaRequired = role === 'superadmin' || role === 'admin' || role === 'pharmacist' || role === 'pharmTech';
+    const finalMfaEnabled = isMfaRequired ? true : (mfa_enabled !== false);
+    const resolvedEmployeeId = employee_id || (role === 'courier' ? `CR-${Math.floor(1000 + Math.random() * 9000)}` : `EMP-${Math.floor(1000 + Math.random() * 9000)}`);
+
+    let provisionedUserId = `user-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    if (supabaseRepository.isConfigured()) {
+      const lowerRole = String(role || '').trim().toLowerCase();
+      const appRole: 'superadmin' | 'courier' | 'patient' | 'facility' =
+        lowerRole === 'superadmin'
+          ? 'superadmin'
+          : lowerRole === 'courier'
+            ? 'courier'
+            : lowerRole === 'patient'
+              ? 'patient'
+              : 'facility';
+      const nameParts = splitFullName(cleanName);
+      const supaCreate = await supabaseRepository.createAuthUserWithAdminApi({
+        email: cleanEmail,
+        password: initialPassword,
+        app_metadata: {
+          role: appRole,
+          ...(appRole === 'facility' && isUuidString(String(targetPharmacyId || ''))
+            ? { pharmacy_id: String(targetPharmacyId).trim() }
+            : {}),
+          ...(appRole === 'courier' ? { courier_id: resolvedEmployeeId } : {}),
+          facility_role: role,
+        },
+        user_metadata: {
+          profile_type: appRole,
+          role: appRole,
+          first_name: nameParts.first_name || cleanName,
+          last_name: nameParts.last_name,
+          phone: phoneVal.normalized!,
+          full_name: cleanName,
+        },
+      });
+
+      if (!supaCreate.ok || !supaCreate.userId) {
+        if (supaCreate.alreadyExists) {
+          return res.status(409).json({
+            success: false,
+            field: 'email',
+            code: 'DUPLICATE_EMAIL',
+            message: 'This email is already in use.',
+            error: 'This email is already in use.',
+          });
+        }
+        return res
+          .status(supaCreate.missingServiceRole ? 503 : 500)
+          .json({
+            success: false,
+            code: supaCreate.missingServiceRole ? 'SERVICE_UNAVAILABLE' : 'STAFF_CREATE_FAILED',
+            message: 'Could not save. Please try again. If this keeps happening, contact support.',
+            error: 'Could not save. Please try again. If this keeps happening, contact support.',
+          });
+      }
+
+      provisionedUserId = supaCreate.userId;
+
+      if (appRole === 'facility' && isUuidString(String(targetPharmacyId || ''))) {
+        await supabaseRepository.upsertFacilityUser({
+          facility_id: String(targetPharmacyId).trim(),
+          user_id: provisionedUserId,
+          full_name: cleanName,
+          email: cleanEmail,
+          phone: phoneVal.normalized!,
+          role,
+          status: 'active',
+        });
+      }
+    }
+
+    const newUser: UserSession = {
+      id: provisionedUserId,
+      pharmacy_id: targetPharmacyId,
+      name: cleanName,
+      email: cleanEmail,
+      role,
+      phone: phoneVal.normalized!,
+      status: 'active',
+      mfa_enabled: finalMfaEnabled,
       temp_password: initialPassword,
-      role: newUser.role,
-      employee_id: newUser.employee_id,
-      mfa_enforced: newUser.mfa_enabled,
-      must_change_password: newUser.must_change_password,
-      login_url: '/login',
-    },
-  });
+      must_change_password: must_change_password !== false,
+      created_at: new Date().toISOString(),
+      employee_id: resolvedEmployeeId,
+      avatar_url: avatar_url || undefined,
+    };
+
+    users.push(newUser);
+    try {
+      storageManager.saveImmediate();
+    } catch (err) {
+      console.error('[AfyaConnect DB] Failed to persist new user to storage:', err);
+    }
+
+    logAuditEvent(
+      targetPharmacyId,
+      user.id,
+      user.name,
+      user.role,
+      'USER_CREDENTIALS_CREATED',
+      'info',
+      `Provisioned new ${role.toUpperCase()} account for ${cleanName} (${cleanEmail}) with initial login credentials`
+    );
+
+    if (phone) {
+      const targetPharmacy = pharmacies.find((p) => p.id === targetPharmacyId);
+      if (targetPharmacy) {
+        communicationRouter
+          .sendSMS(
+            targetPharmacy.communications,
+            phone,
+            `AfyaCare: Welcome ${cleanName}. Your login has been provisioned. Username: ${newUser.email}, Temp Password: ${initialPassword}. Please change your password upon initial sign-in.`
+          )
+          .catch(() => {});
+      }
+    }
+
+    if (newUser.email) {
+      const cfg = getNotificationConfig();
+      const { token } = issueSignedToken({
+        userId: newUser.id,
+        facilityId: targetPharmacyId,
+        recipient: newUser.email,
+        profileType: 'facility',
+        purpose: 'staff_invite',
+      });
+      void sendNotification({
+        userId: newUser.id,
+        facilityId: targetPharmacyId,
+        profileType: 'facility',
+        event: 'staff_invited',
+        category: 'security',
+        channel: 'email',
+        recipient: newUser.email,
+        payload: {
+          staff_name: newUser.name,
+          facility_name: pharmacies.find((p) => p.id === targetPharmacyId)?.name || 'AfyaConnect Facility',
+          role_label: String(newUser.role).toUpperCase(),
+          invite_url: `${cfg.appBaseUrl}/activate?token=${encodeURIComponent(token)}`,
+        },
+      }).catch(() => {});
+    }
+
+    return res.status(201).json({
+      success: true,
+      data: newUser,
+      user: newUser,
+      message: `Staff ${newUser.name} created successfully`,
+      credentials: {
+        username: newUser.email,
+        temp_password: initialPassword,
+        role: newUser.role,
+        employee_id: newUser.employee_id,
+        mfa_enforced: newUser.mfa_enabled,
+        must_change_password: newUser.must_change_password,
+        login_url: '/login',
+      },
+    });
+  } catch (err: any) {
+    console.error('[POST /api/users] Unhandled error:', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      code: 'STAFF_CREATE_FAILED',
+      message: 'Could not save. Please try again. If this keeps happening, contact support.',
+      error: 'Could not save. Please try again. If this keeps happening, contact support.',
+    });
+  }
 });
 
 // Reset user temporary password
@@ -17907,6 +18942,34 @@ async function startServer() {
       }
     }
     return next();
+  });
+
+  app.all('/api/*', (_req: Request, res: Response) => {
+    return res.status(404).json({
+      success: false,
+      message: 'The requested service could not be found. Please try again.',
+      error: 'API route not found.',
+    });
+  });
+
+  app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+    if (req.path.startsWith('/api/')) {
+      console.error('[API Error Middleware]', req.method, req.path, err?.message || err);
+      const statusCode =
+        typeof err?.status === 'number' && err.status >= 400 && err.status < 600
+          ? err.status
+          : 500;
+      const friendlyMsg =
+        statusCode === 400
+          ? 'Please check your details and try again.'
+          : 'Could not complete your request. Please try again.';
+      return res.status(statusCode).json({
+        success: false,
+        message: friendlyMsg,
+        error: friendlyMsg,
+      });
+    }
+    return next(err);
   });
 
   if (process.env.NODE_ENV !== 'production') {

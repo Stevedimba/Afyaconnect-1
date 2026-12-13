@@ -334,13 +334,22 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
 
   const handleOpenOrderCourierModal = async (ord: any) => {
     setOrderCourierModalOrder(ord);
+    setAvailableOrderCouriers([]);
+    setSelectedOrderCourierId('');
     try {
       const res = await api.getAvailableCouriers(ord.pharmacy_id || currentUser.pharmacy_id);
+      if (res && res.success === false && res.error) {
+        setOrderFeedback({ type: 'error', message: res.error });
+        setTimeout(() => setOrderFeedback(null), 4500);
+      }
       const list = res?.couriers || [];
       setAvailableOrderCouriers(list);
-      if (list.length > 0) setSelectedOrderCourierId(list[0].id);
-    } catch {
+      setSelectedOrderCourierId(list.length > 0 ? list[0].id : '');
+    } catch (err: any) {
       setAvailableOrderCouriers([]);
+      setSelectedOrderCourierId('');
+      setOrderFeedback({ type: 'error', message: err?.message || 'Unable to load available couriers.' });
+      setTimeout(() => setOrderFeedback(null), 4500);
     }
   };
 
@@ -1149,6 +1158,18 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                                 ? 'Amount Mismatch'
                                 : ord.status === 'awaiting_verification' || ord.payment_status === 'pending_verification'
                                 ? 'Awaiting Verification'
+                                : ord.status === 'assigned'
+                                ? 'Assigned'
+                                : ord.status === 'accepted'
+                                ? 'Accepted'
+                                : ord.status === 'arrived_at_pickup'
+                                ? 'Rider at Pharmacy'
+                                : ord.status === 'picked_up'
+                                ? 'Picked Up'
+                                : ord.status === 'arrived_at_customer'
+                                ? 'Rider at Doorstep'
+                                : ord.status === 'delivered'
+                                ? 'Delivered'
                                 : ord.status}
                             </span>
                           </div>
@@ -1324,7 +1345,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                               </div>
                               {ord.assigned_courier_name && (
                                 <div className="text-[11px] text-slate-500">
-                                  Courier: <strong>{ord.assigned_courier_name}</strong> ({ord.assigned_fleet_name || 'Express'})
+                                  Courier: <strong>{ord.assigned_courier_name}</strong>
+                                  {ord.assigned_fleet_name ? ` (${ord.assigned_fleet_name})` : ''}
                                 </div>
                               )}
                             </div>
@@ -2698,11 +2720,13 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                 className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900 bg-white"
               >
                 {availableOrderCouriers.length === 0 ? (
-                  <option value="">No active couriers available for this pharmacy</option>
+                  <option value="">No couriers available</option>
                 ) : (
                   availableOrderCouriers.map((c: any) => (
                     <option key={c.id} value={c.id}>
-                      {c.full_name} ({c.phone}) • {c.fleet_partner_name || 'Express'}
+                      {c.full_name}
+                      {c.phone ? ` — ${c.phone}` : ''}
+                      {c.vehicle_registration ? ` · ${c.vehicle_registration}` : ''}
                     </option>
                   ))
                 )}

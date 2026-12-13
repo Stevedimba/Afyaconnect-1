@@ -8,7 +8,7 @@
  */
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import type { CustomerOrder, InventoryItem, PharmacyTenant, SubscriptionPlan, TenantStatus } from '../types/index.ts';
+import type { CourierProfile, CustomerOrder, DeliveryTask, InventoryItem, PharmacyTenant, SubscriptionPlan, TenantStatus } from '../types/index.ts';
 import { validateAndNormalizePhoneNumber } from '../utils/phoneValidation.ts';
 
 export type CoreClinicalTable =
@@ -2060,6 +2060,179 @@ export class SupabaseServerRepository {
   }
 
   /**
+   * Checks public.profiles for duplicate courier phone (where role='courier' or profile_type='courier')
+   * and duplicate email across public.profiles before calling Supabase Auth Admin API.
+   */
+  public async checkCourierDuplicateInProfiles(params: {
+    email?: string;
+    phone?: string;
+    userJwt?: string;
+  }): Promise<{
+    duplicateField: 'phone' | 'email' | null;
+    existingId?: string;
+    error?: string;
+  }> {
+    if (!this.isConfigured()) return { duplicateField: null };
+    const client = this.getScopedOrAdminClient(params.userJwt);
+    if (!client) return { duplicateField: null };
+
+    const cleanEmail = typeof params.email === 'string' ? params.email.trim().toLowerCase() : '';
+    const cleanPhoneDigits = typeof params.phone === 'string' ? params.phone.replace(/[^0-9]/g, '') : '';
+    const phoneSuffix9 = cleanPhoneDigits.length >= 9 ? cleanPhoneDigits.slice(-9) : '';
+
+    try {
+      const { data, error } = await client
+        .from('profiles')
+        .select('id, email, phone, role, profile_type')
+        .limit(1000);
+
+      if (error) {
+        return { duplicateField: null, error: error.message };
+      }
+
+      const rows = Array.isArray(data) ? data : [];
+
+      if (phoneSuffix9.length === 9) {
+        const courierPhoneDup = rows.find((row: any) => {
+          if (!row) return false;
+          const role = String(row.role || '').trim().toLowerCase();
+          const pType = String(row.profile_type || '').trim().toLowerCase();
+          const isCourier = role === 'courier' || pType === 'courier';
+          if (!isCourier || typeof row.phone !== 'string') return false;
+          const rDigits = row.phone.replace(/[^0-9]/g, '');
+          return (
+            rDigits.length >= 9 &&
+            (rDigits === cleanPhoneDigits || rDigits.slice(-9) === phoneSuffix9)
+          );
+        });
+        if (courierPhoneDup) {
+          return { duplicateField: 'phone', existingId: String(courierPhoneDup.id) };
+        }
+      }
+
+      if (cleanEmail) {
+        const emailDup = rows.find((row: any) => {
+          if (!row || typeof row.email !== 'string') return false;
+          return row.email.trim().toLowerCase() === cleanEmail;
+        });
+        if (emailDup) {
+          return { duplicateField: 'email', existingId: String(emailDup.id) };
+        }
+      }
+
+      return { duplicateField: null };
+    } catch (err: any) {
+      return { duplicateField: null, error: err?.message };
+    }
+  }
+
+  /**
+   * Checks public.profiles (any role) and optionally public.patients for duplicate phone or email.
+   */
+  public async checkAnyProfileDuplicateInSupabase(params: {
+    email?: string;
+    phone?: string;
+    includePatientsTable?: boolean;
+    userJwt?: string;
+  }): Promise<{
+    duplicateField: 'phone' | 'email' | null;
+    existingId?: string;
+    error?: string;
+  }> {
+    if (!this.isConfigured()) return { duplicateField: null };
+    const client = this.getScopedOrAdminClient(params.userJwt);
+    if (!client) return { duplicateField: null };
+
+    const cleanEmail = typeof params.email === 'string' ? params.email.trim().toLowerCase() : '';
+    const cleanPhoneDigits = typeof params.phone === 'string' ? params.phone.replace(/[^0-9]/g, '') : '';
+    const phoneSuffix9 = cleanPhoneDigits.length >= 9 ? cleanPhoneDigits.slice(-9) : '';
+
+    try {
+      const { data: profRows, error: profErr } = await client
+        .from('profiles')
+        .select('id, email, phone')
+        .limit(1000);
+
+      if (!profErr && Array.isArray(profRows)) {
+        if (cleanEmail) {
+          const emailDup = profRows.find(
+            (r: any) => typeof r?.email === 'string' && r.email.trim().toLowerCase() === cleanEmail
+          );
+          if (emailDup) return { duplicateField: 'email', existingId: String(emailDup.id) };
+        }
+        if (phoneSuffix9.length === 9) {
+          const phoneDup = profRows.find((r: any) => {
+            if (!r || typeof r.phone !== 'string') return false;
+            const d = r.phone.replace(/[^0-9]/g, '');
+            return d.length >= 9 && (d === cleanPhoneDigits || d.slice(-9) === phoneSuffix9);
+          });
+          if (phoneDup) return { duplicateField: 'phone', existingId: String(phoneDup.id) };
+        }
+      }
+
+      if (params.includePatientsTable) {
+        const { data: ptRows, error: ptErr } = await client
+          .from('patients')
+          .select('id, email, phone')
+          .limit(1000);
+        if (!ptErr && Array.isArray(ptRows)) {
+          if (phoneSuffix9.length === 9) {
+            const ptPhoneDup = ptRows.find((r: any) => {
+              if (!r || typeof r.phone !== 'string') return false;
+              const d = r.phone.replace(/[^0-9]/g, '');
+              return d.length >= 9 && (d === cleanPhoneDigits || d.slice(-9) === phoneSuffix9);
+            });
+            if (ptPhoneDup) return { duplicateField: 'phone', existingId: String(ptPhoneDup.id) };
+          }
+          if (cleanEmail) {
+            const ptEmailDup = ptRows.find(
+              (r: any) => typeof r?.email === 'string' && r.email.trim().toLowerCase() === cleanEmail
+            );
+            if (ptEmailDup) return { duplicateField: 'email', existingId: String(ptEmailDup.id) };
+          }
+        }
+      }
+
+      return { duplicateField: null };
+    } catch (err: any) {
+      return { duplicateField: null, error: err?.message };
+    }
+  }
+
+  /**
+   * Updates additional courier metadata fields in public.profiles with column-stripping fallback.
+   */
+  public async upsertCourierProfileFieldsInSupabase(
+    userId: string,
+    fields: Record<string, any>,
+    userJwt?: string
+  ): Promise<void> {
+    if (!this.isConfigured() || !isUuidString(userId)) return;
+    const client = this.getScopedOrAdminClient(userJwt);
+    if (!client) return;
+
+    const candidate: Record<string, any> = {
+      id: userId.trim(),
+      ...fields,
+    };
+    const requiredCols = new Set(['id']);
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const { error } = await client.from('profiles').upsert(candidate, { onConflict: 'id' });
+      if (!error) return;
+      const missingColMatch =
+        error.code === 'PGRST204' && typeof error.message === 'string'
+          ? error.message.match(/Could not find the '([^']+)' column/)
+          : null;
+      if (missingColMatch?.[1] && !requiredCols.has(missingColMatch[1]) && missingColMatch[1] in candidate) {
+        delete candidate[missingColMatch[1]];
+        continue;
+      }
+      console.warn('[SupabaseServerRepository] Non-fatal courier profile fields sync:', error.message);
+      return;
+    }
+  }
+
+  /**
    * Strictly checks Supabase public.courier_invites table FIRST before any courier signup.
    * Blocks with "Invitation & Fleet Clearance Required" whenever no valid invite exists.
    */
@@ -3251,6 +3424,11 @@ export class SupabaseServerRepository {
     const paymentStatus = (rx.payment_status || txn?.payment_status || 'unpaid') as CustomerOrder['payment_status'];
     const paymentMethod = (rx.payment_method || txn?.payment_channel || 'mpesa') as CustomerOrder['payment_method'];
     const status = (rx.status || (paymentStatus === 'verified' ? 'paid' : 'awaiting_payment')) as CustomerOrder['status'];
+    const deliveryStatus =
+      rx.delivery_status ||
+      (['assigned', 'accepted', 'picked_up', 'out_for_delivery', 'dispatched', 'delivered'].includes(String(status).toLowerCase())
+        ? String(status).toLowerCase()
+        : undefined);
 
     return {
       id: String(rx.id),
@@ -3280,6 +3458,20 @@ export class SupabaseServerRepository {
       delivery_address: meta.delivery_address || undefined,
       notes: meta.notes || undefined,
       status,
+      delivery_status: deliveryStatus,
+      assigned_courier_id: rx.courier_id || meta.assigned_courier_id || undefined,
+      assigned_courier_name: rx.courier_name || meta.assigned_courier_name || undefined,
+      assigned_courier_phone: rx.courier_phone || meta.assigned_courier_phone || undefined,
+      assigned_fleet_id: meta.assigned_fleet_id || undefined,
+      assigned_fleet_name: meta.assigned_fleet_name || undefined,
+      delivery_task_id: meta.delivery_task_id || (rx.courier_id ? String(rx.id) : undefined),
+      dispatch_pickup_code: rx.dispatch_pickup_code || meta.dispatch_pickup_code || undefined,
+      delivery_otp: rx.delivery_otp || meta.delivery_otp || undefined,
+      delivery_otp_generated_at: meta.delivery_otp_generated_at || rx.assigned_at || undefined,
+      assigned_at: rx.assigned_at || meta.assigned_at || undefined,
+      accepted_at: rx.accepted_at || meta.accepted_at || undefined,
+      picked_up_at: rx.picked_up_at || meta.picked_up_at || undefined,
+      delivered_at: rx.delivered_at || meta.delivered_at || undefined,
       payment_method: paymentMethod,
       payment_reference: mpesaCode,
       payment_status: paymentStatus,
@@ -4490,6 +4682,614 @@ export class SupabaseServerRepository {
     } catch {
       // Best effort
     }
+  }
+
+  private mapProfileRowToCourierProfile(p: Record<string, any>): CourierProfile {
+    const id = String(p.id);
+    const fullName =
+      [p.first_name, p.last_name].filter(Boolean).join(' ').trim() ||
+      String(p.full_name || '').trim() ||
+      String(p.name || '').trim() ||
+      (p.email ? String(p.email).split('@')[0] : 'Courier');
+    const vehiclePlate = String(p.vehicle_plate || p.vehicle_registration || '').trim();
+    const fleetName = String(p.fleet_partner_name || '').trim();
+    const rawStatus = String(p.status || 'active').trim().toLowerCase();
+    const status: CourierProfile['status'] =
+      rawStatus === 'suspended' ? 'suspended' : rawStatus === 'inactive' ? 'inactive' : 'active';
+    const rawAssignedIds = Array.isArray(p.assigned_pharmacy_ids)
+      ? p.assigned_pharmacy_ids.map(String)
+      : p.facility_id
+      ? [String(p.facility_id)]
+      : undefined;
+
+    return {
+      id,
+      courier_id_code:
+        String(p.courier_id || p.courier_id_code || p.employee_id || '').trim() ||
+        `CR-${id.replace(/-/g, '').slice(0, 6).toUpperCase()}`,
+      user_id: id,
+      fleet_partner_id: p.fleet_partner_id ? String(p.fleet_partner_id) : '',
+      fleet_partner_name: fleetName,
+      full_name: fullName,
+      phone: String(p.phone || '').trim(),
+      email: String(p.email || '').trim().toLowerCase(),
+      vehicle_type: (p.vehicle_type || 'motorbike') as CourierProfile['vehicle_type'],
+      vehicle_registration: vehiclePlate || undefined,
+      operating_area: String(p.operating_area || p.county || '').trim(),
+      emergency_contact: {
+        name: String(p.emergency_contact_name || '').trim(),
+        phone: String(p.emergency_contact_phone || '').trim(),
+        relationship: String(p.emergency_contact_relationship || '').trim(),
+      },
+      assigned_pharmacy_ids: rawAssignedIds,
+      created_by_pharmacy_id: p.facility_id ? String(p.facility_id) : undefined,
+      status,
+      is_online: typeof p.is_online === 'boolean' ? p.is_online : true,
+      total_deliveries: typeof p.total_deliveries === 'number' ? p.total_deliveries : 0,
+      acceptance_rate_pct: typeof p.acceptance_rate_pct === 'number' ? p.acceptance_rate_pct : 100,
+      completion_rate_pct: typeof p.completion_rate_pct === 'number' ? p.completion_rate_pct : 100,
+      avg_rating: typeof p.avg_rating === 'number' ? p.avg_rating : 0,
+      ratings_count: typeof p.ratings_count === 'number' ? p.ratings_count : 0,
+      created_by_id: p.created_by_id ? String(p.created_by_id) : id,
+      created_by_name: p.created_by_name ? String(p.created_by_name) : fullName,
+      created_at: p.created_at || new Date().toISOString(),
+      updated_at: p.updated_at || p.created_at || new Date().toISOString(),
+    };
+  }
+
+  public async getCourierProfilesFromSupabase(
+    userJwt?: string
+  ): Promise<{ couriers: CourierProfile[]; error?: string; code?: string | null; details?: string | null; hint?: string | null }> {
+    if (!this.isConfigured()) {
+      return { couriers: [], error: 'Supabase is not configured.', code: 'SUPABASE_NOT_CONFIGURED' };
+    }
+    const client = this.getScopedOrAdminClient(userJwt);
+    if (!client) {
+      return { couriers: [], error: 'Unable to initialize Supabase client.', code: 'SUPABASE_CLIENT_ERROR' };
+    }
+
+    try {
+      const { data, error } = await client
+        .from('profiles')
+        .select('*')
+        .or('role.ilike.courier,profile_type.ilike.courier')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        return {
+          couriers: [],
+          error: error.message || 'Failed to query couriers from public.profiles.',
+          code: error.code || null,
+          details: error.details || null,
+          hint: error.hint || null,
+        };
+      }
+
+      const couriers = (Array.isArray(data) ? data : [])
+        .filter((row) => String(row.status || 'active').toLowerCase() !== 'suspended' && String(row.status || 'active').toLowerCase() !== 'inactive')
+        .map((row) => this.mapProfileRowToCourierProfile(row));
+
+      return { couriers };
+    } catch (err: any) {
+      return {
+        couriers: [],
+        error: err?.message || 'Unexpected error loading couriers from Supabase.',
+        code: err?.code || null,
+      };
+    }
+  }
+
+  public async getCourierProfileByIdFromSupabase(
+    courierId: string,
+    userJwt?: string
+  ): Promise<{ courier: CourierProfile | null; error?: string; code?: string | null }> {
+    if (!this.isConfigured()) return { courier: null };
+    const client = this.getScopedOrAdminClient(userJwt);
+    if (!client) return { courier: null };
+    const cleanId = String(courierId || '').trim();
+    if (!cleanId) return { courier: null };
+
+    try {
+      const { data, error } = await client
+        .from('profiles')
+        .select('*')
+        .eq('id', cleanId)
+        .or('role.ilike.courier,profile_type.ilike.courier')
+        .maybeSingle();
+
+      if (error) {
+        return { courier: null, error: error.message, code: error.code || null };
+      }
+      if (!data) return { courier: null };
+      return { courier: this.mapProfileRowToCourierProfile(data) };
+    } catch (err: any) {
+      return { courier: null, error: err?.message, code: err?.code || null };
+    }
+  }
+
+  public async assignCourierToPrescriptionInSupabase(
+    params: {
+      prescriptionId: string;
+      courierId: string;
+      courierName: string;
+      courierPhone?: string;
+      courierVehiclePlate?: string;
+      fleetPartnerId?: string;
+      fleetPartnerName?: string;
+      dispatchPickupCode?: string;
+      deliveryOtp?: string;
+      notes?: string;
+      assignedBy?: string;
+      assignedAt?: string;
+      tamperSealNumber?: string;
+    },
+    userJwt?: string
+  ): Promise<{
+    ok: boolean;
+    status?: number;
+    row?: Record<string, any>;
+    order?: CustomerOrder;
+    error?: string;
+    code?: string | null;
+    details?: string | null;
+    hint?: string | null;
+  }> {
+    if (!this.isConfigured()) return { ok: false, status: 500, error: 'Supabase is not configured.' };
+    const client = this.getScopedOrAdminClient(userJwt);
+    if (!client) return { ok: false, status: 500, error: 'Unable to initialize Supabase client.' };
+
+    const lookup = await this.getPrescriptionByIdOrCodeFromSupabase(params.prescriptionId, userJwt);
+    if (!lookup.row) {
+      return {
+        ok: false,
+        status: 404,
+        error: lookup.error || `Order ${params.prescriptionId} not found in public.prescriptions.`,
+      };
+    }
+
+    const rx = lookup.row;
+    const now = params.assignedAt || new Date().toISOString();
+    const existingMeta = this.parsePrescriptionVerificationMeta(rx.verification_notes, rx.notes, rx.metadata);
+    const updatedMeta: Record<string, any> = {
+      ...existingMeta,
+      assigned_courier_id: params.courierId,
+      assigned_courier_name: params.courierName,
+      assigned_courier_phone: params.courierPhone || '',
+      assigned_courier_plate: params.courierVehiclePlate || '',
+      assigned_fleet_id: params.fleetPartnerId || '',
+      assigned_fleet_name: params.fleetPartnerName || '',
+      assigned_at: now,
+      delivery_task_id: String(rx.id),
+      dispatch_pickup_code: params.dispatchPickupCode || rx.dispatch_pickup_code || existingMeta.dispatch_pickup_code || '',
+      delivery_otp: params.deliveryOtp || rx.delivery_otp || existingMeta.delivery_otp || '',
+      tamper_seal_number: params.tamperSealNumber || existingMeta.tamper_seal_number || '',
+      delivery_notes: params.notes || existingMeta.delivery_notes || '',
+      assigned_by: params.assignedBy || existingMeta.assigned_by || '',
+    };
+
+    const existingCols = await this.getTableColumnsFromSupabase('prescriptions', userJwt);
+    const candidatePatch: Record<string, any> = {
+      courier_id: params.courierId,
+      courier_name: params.courierName,
+      courier_phone: params.courierPhone || null,
+      status: 'assigned',
+      delivery_status: 'assigned',
+      assigned_at: now,
+      dispatch_pickup_code: updatedMeta.dispatch_pickup_code || null,
+      delivery_otp: updatedMeta.delivery_otp || null,
+      updated_at: now,
+    };
+
+    if (existingCols) {
+      if (existingCols.has('verification_notes')) {
+        candidatePatch.verification_notes = JSON.stringify(updatedMeta);
+      } else if (existingCols.has('metadata')) {
+        candidatePatch.metadata = updatedMeta;
+      } else if (existingCols.has('notes')) {
+        candidatePatch.notes = JSON.stringify(updatedMeta);
+      }
+    } else {
+      candidatePatch.verification_notes = JSON.stringify(updatedMeta);
+    }
+
+    const workingPatch: Record<string, any> = {};
+    for (const [col, val] of Object.entries(candidatePatch)) {
+      if (!existingCols || existingCols.has(col)) {
+        workingPatch[col] = val;
+      }
+    }
+
+    // courier_id, status, and assigned_at are required by dispatch persistence
+    if (existingCols && (!existingCols.has('courier_id') || !existingCols.has('assigned_at'))) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'MISSING_COURIER_DISPATCH_COLUMNS',
+        error: 'public.prescriptions is missing courier dispatch columns (courier_id / assigned_at).',
+        hint: 'Run supabase/migrations/20261216_courier_dispatch_on_prescriptions.sql in Supabase SQL Editor.',
+      };
+    }
+
+    const optionalCols = new Set(['courier_name', 'courier_phone', 'delivery_status', 'dispatch_pickup_code', 'delivery_otp', 'verification_notes', 'metadata', 'notes']);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const { data: updatedRow, error } = await client
+        .from('prescriptions')
+        .update(workingPatch)
+        .eq('id', rx.id)
+        .select('*')
+        .single();
+
+      if (!error && updatedRow) {
+        return {
+          ok: true,
+          row: updatedRow,
+          order: this.mapPrescriptionAndTxnToCustomerOrder(updatedRow, lookup.txn),
+        };
+      }
+
+      const missingMatch = error?.message?.match(/Could not find the '([^']+)' column/i);
+      if (missingMatch && missingMatch[1] && optionalCols.has(missingMatch[1])) {
+        delete workingPatch[missingMatch[1]];
+        this.tableColumnsCache.delete('prescriptions');
+        continue;
+      }
+
+      const hint =
+        error?.code === '23514' || error?.code === 'PGRST204' || error?.code === '42501'
+          ? error?.hint || 'Run supabase/migrations/20261216_courier_dispatch_on_prescriptions.sql in Supabase SQL Editor.'
+          : error?.hint || null;
+
+      return {
+        ok: false,
+        status: 400,
+        error: error?.message || 'Failed to persist courier assignment in public.prescriptions.',
+        code: error?.code || null,
+        details: error?.details || null,
+        hint,
+      };
+    }
+
+    return {
+      ok: false,
+      status: 400,
+      error: 'Failed to assign courier to public.prescriptions after retries.',
+    };
+  }
+
+  public mapPrescriptionRowToDeliveryTask(
+    rx: Record<string, any>,
+    facility?: Record<string, any> | null
+  ): DeliveryTask {
+    const meta = this.parsePrescriptionVerificationMeta(rx.verification_notes, rx.notes, rx.metadata);
+    const items = Array.isArray(rx.items) ? rx.items : [];
+    const orderItems = items.map((it: any) => ({
+      name: it.brand_name || it.medicine_name || it.name || 'Medication',
+      strength: it.strength,
+      dosage_form: it.dosage_form,
+      quantity: Number(it.quantity) || 1,
+      unit_price_kes: it.unit_price_kes ?? it.unit_price,
+      total_kes: it.total_kes ?? it.total_price,
+    }));
+    const deliveryFee = Number(meta.delivery_fee_kes ?? facility?.delivery_fee ?? 150);
+    const courierFee = Math.round(deliveryFee * 0.85);
+    const fleetComm = Math.max(0, deliveryFee - courierFee);
+    const orderNumber = String(rx.prescription_code || rx.id);
+    const shortCode = orderNumber.startsWith('ORD-')
+      ? `#${orderNumber}`
+      : `#AC-${orderNumber.slice(-5).toUpperCase()}`;
+
+    return {
+      id: String(rx.id),
+      task_code: shortCode,
+      pharmacy_id: String(rx.facility_id || rx.pharmacy_id || ''),
+      pharmacy_name: String(facility?.name || meta.pharmacy_name || 'AfyaConnect Dispensary'),
+      pharmacy_code: facility?.pharmacy_code ? String(facility.pharmacy_code) : undefined,
+      pharmacy_branch_name: facility?.town_estate || facility?.sub_county || facility?.county || undefined,
+      pharmacy_address: String(facility?.address || facility?.town_estate || facility?.county || 'Dispensary Counter'),
+      pharmacy_phone: String(facility?.phone || '+254 700 000 000'),
+      patient_id: String(rx.patient_id || ''),
+      patient_name: String(rx.patient_name || 'Customer'),
+      customer_id: String(rx.patient_id || ''),
+      prescription_id: String(rx.id),
+      order_id: String(rx.id),
+      order_number: orderNumber,
+      order_type: meta.order_type === 'prescription' ? 'prescription' : 'otc',
+      order_items: orderItems,
+      medication_summary: orderItems.map((i: any) => `${i.quantity}x ${i.name}`).join(', '),
+      item_count: orderItems.length || 1,
+      recipient_name: String(rx.patient_name || 'Customer'),
+      delivery_address: String(meta.delivery_address || 'Customer Delivery Address'),
+      contact_phone: String(rx.mpesa_phone || meta.contact_phone || ''),
+      assigned_to_id: String(rx.courier_id || meta.assigned_courier_id || ''),
+      assigned_to_name: String(rx.courier_name || meta.assigned_courier_name || 'Assigned Courier'),
+      assigned_courier_name: String(rx.courier_name || meta.assigned_courier_name || ''),
+      courier_vehicle_plate: meta.assigned_courier_plate || undefined,
+      courier_id: String(rx.courier_id || meta.assigned_courier_id || ''),
+      courier_name: String(rx.courier_name || meta.assigned_courier_name || ''),
+      courier_phone: String(rx.courier_phone || meta.assigned_courier_phone || ''),
+      fleet_partner_id: meta.assigned_fleet_id || undefined,
+      fleet_partner_name: meta.assigned_fleet_name || undefined,
+      task_type: 'delivery',
+      priority: 'normal',
+      status: (String(rx.status || 'assigned').toLowerCase()) as DeliveryTask['status'],
+      scheduled_date: String(rx.assigned_at || rx.created_at || new Date().toISOString()).slice(0, 10),
+      delivery_notes: meta.delivery_notes || meta.notes || 'Handle with care.',
+      delivery_fee_kes: deliveryFee,
+      courier_fee_kes: courierFee,
+      fleet_commission_kes: fleetComm,
+      tamper_seal_number: meta.tamper_seal_number || 'SEAL-VERIFIED',
+      pickup_code: rx.dispatch_pickup_code || meta.dispatch_pickup_code || undefined,
+      delivery_otp: rx.delivery_otp || meta.delivery_otp || undefined,
+      accepted_at: rx.accepted_at || meta.accepted_at || undefined,
+      arrived_at_pickup_at: meta.arrived_at_pickup_at || undefined,
+      picked_up_at: rx.picked_up_at || meta.picked_up_at || undefined,
+      arrived_at_customer_at: meta.arrived_at_customer_at || undefined,
+      delivered_at: rx.delivered_at || meta.delivered_at || undefined,
+      pod_completed_at: rx.delivered_at || meta.delivered_at || undefined,
+      created_at: rx.created_at || new Date().toISOString(),
+      updated_at: rx.updated_at || rx.created_at || new Date().toISOString(),
+    } as DeliveryTask;
+  }
+
+  public async selectCourierPrescriptionsFromSupabase(
+    courierUid: string,
+    statuses?: string[],
+    userJwt?: string
+  ): Promise<{ tasks: DeliveryTask[]; error?: string; code?: string | null }> {
+    if (!this.isConfigured()) return { tasks: [] };
+    const client = this.getScopedOrAdminClient(userJwt);
+    if (!client) return { tasks: [] };
+    const cleanUid = String(courierUid || '').trim();
+    if (!cleanUid) return { tasks: [] };
+
+    try {
+      let query = client
+        .from('prescriptions')
+        .select('*')
+        .eq('courier_id', cleanUid)
+        .order('updated_at', { ascending: false });
+
+      if (statuses && statuses.length > 0) {
+        query = query.in('status', statuses);
+      }
+
+      const { data: rows, error } = await query;
+      if (error) {
+        return { tasks: [], error: error.message, code: error.code || null };
+      }
+
+      const rxList = Array.isArray(rows) ? rows : [];
+      if (rxList.length === 0) return { tasks: [] };
+
+      const facIds = Array.from(
+        new Set(rxList.map((r) => String(r.facility_id || r.pharmacy_id || '').trim()).filter(Boolean))
+      );
+      const facMap = new Map<string, Record<string, any>>();
+      if (facIds.length > 0) {
+        const { data: facRows } = await client
+          .from('facilities')
+          .select('id, name, pharmacy_code, phone, address, town_estate, sub_county, county, delivery_fee')
+          .in('id', facIds);
+        for (const f of Array.isArray(facRows) ? facRows : []) {
+          facMap.set(String(f.id), f);
+        }
+      }
+
+      const tasks = rxList.map((rx) =>
+        this.mapPrescriptionRowToDeliveryTask(rx, facMap.get(String(rx.facility_id || rx.pharmacy_id || '')) || null)
+      );
+      return { tasks };
+    } catch (err: any) {
+      return { tasks: [], error: err?.message, code: err?.code || null };
+    }
+  }
+
+  public async getCourierPrescriptionByIdFromSupabase(
+    prescriptionId: string,
+    courierUid?: string,
+    userJwt?: string
+  ): Promise<{ row: Record<string, any> | null; task: DeliveryTask | null; error?: string }> {
+    if (!this.isConfigured()) return { row: null, task: null };
+    const client = this.getScopedOrAdminClient(userJwt);
+    if (!client) return { row: null, task: null };
+    const cleanId = String(prescriptionId || '').trim();
+    if (!cleanId) return { row: null, task: null };
+
+    try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
+      let query = client.from('prescriptions').select('*');
+      query = isUuid ? query.eq('id', cleanId) : query.eq('prescription_code', cleanId);
+      if (courierUid) query = query.eq('courier_id', courierUid);
+      const { data: rx, error } = await query.maybeSingle();
+      if (error || !rx) {
+        return { row: null, task: null, error: error?.message };
+      }
+      const facId = String(rx.facility_id || rx.pharmacy_id || '').trim();
+      let fac: Record<string, any> | null = null;
+      if (facId) {
+        const { data: facRow } = await client
+          .from('facilities')
+          .select('id, name, pharmacy_code, phone, address, town_estate, sub_county, county, delivery_fee')
+          .eq('id', facId)
+          .maybeSingle();
+        fac = facRow || null;
+      }
+      return { row: rx, task: this.mapPrescriptionRowToDeliveryTask(rx, fac) };
+    } catch (err: any) {
+      return { row: null, task: null, error: err?.message };
+    }
+  }
+
+  public async updatePrescriptionOtpFieldsInSupabase(
+    prescriptionId: string,
+    updates: {
+      dispatch_pickup_code?: string;
+      delivery_otp?: string;
+      status?: string;
+    },
+    userJwt?: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.isConfigured()) return { ok: false };
+    const client = this.getScopedOrAdminClient(userJwt);
+    if (!client) return { ok: false };
+
+    const lookup = await this.getPrescriptionByIdOrCodeFromSupabase(prescriptionId, userJwt);
+    if (!lookup.row) return { ok: false, error: lookup.error };
+
+    const rx = lookup.row;
+    const now = new Date().toISOString();
+    const existingMeta = this.parsePrescriptionVerificationMeta(rx.verification_notes, rx.notes, rx.metadata);
+    const updatedMeta: Record<string, any> = {
+      ...existingMeta,
+      ...(updates.dispatch_pickup_code ? { dispatch_pickup_code: updates.dispatch_pickup_code } : {}),
+      ...(updates.delivery_otp ? { delivery_otp: updates.delivery_otp, delivery_otp_generated_at: now } : {}),
+    };
+
+    const existingCols = await this.getTableColumnsFromSupabase('prescriptions', userJwt);
+    const candidatePatch: Record<string, any> = { updated_at: now };
+    if (updates.dispatch_pickup_code) candidatePatch.dispatch_pickup_code = updates.dispatch_pickup_code;
+    if (updates.delivery_otp) candidatePatch.delivery_otp = updates.delivery_otp;
+    if (updates.status) candidatePatch.status = updates.status;
+
+    if (existingCols) {
+      if (existingCols.has('verification_notes')) candidatePatch.verification_notes = JSON.stringify(updatedMeta);
+      else if (existingCols.has('metadata')) candidatePatch.metadata = updatedMeta;
+      else if (existingCols.has('notes')) candidatePatch.notes = JSON.stringify(updatedMeta);
+    } else {
+      candidatePatch.verification_notes = JSON.stringify(updatedMeta);
+    }
+
+    const workingPatch: Record<string, any> = {};
+    for (const [k, v] of Object.entries(candidatePatch)) {
+      if (!existingCols || existingCols.has(k)) workingPatch[k] = v;
+    }
+
+    const { error } = await client.from('prescriptions').update(workingPatch).eq('id', rx.id);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  }
+
+  public async updateCourierPrescriptionStatusInSupabase(
+    params: {
+      prescriptionId: string;
+      courierUid: string;
+      enforceSuperadmin?: boolean;
+      newStatus: string;
+      clearCourier?: boolean;
+      timestampField?: 'accepted_at' | 'picked_up_at' | 'delivered_at';
+      extraMeta?: Record<string, any>;
+    },
+    userJwt?: string
+  ): Promise<{
+    ok: boolean;
+    status?: number;
+    row?: Record<string, any>;
+    task?: DeliveryTask;
+    error?: string;
+    code?: string | null;
+    details?: string | null;
+    hint?: string | null;
+  }> {
+    if (!this.isConfigured()) return { ok: false, status: 500, error: 'Supabase is not configured.' };
+    const client = this.getScopedOrAdminClient(userJwt);
+    if (!client) return { ok: false, status: 500, error: 'Unable to initialize Supabase client.' };
+
+    const lookup = await this.getCourierPrescriptionByIdFromSupabase(
+      params.prescriptionId,
+      params.enforceSuperadmin ? undefined : params.courierUid,
+      userJwt
+    );
+    if (!lookup.row) {
+      return {
+        ok: false,
+        status: 404,
+        error: lookup.error || 'Delivery order not found for this courier.',
+      };
+    }
+
+    const rx = lookup.row;
+    const now = new Date().toISOString();
+    const existingMeta = this.parsePrescriptionVerificationMeta(rx.verification_notes, rx.notes, rx.metadata);
+    const updatedMeta: Record<string, any> = {
+      ...existingMeta,
+      ...(params.extraMeta || {}),
+      ...(params.timestampField ? { [params.timestampField]: now } : {}),
+    };
+    if (params.clearCourier) {
+      delete updatedMeta.assigned_courier_id;
+      delete updatedMeta.assigned_courier_name;
+      delete updatedMeta.assigned_courier_phone;
+    }
+
+    const existingCols = await this.getTableColumnsFromSupabase('prescriptions', userJwt);
+    const candidatePatch: Record<string, any> = {
+      status: params.newStatus,
+      delivery_status: params.clearCourier ? null : params.newStatus,
+      updated_at: now,
+    };
+    if (params.timestampField) {
+      candidatePatch[params.timestampField] = now;
+    }
+    if (params.clearCourier) {
+      candidatePatch.courier_id = null;
+      candidatePatch.courier_name = null;
+      candidatePatch.courier_phone = null;
+      candidatePatch.assigned_at = null;
+    }
+
+    if (existingCols) {
+      if (existingCols.has('verification_notes')) {
+        candidatePatch.verification_notes = JSON.stringify(updatedMeta);
+      } else if (existingCols.has('metadata')) {
+        candidatePatch.metadata = updatedMeta;
+      } else if (existingCols.has('notes')) {
+        candidatePatch.notes = JSON.stringify(updatedMeta);
+      }
+    } else {
+      candidatePatch.verification_notes = JSON.stringify(updatedMeta);
+    }
+
+    const workingPatch: Record<string, any> = {};
+    for (const [col, val] of Object.entries(candidatePatch)) {
+      if (!existingCols || existingCols.has(col)) {
+        workingPatch[col] = val;
+      }
+    }
+
+    const { data: updatedRow, error } = await client
+      .from('prescriptions')
+      .update(workingPatch)
+      .eq('id', rx.id)
+      .select('*')
+      .single();
+
+    if (error || !updatedRow) {
+      return {
+        ok: false,
+        status: 400,
+        error: error?.message || 'Failed to update delivery status in public.prescriptions.',
+        code: error?.code || null,
+        details: error?.details || null,
+        hint: error?.hint || 'Run supabase/migrations/20261216_courier_dispatch_on_prescriptions.sql in Supabase SQL Editor.',
+      };
+    }
+
+    const facId = String(updatedRow.facility_id || updatedRow.pharmacy_id || '').trim();
+    let fac: Record<string, any> | null = null;
+    if (facId) {
+      const { data: facRow } = await client
+        .from('facilities')
+        .select('id, name, pharmacy_code, phone, address, town_estate, sub_county, county, delivery_fee')
+        .eq('id', facId)
+        .maybeSingle();
+      fac = facRow || null;
+    }
+
+    return {
+      ok: true,
+      row: updatedRow,
+      task: this.mapPrescriptionRowToDeliveryTask(updatedRow, fac),
+    };
   }
 }
 

@@ -7,6 +7,7 @@ import { supabase } from './services/supabaseClient';
 import { isCentreStaffRole } from './data/defaultCentreRbac';
 import { CentreRbacProvider } from './context/CentreRbacContext';
 import { SkeletonPage } from './components/common/SkeletonLoader';
+import { GlobalFormToastHost } from './components/common/FormError';
 
 const AppShell = lazy(() =>
   import('./components/layout/AppShell').then((m) => ({ default: m.AppShell }))
@@ -552,6 +553,7 @@ export default function App() {
     }
   };
 
+  const renderMainContent = () => {
   if (unsubscribeToken) {
     return (
       <Suspense fallback={<div className="min-h-screen bg-slate-50 p-6"><SkeletonPage /></div>}>
@@ -1134,5 +1136,13 @@ export default function App() {
       )}
     </AppShell>
     </Suspense>
+  );
+  };
+
+  return (
+    <>
+      {renderMainContent()}
+      <GlobalFormToastHost />
+    </>
   );
 }

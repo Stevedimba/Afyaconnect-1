@@ -206,11 +206,13 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
 
   // Toggle Online/Offline
   const handleToggleOnline = async () => {
-    if (!courierProfile) return;
+    const targetId = courierProfile?.id || currentUser?.id;
+    if (!targetId) return;
     try {
-      const newStatus = !courierProfile.is_online;
-      await api.updateFleetCourierAvailability(courierProfile.id, newStatus);
-      setCourierProfile({ ...courierProfile, is_online: newStatus });
+      const currentOnline = courierProfile?.is_online !== false;
+      const newStatus = !currentOnline;
+      await api.updateFleetCourierAvailability(targetId, newStatus);
+      setCourierProfile((prev) => (prev ? { ...prev, is_online: newStatus } : prev));
       setFeedbackMessage({
         type: 'success',
         message: newStatus ? 'You are now ONLINE and eligible for new delivery dispatches.' : 'You are now OFFLINE. New assignments paused.',
@@ -288,6 +290,21 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
       await loadData();
     } catch (e: any) {
       setFeedbackMessage({ type: 'error', message: e.message || 'Invalid handover code.' });
+    } finally {
+      setIsActionPending(false);
+    }
+  };
+
+  // Direct Mark Picked Up (accepted / arrived_at_pickup -> picked_up)
+  const handleMarkPickedUp = async (task: DeliveryTask) => {
+    setIsActionPending(true);
+    try {
+      const res = await api.courierMarkPickedUp(task.id);
+      setFeedbackMessage({ type: 'success', message: res.message || 'Order marked as Picked Up! Proceed to customer drop-off.' });
+      setTimeout(() => setFeedbackMessage(null), 3500);
+      await loadData();
+    } catch (e: any) {
+      setFeedbackMessage({ type: 'error', message: e.message || 'Failed to mark order as picked up.' });
     } finally {
       setIsActionPending(false);
     }
@@ -448,7 +465,7 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-400 truncate">
-                <span className="truncate">{courierProfile?.fleet_partner_name || 'Assigned Fleet Partner'}</span>
+                <span className="truncate">{courierProfile?.fleet_partner_name || 'Verified Courier'}</span>
                 <span aria-hidden="true">·</span>
                 <span className="text-emerald-400 font-medium">
                   {courierProfile?.avg_rating ? `⭐ ${courierProfile.avg_rating}` : 'No ratings yet'}
@@ -844,14 +861,17 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
             ) : (
               <div className="space-y-6">
                 {activeDeliveries.map((task) => {
-                  const isAccepted = task.status === 'accepted' || task.status === 'assigned';
+                  const isAccepted = task.status === 'accepted';
                   const isArrivedPickup = task.status === 'arrived_at_pickup';
-                  const isOutForDelivery = task.status === 'out_for_delivery' || task.status === 'pickup_verified';
+                  const isOutForDelivery =
+                    task.status === 'picked_up' ||
+                    task.status === 'out_for_delivery' ||
+                    task.status === 'pickup_verified';
                   const isArrivedCustomer = task.status === 'arrived_at_customer';
                   const feePayable = task.courier_fee_kes || Math.round((task.delivery_fee_kes || 150) * 0.85);
 
                   // Current Step: 1, 2, 3, 4, 5
-                  const activeStepNumber = isAccepted ? 1 : isArrivedPickup ? 2 : isOutForDelivery ? 4 : isArrivedCustomer ? 5 : 3;
+                  const activeStepNumber = isAccepted ? 1 : isArrivedPickup ? 2 : isOutForDelivery ? 3 : isArrivedCustomer ? 4 : 5;
 
                   return (
                     <div
@@ -971,8 +991,10 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                                 ? 'w-1/5'
                                 : activeStepNumber === 2
                                 ? 'w-2/5'
+                                : activeStepNumber === 3
+                                ? 'w-3/5'
                                 : activeStepNumber === 4
-                                ? 'w-3/4'
+                                ? 'w-4/5'
                                 : 'w-full'
                             }`}
                           />
@@ -1014,15 +1036,26 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                             </a>
                           </div>
 
-                          <button
-                            type="button"
-                            disabled={isActionPending}
-                            onClick={() => handleArrivedAtPickup(task)}
-                            className="w-full min-h-[48px] py-3 px-4 rounded-xl font-bold text-xs bg-cyan-600 hover:bg-cyan-500 text-white shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.99]"
-                          >
-                            <MapPin className="w-4 h-4" />
-                            <span>I HAVE ARRIVED AT PHARMACY DISPENSARY →</span>
-                          </button>
+                          <div className="flex flex-col sm:flex-row items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isActionPending}
+                              onClick={() => handleArrivedAtPickup(task)}
+                              className="w-full sm:flex-1 min-h-[48px] py-3 px-4 rounded-xl font-bold text-xs bg-cyan-600 hover:bg-cyan-500 text-white shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.99]"
+                            >
+                              <MapPin className="w-4 h-4" />
+                              <span>I HAVE ARRIVED AT PHARMACY →</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isActionPending}
+                              onClick={() => handleMarkPickedUp(task)}
+                              className="w-full sm:flex-1 min-h-[48px] py-3 px-4 rounded-xl font-bold text-xs bg-indigo-600 hover:bg-indigo-500 text-white shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.99]"
+                            >
+                              <Package className="w-4 h-4" />
+                              <span>MARK PICKED UP →</span>
+                            </button>
+                          </div>
                         </div>
                       )}
 
@@ -1031,25 +1064,36 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                         <div className="p-4 rounded-xl bg-indigo-950/20 border border-indigo-800/40 space-y-3">
                           <div className="flex items-center justify-between">
                             <span className="text-xs font-bold text-indigo-300 uppercase tracking-wide">
-                              STEP 2: PHARMACIST HANDOVER &amp; CODE VERIFICATION
+                              STEP 2: PHARMACIST HANDOVER &amp; PICKUP CONFIRMATION
                             </span>
                             <span className="text-xs text-indigo-400 font-mono">Counter Inspection</span>
                           </div>
                           <p className="text-xs text-slate-300 leading-relaxed">
-                            The clinical pharmacist or assistant will inspect the sealed package and give you a <strong>4-digit Pickup Handover Code</strong>. Enter that code below to confirm handover.
+                            Confirm package pickup directly once handed over by the pharmacist, or enter the <strong>4-digit Pickup Handover Code</strong> if provided.
                           </p>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedTaskForAction(task);
-                              setShowPickupVerifyModal(true);
-                            }}
-                            className="w-full min-h-[48px] py-3 px-4 rounded-xl font-bold text-xs bg-indigo-600 hover:bg-indigo-500 text-white shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all"
-                          >
-                            <Key className="w-4 h-4" />
-                            <span>ENTER 4-DIGIT PICKUP CODE TO CONFIRM RECEIPT →</span>
-                          </button>
+                          <div className="flex flex-col sm:flex-row items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isActionPending}
+                              onClick={() => handleMarkPickedUp(task)}
+                              className="w-full sm:flex-1 min-h-[48px] py-3 px-4 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 text-white shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all"
+                            >
+                              <Package className="w-4 h-4" />
+                              <span>MARK PICKED UP →</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedTaskForAction(task);
+                                setShowPickupVerifyModal(true);
+                              }}
+                              className="w-full sm:flex-1 min-h-[48px] py-3 px-4 rounded-xl font-bold text-xs bg-indigo-600 hover:bg-indigo-500 text-white shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all"
+                            >
+                              <Key className="w-4 h-4" />
+                              <span>ENTER 4-DIGIT PICKUP CODE →</span>
+                            </button>
+                          </div>
                         </div>
                       )}
 
@@ -1097,15 +1141,28 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                             </button>
                           </div>
 
-                          <button
-                            type="button"
-                            disabled={isActionPending}
-                            onClick={() => handleArrivedAtCustomer(task)}
-                            className="w-full min-h-[48px] py-3 px-4 rounded-xl font-bold text-xs bg-orange-600 hover:bg-orange-500 text-white shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.99]"
-                          >
-                            <MapPin className="w-4 h-4" />
-                            <span>I HAVE ARRIVED AT CUSTOMER DOORSTEP →</span>
-                          </button>
+                          <div className="flex flex-col sm:flex-row items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isActionPending}
+                              onClick={() => handleArrivedAtCustomer(task)}
+                              className="w-full sm:flex-1 min-h-[48px] py-3 px-4 rounded-xl font-bold text-xs bg-orange-600 hover:bg-orange-500 text-white shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.99]"
+                            >
+                              <MapPin className="w-4 h-4" />
+                              <span>I HAVE ARRIVED AT CUSTOMER DOORSTEP →</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedTaskForAction(task);
+                                setShowPodModal(true);
+                              }}
+                              className="w-full sm:flex-1 min-h-[48px] py-3 px-4 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 text-white shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.99]"
+                            >
+                              <ShieldCheck className="w-4 h-4" />
+                              <span>ENTER DELIVERY OTP &amp; COMPLETE →</span>
+                            </button>
+                          </div>
                         </div>
                       )}
 
@@ -1591,7 +1648,7 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                 maxLength={6}
                 value={pickupCodeInput}
                 onChange={(e) => setPickupCodeInput(e.target.value)}
-                placeholder="e.g. 1048"
+                placeholder="4-digit code"
                 className="w-full text-center tracking-widest text-2xl font-mono py-3 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-hidden focus:border-orange-500"
               />
               <p className="text-[11px] text-slate-500 mt-1">Pharmacist will release package upon code verification.</p>

@@ -264,6 +264,7 @@ import {
 } from '../types';
 import type { PurchaseOrder, PurchaseOrderStatus } from '../types/purchaseOrder';
 import { supabase, isSupabaseConfigured, getSupabaseUrl, hydrateSupabaseFromServerConfig } from './supabaseClient';
+import { FRIENDLY_FORM_ERRORS, mapFriendlyApiError, sanitizeFriendlyErrorMessage } from '../hooks/useCreateForm';
 
 export function mapFacilityRowToTenant(row: Record<string, any>): PharmacyTenant {
   const now = new Date().toISOString();
@@ -522,6 +523,97 @@ async function parseAndThrowDetailedApiError(
     payload: sanitizedPayload,
     rawBody: rawText,
   });
+}
+
+const FRIENDLY_COURIER_CREATE_FALLBACK = FRIENDLY_FORM_ERRORS.UNKNOWN;
+
+async function parseApiJsonSafe(res: Response): Promise<{ ok: boolean; data: any }> {
+  try {
+    const raw = await res.text();
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('<')) {
+      return { ok: false, data: null };
+    }
+    return { ok: true, data: JSON.parse(trimmed) };
+  } catch {
+    return { ok: false, data: null };
+  }
+}
+
+function sanitizeUserFacingCourierError(raw?: string | null, status?: number): string {
+  return sanitizeFriendlyErrorMessage(raw, status);
+}
+
+async function safeJsonMutation<T = any>(
+  endpoint: string,
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  payload?: any,
+  options?: {
+    timeoutMs?: number;
+    identifierLabel?: string;
+    fallbackMessage?: string;
+    extraHeaders?: Record<string, string>;
+  }
+): Promise<T> {
+  const freshToken = await ensureFreshSupabaseToken();
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), options?.timeoutMs ?? 25000) : null;
+
+  try {
+    const res = await fetch(endpoint, {
+      method,
+      headers: getHeaders({
+        ...(freshToken ? { 'x-supabase-token': freshToken } : {}),
+        ...(options?.extraHeaders || {}),
+      }),
+      ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data) {
+      const err: any = new Error(
+        res.status >= 500 || !res.status
+          ? FRIENDLY_FORM_ERRORS.NETWORK
+          : options?.fallbackMessage || FRIENDLY_FORM_ERRORS.UNKNOWN
+      );
+      err.status = res.status;
+      throw err;
+    }
+
+    if (!res.ok || parsed.data.success === false) {
+      const rawMessage = String(parsed.data.message || parsed.data.error || parsed.data.reason || '');
+      const mapped = mapFriendlyApiError(
+        {
+          message: rawMessage,
+          code: parsed.data.code || parsed.data.error,
+          field: parsed.data.field || parsed.data.conflict_field,
+          status: res.status,
+          responseBody: parsed.data,
+        },
+        { identifierLabel: options?.identifierLabel }
+      );
+      const err: any = new Error(mapped.message || options?.fallbackMessage || FRIENDLY_FORM_ERRORS.UNKNOWN);
+      err.field = mapped.field;
+      err.code = mapped.code;
+      err.status = res.status;
+      err.responseBody = parsed.data;
+      throw err;
+    }
+
+    return parsed.data as T;
+  } catch (err: any) {
+    if (err?.responseBody || err?.field || err?.code || err?.status) {
+      throw err;
+    }
+    const mapped = mapFriendlyApiError(err, { identifierLabel: options?.identifierLabel });
+    const friendlyErr: any = new Error(mapped.message || options?.fallbackMessage || FRIENDLY_FORM_ERRORS.UNKNOWN);
+    friendlyErr.field = mapped.field;
+    friendlyErr.code = mapped.code;
+    throw friendlyErr;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }
 
 const DEFAULT_SESSION: UserSession = {
@@ -1122,28 +1214,10 @@ export const api = {
   },
 
   async onboardPharmacy(payload: any): Promise<{ pharmacy: PharmacyTenant; administrator: UserSession; message?: string }> {
-    const res = await fetch('/api/pharmacies/onboard', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation('/api/pharmacies/onboard', 'POST', payload, {
+      identifierLabel: 'Registration / Licence Number',
+      timeoutMs: 30000,
     });
-    const rawText = await res.text();
-    const isHtml = rawText.trimStart().startsWith('<');
-    let parsed: any = null;
-    if (!isHtml && rawText) {
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        parsed = null;
-      }
-    }
-    if (!res.ok) {
-      throw new Error(parsed?.error || `HTTP ${res.status}: ${res.statusText}`);
-    }
-    if (!parsed) {
-      throw new Error('Invalid non-JSON response received from onboarding endpoint.');
-    }
-    return parsed;
   },
 
   async precheckFacility(payload: {
@@ -1767,23 +1841,11 @@ export const api = {
   },
 
   async createPatient(payload: Partial<PatientRecord>): Promise<PatientRecord> {
-    const res = await fetch('/api/patients', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+    return safeJsonMutation<PatientRecord>('/api/patients', 'POST', payload);
   },
 
   async updatePatient(id: string, payload: Partial<PatientRecord>): Promise<PatientRecord> {
-    const res = await fetch(`/api/patients/${id}`, {
-      method: 'PUT',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+    return safeJsonMutation<PatientRecord>(`/api/patients/${id}`, 'PUT', payload);
   },
 
   async assignPatientCareTeam(
@@ -1891,25 +1953,15 @@ export const api = {
       targetFacilityId = resolvedFac.id;
     }
 
-    const res = await fetch('/api/inventory', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify({
+    return safeJsonMutation<InventoryItem>(
+      '/api/inventory',
+      'POST',
+      {
         ...payload,
         ...(targetFacilityId ? { pharmacy_id: targetFacilityId } : {}),
-      }),
-    });
-    if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      let parsed: any = null;
-      try {
-        parsed = text ? JSON.parse(text) : null;
-      } catch {
-        parsed = null;
-      }
-      throw new Error(parsed?.error || parsed?.message || text || `HTTP ${res.status}`);
-    }
-    return res.json();
+      },
+      { identifierLabel: 'Batch Number' }
+    );
   },
 
   async restockInventory(
@@ -2231,49 +2283,69 @@ export const api = {
 
   // Courier Partners & Fleet Logistics Management
   async getCouriers(pharmacyId: string): Promise<CourierPartner[]> {
-    const res = await fetch(`/api/pharmacies/${pharmacyId}/couriers`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await res.text());
-    const data = await res.json();
-    return data.couriers || [];
+    const freshToken = await ensureFreshSupabaseToken();
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/couriers`, {
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+    });
+    const parsed = await parseApiJsonSafe(res);
+    if (!res.ok || !parsed.ok) return [];
+    return parsed.data?.couriers || [];
   },
 
   async createCourier(pharmacyId: string, payload: Partial<CourierPartner>): Promise<{ success: boolean; courier: CourierPartner; message: string }> {
-    const res = await fetch(`/api/pharmacies/${pharmacyId}/couriers`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation(`/api/pharmacies/${pharmacyId}/couriers`, 'POST', payload, {
+      identifierLabel: 'Vehicle Plate / ID',
     });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
   },
 
   async updateCourier(pharmacyId: string, courierId: string, payload: Partial<CourierPartner>): Promise<{ success: boolean; courier: CourierPartner; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/pharmacies/${pharmacyId}/couriers/${courierId}`, {
       method: 'PUT',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data) {
+      throw new Error('Could not update courier details. Please try again.');
+    }
+    if (!res.ok || parsed.data.success === false) {
+      throw new Error(
+        sanitizeUserFacingCourierError(parsed.data.message || parsed.data.error, res.status)
+      );
+    }
+    return parsed.data;
   },
 
   async setCourierStatus(pharmacyId: string, courierId: string, status: 'active' | 'suspended', reason?: string): Promise<{ success: boolean; courier: CourierPartner; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/pharmacies/${pharmacyId}/couriers/${courierId}/status`, {
       method: 'PATCH',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify({ status, reason }),
     });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data || !res.ok) {
+      throw new Error(
+        sanitizeUserFacingCourierError(parsed.data?.message || parsed.data?.error, res.status)
+      );
+    }
+    return parsed.data;
   },
 
   async deleteCourier(pharmacyId: string, courierId: string): Promise<{ success: boolean; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/pharmacies/${pharmacyId}/couriers/${courierId}`, {
       method: 'DELETE',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
     });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data || !res.ok) {
+      throw new Error(
+        sanitizeUserFacingCourierError(parsed.data?.message || parsed.data?.error, res.status)
+      );
+    }
+    return parsed.data;
   },
 
   async getSponsors(): Promise<Sponsor[]> {
@@ -2283,13 +2355,7 @@ export const api = {
   },
 
   async createSponsor(payload: Partial<Sponsor>): Promise<Sponsor> {
-    const res = await fetch('/api/sponsors', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+    return safeJsonMutation<Sponsor>('/api/sponsors', 'POST', payload);
   },
 
   // Payers (Underwriting Medical Schemes / Insurance / Public SHA)
@@ -2300,13 +2366,7 @@ export const api = {
   },
 
   async createPayer(payload: Partial<Payer>): Promise<Payer> {
-    const res = await fetch('/api/payers', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+    return safeJsonMutation<Payer>('/api/payers', 'POST', payload);
   },
 
   // Caregivers (Daily Care, Medication Pickups & Adherence Support)
@@ -2318,13 +2378,7 @@ export const api = {
   },
 
   async createCaregiver(payload: Partial<Caregiver>): Promise<Caregiver> {
-    const res = await fetch('/api/caregivers', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+    return safeJsonMutation<Caregiver>('/api/caregivers', 'POST', payload);
   },
 
   // Patient Care Circles (3-Pillar Triad per Patient)
@@ -2395,16 +2449,9 @@ export const api = {
       login_url: string;
     };
   }> {
-    const res = await fetch('/api/users', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation('/api/users', 'POST', payload, {
+      identifierLabel: 'Employee ID',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
-    }
-    return res.json();
   },
 
   async resetUserPassword(
@@ -3794,16 +3841,9 @@ export const api = {
     pharmacyId: string,
     payload: Partial<PharmacyBranch>
   ): Promise<{ success: boolean; branch: PharmacyBranch; branches: PharmacyBranch[] }> {
-    const res = await fetch(`/api/pharmacies/${pharmacyId}/branches`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation(`/api/pharmacies/${pharmacyId}/branches`, 'POST', payload, {
+      identifierLabel: 'Branch Code / Licence',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.message || err.error || err.reason || `HTTP ${res.status}`);
-    }
-    return res.json();
   },
 
   // Environment & Production Data Isolation
@@ -4442,6 +4482,29 @@ export const api = {
     return data;
   },
 
+  async ensureCustomerPatientRecord(
+    payload: {
+      id?: string;
+      email?: string;
+      phone?: string;
+      full_name?: string;
+      facility_id?: string;
+    },
+    supabaseTokenOverride?: string
+  ): Promise<{ success: boolean; patient_id?: string; created?: boolean }> {
+    const freshToken = supabaseTokenOverride || (await ensureFreshSupabaseToken());
+    const res = await fetch('/api/customer/auth/ensure-patient', {
+      method: 'POST',
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
   async recoverCustomerPassword(
     identifier: string,
     codeOrPassword: string,
@@ -4975,9 +5038,10 @@ export const api = {
     id: string,
     payload: { courier_id: string; fleet_partner_id?: string; comments?: string; user_name?: string; user_role?: string }
   ): Promise<{ success: boolean; ticket: PrescriptionTicket; delivery_task?: any }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/tickets/${id}/attach-courier`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
@@ -5074,10 +5138,18 @@ export const api = {
     return res.json();
   },
 
-  async getAvailableCouriers(pharmacyId?: string): Promise<{ success: boolean; couriers: any[]; fleets: any[] }> {
+  async getAvailableCouriers(
+    pharmacyId?: string
+  ): Promise<{ success: boolean; couriers: any[]; fleets: any[]; error?: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const qs = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
-    const res = await fetch(`/api/couriers/available${qs}`, { headers: getHeaders() });
-    if (!res.ok) return { success: false, couriers: [], fleets: [] };
+    const res = await fetch(`/api/couriers/available${qs}`, {
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      return { success: false, couriers: [], fleets: [], error: err?.error || `HTTP ${res.status}` };
+    }
     return res.json();
   },
 
@@ -5189,9 +5261,10 @@ export const api = {
       user_role?: string;
     }
   ): Promise<{ success: boolean; order: CustomerOrder; delivery_task: DeliveryTask; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/customer/orders/${orderId}/attach-courier`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
@@ -5205,9 +5278,10 @@ export const api = {
     orderId: string,
     payload?: { user_name?: string }
   ): Promise<{ success: boolean; pickup_code: string; otp_type: string; order: CustomerOrder; task?: DeliveryTask; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/customer/orders/${orderId}/generate-pickup-otp`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(payload || {}),
     });
     if (!res.ok) {
@@ -5221,9 +5295,10 @@ export const api = {
     orderId: string,
     payload: { pickup_code: string; id_document_number?: string; user_name?: string }
   ): Promise<{ success: boolean; order: CustomerOrder; task?: DeliveryTask; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/customer/orders/${orderId}/validate-pickup-otp`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
@@ -5237,9 +5312,10 @@ export const api = {
     orderId: string,
     payload?: { user_name?: string }
   ): Promise<{ success: boolean; delivery_otp: string; order: CustomerOrder; task?: DeliveryTask; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/customer/orders/${orderId}/generate-delivery-otp`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(payload || {}),
     });
     if (!res.ok) {
@@ -5446,175 +5522,192 @@ export const api = {
   // ==========================================
 
   async getFleetPartners(pharmacyId?: string): Promise<FleetPartner[]> {
+    const freshToken = await ensureFreshSupabaseToken();
     const qs = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
-    const res = await fetch(`/api/fleet-partners${qs}`, { headers: getHeaders() });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return data.fleet_partners || [];
+    const res = await fetch(`/api/fleet-partners${qs}`, {
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+    });
+    const parsed = await parseApiJsonSafe(res);
+    if (!res.ok || !parsed.ok) return [];
+    return parsed.data?.fleet_partners || [];
   },
 
   async createFleetPartner(payload: Partial<FleetPartner>): Promise<{ success: boolean; fleet_partner: FleetPartner; message: string }> {
-    const res = await fetch('/api/fleet-partners', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation('/api/fleet-partners', 'POST', payload, {
+      identifierLabel: 'Business Registration / ID',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
-    }
-    return res.json();
   },
 
   async updateFleetPartner(id: string, payload: Partial<FleetPartner>): Promise<{ success: boolean; fleet_partner: FleetPartner; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/fleet-partners/${id}`, {
       method: 'PUT',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(payload),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data || !res.ok) {
+      throw new Error(
+        sanitizeUserFacingCourierError(parsed.data?.message || parsed.data?.error, res.status)
+      );
     }
-    return res.json();
+    return parsed.data;
   },
 
   async assignFleetPartnerPharmacies(
     id: string,
     assigned_pharmacy_ids: string[]
   ): Promise<{ success: boolean; fleet_partner: FleetPartner; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/fleet-partners/${id}/assign-pharmacies`, {
       method: 'PATCH',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify({ assigned_pharmacy_ids }),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data || !res.ok) {
+      throw new Error(
+        sanitizeUserFacingCourierError(parsed.data?.message || parsed.data?.error, res.status)
+      );
     }
-    return res.json();
+    return parsed.data;
   },
 
   async resetFleetPartnerPassword(
     id: string,
     payload?: { new_password?: string; require_change?: boolean }
   ): Promise<{ success: boolean; fleet_partner: FleetPartner; credentials: any; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/fleet-partners/${id}/reset-password`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(payload || {}),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data || !res.ok) {
+      throw new Error(
+        sanitizeUserFacingCourierError(parsed.data?.message || parsed.data?.error, res.status)
+      );
     }
-    return res.json();
+    return parsed.data;
   },
 
   async updateFleetPartnerStatus(id: string, status: 'active' | 'suspended' | 'inactive'): Promise<{ success: boolean; fleet_partner: FleetPartner; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/fleet-partners/${id}/status`, {
       method: 'PATCH',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify({ status }),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data || !res.ok) {
+      throw new Error(
+        sanitizeUserFacingCourierError(parsed.data?.message || parsed.data?.error, res.status)
+      );
     }
-    return res.json();
+    return parsed.data;
   },
 
   async getFleetCouriers(fleetId?: string, pharmacyId?: string): Promise<CourierProfile[]> {
+    const freshToken = await ensureFreshSupabaseToken();
     const params = new URLSearchParams();
     if (fleetId) params.set('fleet_id', fleetId);
     if (pharmacyId) params.set('pharmacy_id', pharmacyId);
     const query = params.toString() ? `?${params.toString()}` : '';
-    const res = await fetch(`/api/fleet-couriers${query}`, { headers: getHeaders() });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return data.couriers || [];
+    const res = await fetch(`/api/fleet-couriers${query}`, {
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+    });
+    const parsed = await parseApiJsonSafe(res);
+    if (!res.ok || !parsed.ok) return [];
+    return parsed.data?.couriers || [];
   },
 
-  async createFleetCourier(payload: Partial<CourierProfile>): Promise<{
+  async createFleetCourier(payload: Partial<CourierProfile> & { password?: string }): Promise<{
     success: boolean;
     courier: CourierProfile;
     provisional_credentials: any;
     message: string;
   }> {
-    const res = await fetch('/api/fleet-couriers', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation('/api/fleet-couriers', 'POST', payload, {
+      identifierLabel: 'Vehicle Plate',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
-    }
-    return res.json();
   },
 
   async updateFleetCourier(id: string, payload: Partial<CourierProfile>): Promise<{ success: boolean; courier: CourierProfile; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/fleet-couriers/${id}`, {
       method: 'PUT',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(payload),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data || !res.ok) {
+      throw new Error(
+        sanitizeUserFacingCourierError(parsed.data?.message || parsed.data?.error, res.status)
+      );
     }
-    return res.json();
+    return parsed.data;
   },
 
   async assignFleetCourierPharmacies(
     id: string,
     payload: { assigned_pharmacy_ids: string[]; primary_pharmacy_id?: string }
   ): Promise<{ success: boolean; courier: CourierProfile; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/fleet-couriers/${id}/assign-pharmacies`, {
       method: 'PATCH',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(payload),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data || !res.ok) {
+      throw new Error(
+        sanitizeUserFacingCourierError(parsed.data?.message || parsed.data?.error, res.status)
+      );
     }
-    return res.json();
+    return parsed.data;
   },
 
   async resetFleetCourierPassword(
     id: string,
     payload?: { new_password?: string; require_change?: boolean }
   ): Promise<{ success: boolean; courier: CourierProfile; credentials: any; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/fleet-couriers/${id}/reset-password`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(payload || {}),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data || !res.ok) {
+      throw new Error(
+        sanitizeUserFacingCourierError(parsed.data?.message || parsed.data?.error, res.status)
+      );
     }
-    return res.json();
+    return parsed.data;
   },
 
   async updateFleetCourierStatus(id: string, status: 'active' | 'suspended' | 'inactive'): Promise<{ success: boolean; courier: CourierProfile; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/fleet-couriers/${id}/status`, {
       method: 'PATCH',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify({ status }),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+    const parsed = await parseApiJsonSafe(res);
+    if (!parsed.ok || !parsed.data || !res.ok) {
+      throw new Error(
+        sanitizeUserFacingCourierError(parsed.data?.message || parsed.data?.error, res.status)
+      );
     }
-    return res.json();
+    return parsed.data;
   },
 
   async updateFleetCourierAvailability(id: string, is_online: boolean): Promise<{ success: boolean; is_online: boolean; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/fleet-couriers/${id}/availability`, {
       method: 'PATCH',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify({ is_online }),
     });
     if (!res.ok) {
@@ -5625,7 +5718,10 @@ export const api = {
   },
 
   async getCourierDashboardSummary(): Promise<{ success: boolean; summary: CourierDashboardSummary; courier?: CourierProfile }> {
-    const res = await fetch('/api/courier/dashboard-summary', { headers: getHeaders() });
+    const freshToken = await ensureFreshSupabaseToken();
+    const res = await fetch('/api/courier/dashboard-summary', {
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+    });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
       throw new Error(err.error || `HTTP ${res.status}`);
@@ -5634,23 +5730,30 @@ export const api = {
   },
 
   async getCourierRequests(): Promise<DeliveryTask[]> {
-    const res = await fetch('/api/courier/requests', { headers: getHeaders() });
+    const freshToken = await ensureFreshSupabaseToken();
+    const res = await fetch('/api/courier/requests', {
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+    });
     if (!res.ok) return [];
     const data = await res.json();
     return data.requests || [];
   },
 
   async getCourierActiveDeliveries(): Promise<DeliveryTask[]> {
-    const res = await fetch('/api/courier/active-deliveries', { headers: getHeaders() });
+    const freshToken = await ensureFreshSupabaseToken();
+    const res = await fetch('/api/courier/active-deliveries', {
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+    });
     if (!res.ok) return [];
     const data = await res.json();
     return data.active_deliveries || [];
   },
 
   async acceptCourierDelivery(id: string): Promise<{ success: boolean; task: DeliveryTask; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/courier/deliveries/${id}/accept`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -5660,9 +5763,10 @@ export const api = {
   },
 
   async rejectCourierDelivery(id: string, reason: string): Promise<{ success: boolean; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/courier/deliveries/${id}/reject`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify({ reason }),
     });
     if (!res.ok) {
@@ -5673,9 +5777,23 @@ export const api = {
   },
 
   async courierArrivedAtPickup(id: string): Promise<{ success: boolean; task: DeliveryTask; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/courier/deliveries/${id}/arrived-at-pickup`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async courierMarkPickedUp(id: string): Promise<{ success: boolean; task: DeliveryTask; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
+    const res = await fetch(`/api/courier/deliveries/${id}/pickup`, {
+      method: 'POST',
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -5685,9 +5803,10 @@ export const api = {
   },
 
   async courierVerifyPickup(id: string, pickup_code: string): Promise<{ success: boolean; task: DeliveryTask; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/courier/deliveries/${id}/verify-pickup`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify({ pickup_code }),
     });
     if (!res.ok) {
@@ -5698,9 +5817,10 @@ export const api = {
   },
 
   async courierArrivedAtCustomer(id: string): Promise<{ success: boolean; task: DeliveryTask; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/courier/deliveries/${id}/arrived-at-customer`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -5721,9 +5841,10 @@ export const api = {
       notes?: string;
     }
   ): Promise<{ success: boolean; task: DeliveryTask; pod: DeliveryProof; earning: CourierEarning; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/courier/deliveries/${id}/verify-pod`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(podData),
     });
     if (!res.ok) {
@@ -5741,9 +5862,10 @@ export const api = {
       notes?: string;
     }
   ): Promise<{ success: boolean; exception: DeliveryException; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/courier/deliveries/${id}/exception`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify(exceptionData),
     });
     if (!res.ok) {
@@ -5760,9 +5882,10 @@ export const api = {
     caller_id_displayed: string;
     message: string;
   }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/courier/deliveries/${id}/masked-call`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -5772,7 +5895,10 @@ export const api = {
   },
 
   async getCourierHistory(): Promise<DeliveryTask[]> {
-    const res = await fetch('/api/courier/history', { headers: getHeaders() });
+    const freshToken = await ensureFreshSupabaseToken();
+    const res = await fetch('/api/courier/history', {
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+    });
     if (!res.ok) return [];
     const data = await res.json();
     return data.history || [];
@@ -5785,7 +5911,10 @@ export const api = {
     unpaid_earned_kes: number;
     paid_earned_kes: number;
   }> {
-    const res = await fetch('/api/courier/earnings', { headers: getHeaders() });
+    const freshToken = await ensureFreshSupabaseToken();
+    const res = await fetch('/api/courier/earnings', {
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+    });
     if (!res.ok) {
       return { success: false, earnings: [], total_earned_kes: 0, unpaid_earned_kes: 0, paid_earned_kes: 0 };
     }
@@ -5793,24 +5922,29 @@ export const api = {
   },
 
   async getCourierNotifications(): Promise<CourierNotification[]> {
-    const res = await fetch('/api/courier/notifications', { headers: getHeaders() });
+    const freshToken = await ensureFreshSupabaseToken();
+    const res = await fetch('/api/courier/notifications', {
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
+    });
     if (!res.ok) return [];
     const data = await res.json();
     return data.notifications || [];
   },
 
   async markCourierNotificationRead(id: string): Promise<{ success: boolean }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/courier/notifications/${id}/read`, {
       method: 'PATCH',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
     });
     return res.ok ? res.json() : { success: false };
   },
 
   async changeCourierPassword(new_password: string): Promise<{ success: boolean; message: string }> {
+    const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch('/api/courier/change-password', {
       method: 'POST',
-      headers: getHeaders(),
+      headers: getHeaders(freshToken ? { 'x-supabase-token': freshToken } : undefined),
       body: JSON.stringify({ new_password }),
     });
     if (!res.ok) {
@@ -6918,13 +7052,9 @@ export const api = {
       security_notice: string;
     };
   }> {
-    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/professionals`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation(`/api/facilities/${encodeURIComponent(facilityId)}/professionals`, 'POST', payload, {
+      identifierLabel: 'Licence Number',
     });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-    return res.json();
   },
 
   async updateFacilityProfessional(
@@ -7136,13 +7266,9 @@ export const api = {
   },
 
   async createCorporateClient(payload: any): Promise<{ success: boolean; client: CorporateClient }> {
-    const res = await fetch('/api/corporate/clients', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation('/api/corporate/clients', 'POST', payload, {
+      identifierLabel: 'Organization Name',
     });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-    return res.json();
   },
 
   async updateCorporateClient(clientId: string, payload: Partial<CorporateClient>): Promise<{ success: boolean; client: CorporateClient }> {
@@ -7175,13 +7301,9 @@ export const api = {
   },
 
   async addCorporateMember(clientId: string, payload: Partial<CorporateMember>): Promise<{ success: boolean; member: CorporateMember }> {
-    const res = await fetch(`/api/corporate/clients/${encodeURIComponent(clientId)}/members`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation(`/api/corporate/clients/${encodeURIComponent(clientId)}/members`, 'POST', payload, {
+      identifierLabel: 'Member Number',
     });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-    return res.json();
   },
 
   async bulkImportCorporateMembers(
@@ -8309,14 +8431,9 @@ export const api = {
     assignment: FacilityUserAssignment;
     onboarding_notice?: string;
   }> {
-    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/staff`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation(`/api/centre/${encodeURIComponent(facilityId)}/staff`, 'POST', payload, {
+      identifierLabel: 'Employee ID',
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || res.statusText);
-    return data;
   },
 
   async updateCentreStaff(
@@ -8426,14 +8543,9 @@ export const api = {
       branch_id?: string;
     }
   ): Promise<{ success: boolean; department: CentreDepartment }> {
-    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/departments`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation(`/api/centre/${encodeURIComponent(facilityId)}/departments`, 'POST', payload, {
+      identifierLabel: 'Department Code',
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || res.statusText);
-    return data;
   },
 
   async getCentrePatients(facilityId: string): Promise<{ patients: CentrePatientRegistration[] }> {
@@ -8460,14 +8572,7 @@ export const api = {
       assigned_practitioner_id?: string;
     }
   ): Promise<{ success: boolean; patient: CentrePatientRegistration }> {
-    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/patients`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || res.statusText);
-    return data;
+    return safeJsonMutation(`/api/centre/${encodeURIComponent(facilityId)}/patients`, 'POST', payload);
   },
 
   async updateCentrePatientTriage(
@@ -9021,14 +9126,9 @@ export const api = {
     custom_permissions?: KlinikModulePermissionEntry[];
     initial_status?: 'invited' | 'active';
   }): Promise<{ success: boolean; staff: KlinikInternalStaffProfile; invitation_token: string }> {
-    const res = await fetch('/api/klinik/staff', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation('/api/klinik/staff', 'POST', payload, {
+      identifierLabel: 'Employee ID',
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || res.statusText);
-    return data;
   },
 
   async updateKlinikStaff(
@@ -9755,14 +9855,9 @@ export const api = {
     restrictions: string[];
     monthly_budget_kes?: number;
   }): Promise<{ success: boolean; department: KlinikDepartment }> {
-    const res = await fetch('/api/klinik/departments', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload),
+    return safeJsonMutation('/api/klinik/departments', 'POST', payload, {
+      identifierLabel: 'Department Code',
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || res.statusText);
-    return data;
   },
 
   // ==========================================

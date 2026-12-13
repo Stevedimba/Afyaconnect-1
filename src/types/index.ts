@@ -1542,17 +1542,20 @@ export interface DeliveryTask {
     | 'offered_to_courier'
     | 'accepted'
     | 'arrived_at_pickup'
+    | 'picked_up'
     | 'pickup_verified'
     | 'dispatched'
     | 'out_for_delivery'
     | 'arrived_at_customer'
     | 'delivered'
+    | 'completed'
     | 'rejected'
     | 'expired'
     | 'failed'
     | 'cancelled'
     | 'return_to_pharmacy';
   scheduled_date: string;
+  assigned_at?: string;
   delivered_at?: string;
   delivery_notes?: string;
   doorstep_instructions?: string;
@@ -2737,13 +2740,23 @@ export interface CustomerOrder {
     | 'awaiting_verification'
     | 'paid'
     | 'processing'
+    | 'assigned'
+    | 'accepted'
+    | 'arrived_at_pickup'
+    | 'picked_up'
     | 'ready_for_pickup'
     | 'ready_for_collection'
     | 'out_for_delivery'
+    | 'arrived_at_customer'
     | 'dispatched'
     | 'delivered'
     | 'completed'
     | 'cancelled';
+  delivery_status?: string;
+  assigned_at?: string;
+  accepted_at?: string;
+  picked_up_at?: string;
+  delivered_at?: string;
   payment_method?: 'mpesa' | 'manual_mpesa' | 'card' | 'cash_on_delivery' | 'bank' | 'corporate' | 'corporate_split';
   payment_reference?: string;
   payment_status:
@@ -3139,9 +3152,9 @@ export interface FleetPartner {
 }
 
 export interface CourierProfile {
-  id: string; // e.g. 'CR-1048'
+  id: string; // Courier profile UUID
   user_id?: string;
-  courier_id_code: string; // e.g. 'CR-1048'
+  courier_id_code: string; // Courier code
   fleet_partner_id: string;
   fleet_partner_name: string;
   full_name: string;

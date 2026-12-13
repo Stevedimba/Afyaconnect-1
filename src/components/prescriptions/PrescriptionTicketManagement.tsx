@@ -2402,8 +2402,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                             <div>
                               <span className="font-bold text-purple-950">Courier Assigned / In Transit</span>
                               <p className="text-[11px] text-slate-600 mt-0.5">
-                                Rider: <strong>{selectedTicket.assigned_courier_name || 'Express Rider'}</strong> • Fleet:{' '}
-                                {selectedTicket.assigned_fleet_name || 'Assigned Fleet'} • Task: {selectedTicket.delivery_task_id || 'N/A'}
+                                Rider: <strong>{selectedTicket.assigned_courier_name || 'Assigned Rider'}</strong>
+                                {selectedTicket.assigned_fleet_name ? ` • Fleet: ${selectedTicket.assigned_fleet_name}` : ''} • Task: {selectedTicket.delivery_task_id || 'N/A'}
                               </p>
                               <p className="text-[11px] text-slate-600 mt-1">
                                 Rider Handover OTP:{' '}
@@ -2455,7 +2455,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                           <p className="text-[11px] text-emerald-800">
                             {selectedTicket.delivery_type === 'collection'
                               ? `Handed over at counter. Verified ID: ${selectedTicket.pickup_id_document || 'Verified'} by ${selectedTicket.pickup_verified_by || 'Pharmacist'}.`
-                              : `Delivered to client via courier ${selectedTicket.assigned_courier_name || 'Express Rider'}.`}
+                              : `Delivered to client via courier ${selectedTicket.assigned_courier_name || 'Assigned Rider'}.`}
                           </p>
                         </div>
                       </div>
@@ -2760,11 +2760,17 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                 onChange={(e) => setSelectedCourierId(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-1 focus:ring-purple-600 focus:outline-none text-slate-800 bg-white cursor-pointer"
               >
-                {availableCouriers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.full_name} ({c.phone}) • {c.vehicle_registration || 'KMDE 482B'} • {c.fleet_partner_name || 'Express Logistics'}
-                  </option>
-                ))}
+                {availableCouriers.length === 0 ? (
+                  <option value="">No couriers available</option>
+                ) : (
+                  availableCouriers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.full_name}
+                      {c.phone ? ` — ${c.phone}` : ''}
+                      {c.vehicle_registration ? ` · ${c.vehicle_registration}` : ''}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 

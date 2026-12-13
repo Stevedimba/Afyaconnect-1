@@ -339,6 +339,18 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       };
 
       setSession(userSession, true, authData.session.access_token, authData.session.access_token);
+      await api
+        .ensureCustomerPatientRecord(
+          {
+            id: userSession.id,
+            email: userSession.email,
+            phone: userSession.phone,
+            full_name: userSession.name,
+            facility_id: userSession.pharmacy_id !== 'all' ? userSession.pharmacy_id : undefined,
+          },
+          authData.session.access_token
+        )
+        .catch(() => {});
       onSuccess(userSession);
     } catch (err: any) {
       showError(err?.message || 'Sign in failed.');
