@@ -94,9 +94,7 @@ export class SasaPayService {
     const baseUrl = prefixedBaseUrl.replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
 
     this.isLiveCredentialsConfigured = Boolean(
-      process.env.SASAPAY_CLIENT_ID &&
-        process.env.SASAPAY_CLIENT_SECRET &&
-        process.env.SASAPAY_CLIENT_ID !== 'sasa_client_afya_sandbox'
+      process.env.SASAPAY_CLIENT_ID && process.env.SASAPAY_CLIENT_SECRET
     );
 
     this.config = {
@@ -156,29 +154,28 @@ export class SasaPayService {
   }
 
   /**
-   * OAuth 2.0 Client Credentials Grant
+   * OAuth 2.0 Client Credentials Grant (SasaPay v1)
    * GET /api/v1/auth/token/?grant_type=client_credentials
-   * Header: Basic Base64(client_id:client_secret)
+   * Header: Basic base64(CLIENT_ID:CLIENT_SECRET)
    */
-  public async getAccessToken(): Promise<string> {
+  public async getAccessToken(forceRefresh = false): Promise<string> {
     const now = Date.now();
-    if (this.cachedToken && this.tokenExpiresAt > now + 60 * 1000) {
+    if (!forceRefresh && this.cachedToken && this.tokenExpiresAt > now + 60 * 1000) {
       return this.cachedToken;
     }
 
-    if (!this.isLiveCredentialsConfigured) {
-      this.cachedToken = `sandbox_mock_token_${now}`;
-      this.tokenExpiresAt = now + 3600 * 1000;
-      return this.cachedToken;
-    }
+    const clientId = (process.env.SASAPAY_CLIENT_ID || this.config.client_id || '').trim();
+    const clientSecret = (process.env.SASAPAY_CLIENT_SECRET || this.config.client_secret || '').trim();
+    const rawBaseUrl = (this.config.api_base_url || 'https://sandbox.sasapay.app').trim();
+    const baseUrl = rawBaseUrl.replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+    const authString = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+    const endpoint = `${baseUrl}/api/v1/auth/token/?grant_type=client_credentials`;
 
-    const { client_id, client_secret, api_base_url } = this.config;
-    const authString = Buffer.from(`${client_id}:${client_secret}`).toString('base64');
-    const endpoint = `${api_base_url}/api/v1/auth/token/?grant_type=client_credentials`;
+    console.log(`[SasaPay] Requesting Auth Token URL: ${endpoint} (Merchant: ${this.config.merchant_code})`);
 
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
 
       const response = await fetch(endpoint, {
         method: 'GET',
@@ -191,19 +188,28 @@ export class SasaPayService {
 
       clearTimeout(timeoutId);
 
-      if (response.ok) {
-        const data: SasaPayTokenResponse = await response.json();
-        this.cachedToken = data.access_token;
-        this.tokenExpiresAt = now + (data.expires_in || 3600) * 1000;
-        return this.cachedToken;
+      const responseText = await response.text();
+      let json: any = {};
+      try {
+        json = JSON.parse(responseText);
+      } catch {
+        json = { raw: responseText };
       }
 
-      const errorText = await response.text().catch(() => response.statusText);
-      throw new Error(`SasaPay authentication failed (HTTP ${response.status}): ${errorText}`);
-    } catch (err: any) {
+      if (response.ok && (json.access_token || json.token)) {
+        const token = json.access_token || json.token;
+        this.cachedToken = token;
+        this.tokenExpiresAt = now + (json.expires_in || 3600) * 1000;
+        return token;
+      }
+
+      console.error(`[SasaPay] Auth Token Failed. URL: ${endpoint}, Status: ${response.status}, Response:`, responseText);
       throw new Error(
-        err?.message || 'Unable to connect to SasaPay payment gateway. Verify credentials and network connectivity.'
+        `SasaPay authentication failed (HTTP ${response.status}): ${responseText} [URL: ${endpoint}, Merchant: ${this.config.merchant_code}]`
       );
+    } catch (err: any) {
+      console.error(`[SasaPay] Auth Exception. URL: ${endpoint}, Error:`, err?.message);
+      throw err;
     }
   }
 
@@ -221,7 +227,7 @@ export class SasaPayService {
     transactionDesc: string;
     callBackURL?: string;
   }): Promise<SasaPayPaymentResponse> {
-    const merchantCode = payload.merchantCode || this.config.merchant_code;
+    const merchantCode = (payload.merchantCode || this.config.merchant_code || '').trim();
     const currency = payload.currency || 'KES';
     const callBackURL = payload.callBackURL || this.config.callback_url;
     const normalizedPhone = this.normalizePhoneNumber(payload.phoneNumber);
@@ -233,8 +239,9 @@ export class SasaPayService {
       throw new Error('Invalid mobile phone number format. Expected Kenya format (e.g. 2547XXXXXXXX).');
     }
 
-    const token = await this.getAccessToken();
-    const endpoint = `${this.config.api_base_url}/api/v1/payments/request-payment/`;
+    const rawBaseUrl = (this.config.api_base_url || 'https://sandbox.sasapay.app').trim();
+    const baseUrl = rawBaseUrl.replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+    const endpoint = `${baseUrl}/api/v1/payments/request-payment/`;
 
     const requestBody = {
       MerchantCode: merchantCode,
@@ -247,53 +254,64 @@ export class SasaPayService {
       CallBackURL: callBackURL,
     };
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
+    let attempt = 0;
+    while (attempt < 2) {
+      attempt++;
+      try {
+        const token = await this.getAccessToken(attempt > 1);
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(requestBody),
-        signal: controller.signal,
-      });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 15000);
 
-      clearTimeout(timeoutId);
+        console.log(`[SasaPay] STK Push request (Attempt ${attempt}) to ${endpoint} with MerchantCode: ${merchantCode}`);
 
-      const json: any = await res.json().catch(() => ({}));
-      if (res.ok && json?.status !== false) {
-        return json;
-      }
-      if (this.isLiveCredentialsConfigured) {
-        const errMsg =
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify(requestBody),
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeoutId);
+
+        const responseText = await res.text();
+        let json: any = {};
+        try {
+          json = JSON.parse(responseText);
+        } catch {
+          json = { raw: responseText };
+        }
+
+        if (res.status === 401 && attempt === 1) {
+          console.warn(`[SasaPay] STK Push returned 401 Unauthorized. Clearing cached token and retrying with fresh token...`);
+          this.cachedToken = null;
+          this.tokenExpiresAt = 0;
+          continue;
+        }
+
+        if (res.ok && json?.status !== false) {
+          return json;
+        }
+
+        console.error(`[SasaPay] STK Push Error (HTTP ${res.status}). URL: ${endpoint}, MerchantCode: ${merchantCode}, BASE_URL: ${baseUrl}, Response:`, responseText);
+        throw new Error(
           json?.detail ||
-          json?.message ||
-          json?.response_description ||
-          `SasaPay STK Push failed (HTTP ${res.status}).`;
-        throw new Error(errMsg);
+            json?.message ||
+            json?.response_description ||
+            `SasaPay STK Push failed (HTTP ${res.status}): ${responseText} [BASE_URL: ${baseUrl}, Merchant: ${merchantCode}]`
+        );
+      } catch (err: any) {
+        if (attempt >= 2) {
+          throw err;
+        }
       }
-    } catch (networkErr: any) {
-      if (this.isLiveCredentialsConfigured) {
-        throw new Error(networkErr?.message || 'Failed to initiate SasaPay STK Push.');
-      }
-      // In sandbox mode without live creds fallback to deterministic simulator
     }
 
-    // Sandbox simulated response following official SasaPay C2B schema
-    const checkoutRequestId = `ws_SASAPAY_${Date.now()}_${Math.floor(100000 + Math.random() * 900000)}`;
-    const merchantRef = `TXN-SASA-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-
-    return {
-      status: true,
-      response_code: '0',
-      response_description: `Success. SasaPay payment request accepted for ${normalizedPhone} on channel ${payload.networkCode}`,
-      CheckoutRequestID: checkoutRequestId,
-      MerchantTransactionReference: merchantRef,
-    };
+    throw new Error(`SasaPay STK Push failed after retry [BASE_URL: ${baseUrl}, Merchant: ${merchantCode}]`);
   }
 
   /**
