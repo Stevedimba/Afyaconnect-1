@@ -25,6 +25,7 @@ interface RoleNotificationBannerProps {
   unreadTicketsCount: number;
   paidTicketsCount: number;
   onAcknowledge: (notifId: string) => void;
+  onDismiss?: (notifId: string) => void;
   onAction: (notif: InAppNotification) => void;
   onNavigateTab: (tab: string) => void;
 }
@@ -57,10 +58,16 @@ const PRIORITY_STYLES = {
 } as const;
 
 function getVisualPriority(notif: InAppNotification): 'urgent' | 'pending_review' | 'info' {
-  if (notif.lifecycle_status === 'OVERDUE' || notif.priority === 'urgent' || notif.category === 'urgent') {
+  if (
+    notif.priority_level === 'CRITICAL' ||
+    notif.lifecycle_status === 'OVERDUE' ||
+    notif.priority === 'urgent' ||
+    notif.category === 'urgent'
+  ) {
     return 'urgent';
   }
   if (
+    notif.priority_level === 'HIGH' ||
     notif.priority === 'pending_review' ||
     notif.category === 'action_required' ||
     notif.lifecycle_status === 'ACTION_REQUIRED'
@@ -154,6 +161,7 @@ export const RoleNotificationBanner: React.FC<RoleNotificationBannerProps> = ({
   unreadTicketsCount,
   paidTicketsCount,
   onAcknowledge,
+  onDismiss,
   onAction,
   onNavigateTab,
 }) => {
@@ -169,8 +177,9 @@ export const RoleNotificationBanner: React.FC<RoleNotificationBannerProps> = ({
   const isSuperAdminOrFinance = currentRole === 'superadmin' || currentRole === 'finance_officer';
   const isPharmacyOps = !isCentreWorkspace && ['admin', 'pharmacist', 'pharmTech'].includes(currentRole);
 
-  // Strict defensive UI-level filter matching backend RBAC
+  // Strict defensive UI-level filter matching backend RBAC + hide dismissed banners
   const visiblePopups = popupAlerts.filter((n) => {
+    if (n.dismissed_at) return false;
     const isCrisisNotif =
       n.workflow_type === 'clinical_crisis' ||
       n.notification_type === 'clinical_sos_alert' ||
@@ -298,6 +307,38 @@ export const RoleNotificationBanner: React.FC<RoleNotificationBannerProps> = ({
                     </ul>
                   )}
 
+                  {(notif.metadata &&
+                    ((notif.metadata as any).patient_name ||
+                      (notif.metadata as any).service_name ||
+                      (notif.metadata as any).scheduled_time)) && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px] text-slate-700">
+                      {(notif.metadata as any).patient_name && (
+                        <span>
+                          <strong className="text-slate-900">Patient:</strong>{' '}
+                          {String((notif.metadata as any).patient_name)}
+                        </span>
+                      )}
+                      {(notif.metadata as any).service_name && (
+                        <>
+                          <span className="text-slate-400">·</span>
+                          <span>
+                            <strong className="text-slate-900">Service:</strong>{' '}
+                            {String((notif.metadata as any).service_name)}
+                          </span>
+                        </>
+                      )}
+                      {(notif.metadata as any).scheduled_time && (
+                        <>
+                          <span className="text-slate-400">·</span>
+                          <span className="font-mono tabular-nums">
+                            <strong className="font-sans text-slate-900">Scheduled:</strong>{' '}
+                            {String((notif.metadata as any).scheduled_time)}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-slate-600">
                     {notif.entity_name && (
                       <span>
@@ -332,7 +373,17 @@ export const RoleNotificationBanner: React.FC<RoleNotificationBannerProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0 self-start lg:self-center">
+              <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-center">
+                <button
+                  type="button"
+                  onClick={() => onAction(notif)}
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${styles.cta}`}
+                >
+                  <span>{notif.action_label || 'View Ticket'}</span>
+                  {!(notif.action_label || 'View Ticket').includes('→') && (
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() => onAcknowledge(notif.id)}
@@ -342,16 +393,18 @@ export const RoleNotificationBanner: React.FC<RoleNotificationBannerProps> = ({
                   <Check className="w-3.5 h-3.5 text-slate-500" />
                   <span>Acknowledge</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onAction(notif)}
-                  className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${styles.cta}`}
-                >
-                  <span>{notif.action_label || 'Open Task'}</span>
-                  {!(notif.action_label || 'Open Task').includes('→') && (
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  )}
-                </button>
+                {onDismiss && (
+                  <button
+                    type="button"
+                    onClick={() => onDismiss(notif.id)}
+                    className="p-2 text-slate-500 hover:text-slate-900 bg-white/70 hover:bg-white border border-slate-200 rounded-lg transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1"
+                    title="Dismiss banner without acknowledging or resolving the underlying task"
+                    aria-label="Dismiss notification banner"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span className="text-[11px] font-medium">Dismiss</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

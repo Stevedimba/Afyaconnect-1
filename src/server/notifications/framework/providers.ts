@@ -12,8 +12,10 @@ export interface ProviderDispatchResponse {
   ok: boolean;
   provider: 'resend' | 'mobilesasa' | 'whatsapp';
   status: 'SENT' | 'DELIVERED' | 'FAILED' | 'NOT_CONFIGURED';
+  deliveryStatus?: 'ACCEPTED' | 'SENT' | 'DELIVERED' | 'FAILED' | 'NOT_CONFIGURED';
   deliveryOutcome: 'CONFIRMED_SENT' | 'CONFIRMED_FAILED' | 'TIMEOUT_UNKNOWN';
   providerMessageId?: string;
+  costKes?: number;
   errorCode?: string;
   errorMessage?: string;
   rawStatus?: number;
@@ -135,7 +137,9 @@ export async function dispatchViaMobileSasa(
       ok: false,
       provider: 'mobilesasa',
       status: 'NOT_CONFIGURED',
+      deliveryStatus: 'NOT_CONFIGURED',
       deliveryOutcome: 'CONFIRMED_FAILED',
+      costKes: 0,
       errorCode: 'MOBILESASA_NOT_CONFIGURED',
       errorMessage: 'MOBILESASA_API_KEY / MOBILESASA_TOKEN is missing in server environment.',
     };
@@ -147,7 +151,9 @@ export async function dispatchViaMobileSasa(
       ok: false,
       provider: 'mobilesasa',
       status: 'FAILED',
+      deliveryStatus: 'FAILED',
       deliveryOutcome: 'CONFIRMED_FAILED',
+      costKes: 0,
       errorCode: 'INVALID_RECIPIENT_MSISDN',
       errorMessage: 'Recipient phone number is invalid for MobileSasa dispatch.',
     };
@@ -176,19 +182,28 @@ export async function dispatchViaMobileSasa(
         ok: false,
         provider: 'mobilesasa',
         status: 'FAILED',
+        deliveryStatus: 'FAILED',
         deliveryOutcome: 'CONFIRMED_FAILED',
+        costKes: 0,
         rawStatus: res.status,
         errorCode: data?.responseCode || `HTTP_${res.status}`,
         errorMessage: data?.message || data?.error || `MobileSasa returned HTTP ${res.status}`,
       };
     }
 
+    const unitCostEnv = Number(process.env.MOBILESASA_SMS_UNIT_COST_KES);
+    const defaultUnitCost = Number.isFinite(unitCostEnv) && unitCostEnv >= 0 ? unitCostEnv : 0.8;
+    const providerCost = Number(data?.cost ?? data?.amount ?? data?.charge);
+    const resolvedCost = Number.isFinite(providerCost) && providerCost > 0 ? providerCost : defaultUnitCost;
+
     return {
       ok: true,
       provider: 'mobilesasa',
       status: 'SENT',
+      deliveryStatus: 'ACCEPTED',
       deliveryOutcome: 'CONFIRMED_SENT',
       providerMessageId: data?.messageId || data?.message_id || data?.id || undefined,
+      costKes: resolvedCost,
       rawStatus: res.status,
     };
   } catch (err: any) {
@@ -197,7 +212,9 @@ export async function dispatchViaMobileSasa(
       ok: false,
       provider: 'mobilesasa',
       status: 'FAILED',
+      deliveryStatus: 'FAILED',
       deliveryOutcome: isAbort ? 'TIMEOUT_UNKNOWN' : 'CONFIRMED_FAILED',
+      costKes: 0,
       errorCode: isAbort ? 'PROVIDER_TIMEOUT_UNKNOWN' : 'MOBILESASA_NETWORK_ERROR',
       errorMessage: err?.message || 'MobileSasa request failed',
     };

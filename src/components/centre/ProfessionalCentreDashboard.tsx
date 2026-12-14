@@ -61,6 +61,7 @@ import {
 } from '../clinical/ConsultationAudioScribePanel';
 import { SharedClientHistoryList } from '../clinical/SharedClientHistoryList';
 import { ProviderDpaCompliancePanel } from '../facility/ProviderDpaCompliancePanel';
+import { FacilityNotificationSettingsView } from '../notifications/FacilityNotificationSettingsView';
 import {
   useCreateForm,
   checkProfileDuplicatesInSupabase,
@@ -2809,6 +2810,13 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => onTabChange('settings:notifications')}
+                className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+              >
+                Notifications &amp; SMS
+              </button>
+              <button
+                type="button"
                 onClick={() => onTabChange('settings:subscription')}
                 className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
               >
@@ -2866,6 +2874,15 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
             </div>
           </div>
         </div>
+      )}
+
+      {/* FACILITY NOTIFICATIONS & MOBILESASA SMS SETTINGS */}
+      {activeTab === 'settings:notifications' && (
+        <FacilityNotificationSettingsView
+          facilityId={facility.id}
+          facilityName={facility.name}
+          onBack={() => onTabChange('settings')}
+        />
       )}
 
       {/* MODAL: ADD PRACTITIONER */}

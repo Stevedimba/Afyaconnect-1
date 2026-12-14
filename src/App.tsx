@@ -97,6 +97,11 @@ const KlinikInternalPortal = lazy(() =>
 const GroupCeoPortal = lazy(() =>
   import('./components/ceo/GroupCeoPortal').then((m) => ({ default: m.GroupCeoPortal }))
 );
+const UserNotificationCentre = lazy(() =>
+  import('./components/notifications/UserNotificationCentre').then((m) => ({
+    default: m.UserNotificationCentre,
+  }))
+);
 
 export default function App() {
   const initialSession = getSession();
@@ -832,8 +837,20 @@ export default function App() {
             )
           )}
 
+          {/* USER NOTIFICATION CENTRE (FOR ALL NON-SUPERADMIN / NON-PATIENT WORKSPACES) */}
+          {activeTab === 'notifications' &&
+            currentRole !== 'superadmin' &&
+            currentRole !== 'patient' && (
+              <UserNotificationCentre
+                currentUser={currentUser}
+                currentRole={currentRole}
+                activePharmacy={activePharmacy}
+                onNavigateTab={setActiveTab}
+              />
+            )}
+
           {/* PLATFORM FINANCE OFFICER VIEWS */}
-          {currentRole === 'finance_officer' && (
+          {activeTab !== 'notifications' && currentRole === 'finance_officer' && (
             <SuperAdminFinanceHub
               activeSubTab={activeTab.startsWith('finance:') ? activeTab : 'finance:dashboard'}
               onSubTabChange={setActiveTab}
@@ -842,21 +859,22 @@ export default function App() {
           )}
 
           {/* CORPORATE CLIENT PORTAL ADMIN VIEWS */}
-          {currentRole === 'corporate_admin' && <CorporateClientPortalView />}
+          {activeTab !== 'notifications' && currentRole === 'corporate_admin' && <CorporateClientPortalView />}
 
           {/* KLINIK INTERNAL STAFF & DEPARTMENT PORTAL VIEWS */}
-          {currentRole === 'klinik_internal_staff' && (
+          {activeTab !== 'notifications' && currentRole === 'klinik_internal_staff' && (
             <KlinikInternalPortal activeTab={activeTab} onTabChange={setActiveTab} />
           )}
 
           {/* CEO – KLINIK GROUP EXECUTIVE COMMAND PORTAL */}
-          {currentRole === 'klinik_group_ceo' && (
+          {activeTab !== 'notifications' && currentRole === 'klinik_group_ceo' && (
             <GroupCeoPortal activeTab={activeTab} onTabChange={setActiveTab} />
           )}
 
           {/* PROFESSIONAL CENTRE WORKSPACE (ALL 11 CENTRE ROLES OR ADMIN OF CENTRE) */}
-          {(isCentreStaffRole(currentRole) ||
-            (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')) && activePharmacy && (
+          {activeTab !== 'notifications' &&
+            (isCentreStaffRole(currentRole) ||
+              (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')) && activePharmacy && (
             <CentreRbacProvider
               key={`rbac-${currentUser.id}-${activePharmacy.id}`}
               facilityId={activePharmacy.id}
@@ -875,7 +893,7 @@ export default function App() {
           )}
 
           {/* PHARMACY ADMINISTRATOR VIEWS */}
-          {currentRole === 'admin' && activePharmacy?.facility_type !== 'professional_centre' && (
+          {activeTab !== 'notifications' && currentRole === 'admin' && activePharmacy?.facility_type !== 'professional_centre' && (
             <>
               {(activeTab === 'telephony' || activeTab.startsWith('telephony')) ? (
                 <TelephonyHub
@@ -944,7 +962,7 @@ export default function App() {
           )}
 
           {/* CLINICAL PHARMACIST & PHARMACY TECHNICIAN (MIRROR) VIEWS */}
-          {(currentRole === 'pharmacist' || currentRole === 'pharmTech') && (
+          {activeTab !== 'notifications' && (currentRole === 'pharmacist' || currentRole === 'pharmTech') && (
             <>
               {(activeTab === 'telephony' || activeTab.startsWith('telephony')) ? (
                 <TelephonyHub
@@ -993,7 +1011,7 @@ export default function App() {
           )}
 
           {/* PHARMACY ASSISTANT VIEWS */}
-          {currentRole === 'assistant' && (
+          {activeTab !== 'notifications' && currentRole === 'assistant' && (
             <AssistantWorkspace
               patients={patients}
               onRefresh={refreshData}

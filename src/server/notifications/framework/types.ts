@@ -4,7 +4,7 @@ export type NotificationChannelType = 'email' | 'sms' | 'whatsapp' | 'push';
 
 export type NotificationCategoryType = 'transactional' | 'security' | 'marketing';
 
-export type NotificationPriority = 'HIGH' | 'NORMAL' | 'LOW';
+export type NotificationPriority = 'CRITICAL' | 'HIGH' | 'NORMAL' | 'LOW';
 
 export type ProviderConnectionStatus =
   | 'CONNECTED'
@@ -99,11 +99,13 @@ export interface TemplateDefinition {
   name: string;
   description: string;
   subject_template?: string;
+  template_content?: string;
   whatsapp_template_name?: string;
   required_vars: string[];
   optional_vars?: string[];
   is_mandatory: boolean;
   is_active: boolean;
+  is_editable?: boolean;
   updated_at: string;
 }
 
@@ -148,6 +150,9 @@ export interface SendNotificationParams {
   testMode?: boolean;
   skipRateLimit?: boolean;
   queueMode?: 'immediate' | 'async';
+  queueRetryOnFailure?: boolean;
+  attemptNumber?: number;
+  notificationId?: string;
   actorUserId?: string;
   accountStatus?: string;
 }
@@ -157,8 +162,10 @@ export interface SendNotificationResult {
   id?: string;
   jobId?: string;
   status: DeliveryStatus;
+  deliveryStatus?: string;
   provider?: string;
   providerMessageId?: string;
+  costKes?: number;
   channel: NotificationChannelType;
   event: string;
   error?: string;
@@ -183,8 +190,11 @@ export interface NotificationLogEntry {
   recipient_masked: string;
   recipient_raw?: string; // stored only server-side or omitted in responses
   status: DeliveryStatus;
+  delivery_status?: string;
   priority: NotificationPriority;
   attempt_count: number;
+  cost_kes?: number;
+  notification_id?: string | null;
   error_code?: string | null;
   error_message?: string | null;
   metadata?: Record<string, unknown>;

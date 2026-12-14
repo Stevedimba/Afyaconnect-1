@@ -3119,6 +3119,22 @@ facilityRouter.put('/api/facilities/:facilityId/professionals/:profId/availabili
   });
 
   storageManager.saveImmediate();
+  dispatchNotification({
+    event_key: `avail_updated:${facilityId}:${profId}:${Date.now()}`,
+    pharmacy_id: facilityId,
+    recipient_role: 'admin',
+    recipient_roles: ['admin', 'centre_admin', 'centre_owner', 'receptionist'],
+    category: 'info',
+    priority_level: 'NORMAL',
+    module_category: 'Consultations',
+    title: `Practitioner Schedule Updated (${prof.full_name})`,
+    message: `${prof.full_name} availability schedule updated (${created.length} active window${created.length === 1 ? '' : 's'}).`,
+    target_tab: 'centre:appointments',
+    reference_id: prof.id,
+    entity_name: facility?.name || 'Clinical Centre',
+    disable_sms: true,
+    actor: { id: auth.user.id, name: auth.user.name, role: auth.user.role },
+  });
   res.json({ success: true, rules: created });
 });
 
@@ -3183,6 +3199,7 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     scheduled_time,
     reason_notes = '',
     payment_method = 'personal_mpesa',
+    payment_mode,
     payment_reference,
     account_holder_name,
     payment_phone,
@@ -3198,7 +3215,13 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     customer_name,
     customer_phone,
     customer_email,
+    is_urgent,
+    urgency_level,
   } = req.body || {};
+
+  const isUrgentConsultation =
+    Boolean(is_urgent) ||
+    ['urgent', 'critical', 'emergency'].includes(String(urgency_level || '').trim().toLowerCase());
 
   if (!professional_id || !scheduled_date || !scheduled_time) {
     return res.status(400).json({ error: 'professional_id, scheduled_date and scheduled_time are required.' });
@@ -3390,8 +3413,9 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
       apptStatus = 'pending_payment_verification';
     }
   } else {
-    // Module 1.1 / 1.2: Mandatory transaction submission for personal M-Pesa & DTB Bank
-    if (!resolvedPayRef || resolvedPayRef.length < 4) {
+    const isStkPushMode = effectivePaymentMethod === 'personal_mpesa' && (payment_mode === 'stk_push' || !resolvedPayRef);
+    // Manual transaction reference is mandatory for DTB Bank transfers and manual non-STK submissions
+    if (!isStkPushMode && (!resolvedPayRef || resolvedPayRef.length < 4)) {
       return res.status(400).json({
         error: 'Transaction Code / Bank Reference is mandatory to submit your consultation booking for verification.',
         code: 'PAYMENT_REFERENCE_REQUIRED',
@@ -3576,7 +3600,7 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
         : undefined,
     paybill_account:
       effectivePaymentMethod === 'personal_mpesa' || effectivePaymentMethod === 'corporate_split'
-        ? '500467'
+        ? process.env.SASAPAY_MERCHANT_CODE || '500467'
         : undefined,
     payment_submission_id: createdSubmission?.id,
     reservation_expires_at: reservationExpiresAt,
@@ -3649,6 +3673,8 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
       recipient_roles: ['superadmin', 'finance_officer'],
       category: 'action_required',
       priority: 'pending_review',
+      priority_level: 'HIGH',
+      module_category: 'Payments',
       notification_type: 'consultation_payment_verification',
       workflow_type: 'payment_verification',
       title: `Consultation Payment Awaiting Verification (${apptNumber})`,
@@ -3661,30 +3687,91 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
       escalation_role: 'Finance Oversight',
       required_action: 'Verify transaction code against payment confirmation & confirm or reject',
       action_label: 'Review Pending Payments →',
+      disable_sms: true,
+      enable_escalation: false,
+      actor: { id: user.id, name: resolvedCustomerName, role: user.role },
+    });
+
+    // Alert facility billing/intake contacts about pending payment (DO NOT send confirmed consultation notification yet!)
+    dispatchNotification({
+      event_key: `fac_pay_pending:${apptId}`,
+      pharmacy_id: facility.id,
+      recipient_role: 'admin',
+      recipient_roles: ['admin', 'centre_admin', 'centre_owner', 'cashier', 'centre_finance_officer'],
+      category: 'action_required',
+      priority: 'pending_review',
+      priority_level: 'HIGH',
+      module_category: 'Payments',
+      notification_type: 'consultation_payment_verification',
+      workflow_type: 'payment_verification',
+      title: `Booking Payment Pending (${apptNumber})`,
+      message: `${mode.toUpperCase()} consultation with ${prof.full_name} (${scheduled_date} ${scheduled_time}) is awaiting payment verification (KES ${createdSubmission.amount_kes.toLocaleString()}).`,
+      target_tab: 'centre:appointments',
+      reference_id: apptId,
+      reference_number: apptNumber,
+      entity_name: `${facility.name} · ${prof.full_name}`,
+      required_action: 'Await payment verification before confirming consultation',
+      action_label: 'View Pending Booking →',
+      sms_event: 'consultation_payment_pending',
+      sms_payload: {
+        booking_ref: apptNumber,
+        amount_kes: String(createdSubmission.amount_kes),
+      },
+      enable_escalation: false,
+      metadata: {
+        ticket_ref: apptNumber,
+        patient_label: resolvedCustomerName.split(' ')[0] || 'Patient',
+        service: svc?.name || prof.category_name,
+        scheduled: `${scheduled_date} ${scheduled_time}`,
+        modality: mode,
+      },
       actor: { id: user.id, name: resolvedCustomerName, role: user.role },
     });
   } else if (apptStatus === 'confirmed') {
-    // Confirmed booking (e.g. corporate) -> Notify ONLY assigned practitioner, no clinical notes in preview
+    const linkedProfUserId = resolveLinkedPractitionerUserId(db, facility.id, prof);
+    // Confirmed booking (e.g. corporate) -> Notify assigned practitioner & facility intake/admin with escalation + MobileSasa SMS (ZERO PHI)
     dispatchNotification({
       event_key: `consult_req:${apptId}`,
       recipient_role: 'professional',
+      recipient_roles: ['professional', 'admin', 'centre_admin', 'centre_owner', 'receptionist'],
       recipient_professional_id: prof.id,
-      recipient_user_id: resolveLinkedPractitionerUserId(db, facility.id, prof),
+      recipient_user_id: linkedProfUserId,
       pharmacy_id: facility.id,
-      category: 'action_required',
-      priority: 'pending_review',
+      category: isUrgentConsultation ? 'urgent' : 'action_required',
+      priority: isUrgentConsultation ? 'urgent' : 'pending_review',
+      priority_level: isUrgentConsultation ? 'CRITICAL' : 'HIGH',
+      module_category: 'Consultations',
       notification_type: 'new_consultation_request',
       workflow_type: 'consultation_request',
-      title: `New Consultation Request Assigned: ${apptNumber}`,
-      message: `${resolvedCustomerName} booked a ${mode.toUpperCase()} consultation for ${scheduled_date} at ${scheduled_time} (${facility.name}).`,
+      title: isUrgentConsultation
+        ? `URGENT CONSULTATION (${apptNumber})`
+        : `NEW CONSULTATION RECEIVED (${apptNumber})`,
+      message: `${resolvedCustomerName.split(' ')[0] || 'Patient'} booked ${mode.toUpperCase()} consultation (${svc?.name || prof.category_name}) for ${scheduled_date} at ${scheduled_time}.`,
       target_tab: 'centre:appointments',
       reference_id: apptId,
       reference_number: apptNumber,
       entity_name: `${prof.full_name} · ${facility.name}`,
       primary_owner_role: 'Assigned Practitioner',
       escalation_role: 'Clinical Operations',
-      required_action: 'Confirm schedule availability & prepare consultation session',
-      action_label: 'Open Consultation Requests →',
+      required_action: 'Acknowledge & prepare consultation room',
+      action_label: 'View Ticket →',
+      sms_event: isUrgentConsultation ? 'consultation_urgent' : 'consultation_new',
+      sms_payload: {
+        booking_ref: apptNumber,
+        mode: mode.toUpperCase(),
+        schedule_label: `${scheduled_date} ${scheduled_time}`,
+        patient_label: resolvedCustomerName.split(' ')[0] || 'Patient',
+        service_type: svc?.name || prof.category_name,
+      },
+      enable_escalation: true,
+      metadata: {
+        ticket_ref: apptNumber,
+        patient_label: resolvedCustomerName,
+        service: svc?.name || prof.category_name,
+        scheduled: `${scheduled_date} ${scheduled_time}`,
+        modality: mode,
+        is_urgent: isUrgentConsultation,
+      },
       actor: { id: user.id, name: resolvedCustomerName, role: user.role },
     });
   }
@@ -3988,26 +4075,51 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', async (
   });
 
   const assignedProf = db.professionals.find((p) => p.id === appt.professional_id);
+  syncNotificationLifecycle({
+    event_key: `fac_pay_pending:${appt.id}`,
+    reference_id: appt.id,
+    lifecycle_status: 'COMPLETED',
+    actor,
+    details: `Payment verified (${receiptNumber}).`,
+  });
   dispatchNotification({
     event_key: `consult_paid:${appt.id}`,
     recipient_role: 'professional',
+    recipient_roles: ['professional', 'admin', 'centre_admin', 'centre_owner', 'receptionist'],
     recipient_professional_id: appt.professional_id,
     recipient_user_id: resolveLinkedPractitionerUserId(db, appt.facility_id, assignedProf),
     pharmacy_id: appt.facility_id,
-    category: 'info',
-    priority: 'info',
+    category: 'action_required',
+    priority: 'pending_review',
+    priority_level: 'HIGH',
+    module_category: 'Consultations',
     notification_type: 'consultation_payment_verified',
     workflow_type: 'consultation_request',
-    title: `Consultation Payment Verified – Proceed (${appt.appointment_number})`,
-    message: `Payment verified for ${appt.customer_name}'s ${appt.consultation_mode.toUpperCase()} consultation on ${appt.scheduled_date} at ${appt.scheduled_time}. You may proceed with the consultation.`,
+    title: `NEW CONSULTATION RECEIVED (${appt.appointment_number})`,
+    message: `Payment verified for ${appt.customer_name.split(' ')[0] || 'Patient'}'s ${appt.consultation_mode.toUpperCase()} consultation (${appt.service_name || 'Consultation'}) on ${appt.scheduled_date} at ${appt.scheduled_time}.`,
     target_tab: 'centre:appointments',
     reference_id: appt.id,
     reference_number: appt.appointment_number,
     entity_name: `${appt.professional_name} · ${appt.facility_name}`,
     primary_owner_role: 'Assigned Practitioner',
     escalation_role: 'Clinical Operations',
-    required_action: 'Proceed with scheduled consultation',
-    action_label: 'View Consultation →',
+    required_action: 'Acknowledge & proceed with scheduled consultation',
+    action_label: 'View Ticket →',
+    sms_event: 'consultation_payment_confirmed',
+    sms_payload: {
+      booking_ref: appt.appointment_number,
+      mode: appt.consultation_mode.toUpperCase(),
+      schedule_label: `${appt.scheduled_date} ${appt.scheduled_time}`,
+      patient_label: appt.customer_name.split(' ')[0] || 'Patient',
+    },
+    enable_escalation: true,
+    metadata: {
+      ticket_ref: appt.appointment_number,
+      patient_label: appt.customer_name,
+      service: appt.service_name || 'Consultation',
+      scheduled: `${appt.scheduled_date} ${appt.scheduled_time}`,
+      modality: appt.consultation_mode,
+    },
     actor,
   });
 
@@ -4124,6 +4236,28 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/reject', (req: Au
     actor,
     details: `Payment ref ${sub.transaction_reference} rejected: ${sub.rejection_reason}`,
   });
+
+  if (appt) {
+    dispatchNotification({
+      event_key: `fac_pay_rejected:${appt.id}:${sub.id}`,
+      pharmacy_id: appt.facility_id,
+      recipient_role: 'admin',
+      recipient_roles: ['admin', 'centre_admin', 'cashier', 'centre_finance_officer'],
+      category: 'urgent',
+      priority_level: 'HIGH',
+      module_category: 'Payments',
+      notification_type: 'payment_failed',
+      workflow_type: 'payment_verification',
+      title: `Payment Verification Rejected (${appt.appointment_number})`,
+      message: `Payment ref ${sub.transaction_reference} rejected (${sub.rejection_reason}). Reserved slot released.`,
+      target_tab: 'centre:appointments',
+      reference_id: appt.id,
+      reference_number: appt.appointment_number,
+      entity_name: appt.facility_name,
+      disable_sms: true,
+      actor,
+    });
+  }
 
   addFacilityAudit(
     sub.facility_id,
@@ -4989,6 +5123,107 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
 
   appt.updated_at = now;
   storageManager.saveImmediate();
+
+  const statusProf = db.professionals.find((p) => p.id === appt.professional_id);
+  const statusProfUserId = resolveLinkedPractitionerUserId(db, appt.facility_id, statusProf);
+
+  if (status === 'in_progress') {
+    syncNotificationLifecycle({
+      reference_id: appt.id,
+      lifecycle_status: 'IN_PROGRESS',
+      actor: { id: user.id, name: user.name, role: user.role },
+      details: `Consultation ${appt.appointment_number} started (${appt.consultation_mode}).`,
+    });
+  } else if (status === 'completed') {
+    syncNotificationLifecycle({
+      reference_id: appt.id,
+      lifecycle_status: 'COMPLETED',
+      actor: { id: user.id, name: user.name, role: user.role },
+      details: `Consultation ${appt.appointment_number} completed.`,
+    });
+  } else if (status === 'cancelled' || status === 'cancellation_requested') {
+    syncNotificationLifecycle({
+      reference_id: appt.id,
+      lifecycle_status: status === 'cancelled' ? 'REJECTED' : 'ACTION_REQUIRED',
+      actor: { id: user.id, name: user.name, role: user.role },
+      details: `Consultation ${appt.appointment_number} status changed to ${status}.`,
+    });
+    dispatchNotification({
+      event_key: `consult_cancel:${appt.id}:${status}`,
+      pharmacy_id: appt.facility_id,
+      recipient_role: 'professional',
+      recipient_roles: ['professional', 'admin', 'centre_admin', 'centre_owner', 'receptionist'],
+      recipient_professional_id: appt.professional_id,
+      recipient_user_id: statusProfUserId,
+      category: 'urgent',
+      priority_level: 'HIGH',
+      module_category: 'Consultations',
+      title: `Consultation ${status === 'cancellation_requested' ? 'Cancellation Requested' : 'Cancelled'} (${appt.appointment_number})`,
+      message: `${appt.appointment_number} (${appt.scheduled_date} ${appt.scheduled_time}) was marked ${status.replace('_', ' ')}.`,
+      target_tab: 'centre:appointments',
+      reference_id: appt.id,
+      reference_number: appt.appointment_number,
+      entity_name: `${appt.professional_name} · ${appt.facility_name}`,
+      sms_event: 'consultation_cancelled',
+      sms_payload: {
+        booking_ref: appt.appointment_number,
+        schedule_label: `${appt.scheduled_date} ${appt.scheduled_time}`,
+      },
+      enable_escalation: false,
+      actor: { id: user.id, name: user.name, role: user.role },
+    });
+  } else if (status === 'rescheduled') {
+    dispatchNotification({
+      event_key: `consult_resched:${appt.id}:${appt.scheduled_date}:${appt.scheduled_time}`,
+      pharmacy_id: appt.facility_id,
+      recipient_role: 'professional',
+      recipient_roles: ['professional', 'admin', 'centre_admin', 'centre_owner', 'receptionist'],
+      recipient_professional_id: appt.professional_id,
+      recipient_user_id: statusProfUserId,
+      category: 'action_required',
+      priority_level: 'HIGH',
+      module_category: 'Consultations',
+      title: `Consultation Rescheduled (${appt.appointment_number})`,
+      message: `${appt.appointment_number} rescheduled to ${appt.scheduled_date} at ${appt.scheduled_time}.`,
+      target_tab: 'centre:appointments',
+      reference_id: appt.id,
+      reference_number: appt.appointment_number,
+      entity_name: `${appt.professional_name} · ${appt.facility_name}`,
+      sms_event: 'consultation_rescheduled',
+      sms_payload: {
+        booking_ref: appt.appointment_number,
+        schedule_label: `${appt.scheduled_date} ${appt.scheduled_time}`,
+      },
+      enable_escalation: true,
+      actor: { id: user.id, name: user.name, role: user.role },
+    });
+  } else if (status === 'no_show') {
+    syncNotificationLifecycle({
+      reference_id: appt.id,
+      lifecycle_status: 'COMPLETED',
+      actor: { id: user.id, name: user.name, role: user.role },
+      details: `Consultation ${appt.appointment_number} marked no-show.`,
+    });
+    dispatchNotification({
+      event_key: `consult_noshow:${appt.id}`,
+      pharmacy_id: appt.facility_id,
+      recipient_role: 'admin',
+      recipient_roles: ['admin', 'centre_admin', 'receptionist', 'professional'],
+      recipient_professional_id: appt.professional_id,
+      recipient_user_id: statusProfUserId,
+      category: 'info',
+      priority_level: 'NORMAL',
+      module_category: 'Consultations',
+      title: `Consultation No-Show Recorded (${appt.appointment_number})`,
+      message: `Patient did not attend ${appt.appointment_number} scheduled for ${appt.scheduled_date} ${appt.scheduled_time}.`,
+      target_tab: 'centre:appointments',
+      reference_id: appt.id,
+      reference_number: appt.appointment_number,
+      entity_name: `${appt.professional_name} · ${appt.facility_name}`,
+      disable_sms: true,
+      actor: { id: user.id, name: user.name, role: user.role },
+    });
+  }
 
   if (status === 'completed' && appt.corporate_covered_kes > 0 && appt.corporate_client_id) {
     try {

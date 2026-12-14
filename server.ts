@@ -58,10 +58,20 @@ import { entitlementEngine } from './src/server/subscription/FeatureEntitlementE
 import {
   acknowledgeAllNotifications,
   acknowledgeNotification,
+  dismissNotification,
   dispatchNotification,
   getAuthorizedNotificationById,
+  getEscalationLogs,
+  getEscalationRules,
+  getFacilityNotificationSettings,
+  getNotificationKPIs,
   getNotificationsForUser,
+  getUserNotificationPreferences,
+  subscribeNotificationStream,
   syncNotificationLifecycle,
+  triggerFacilitySafeTestSms,
+  updateFacilityNotificationSettings,
+  updateUserNotificationPreferences,
 } from './src/server/notifications/notificationEngine.ts';
 import {
   notificationFrameworkRouter,
@@ -516,10 +526,19 @@ interface AuthenticatedRequest extends Request {
 }
 
 const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-  const requestedUserId = req.headers['x-user-id'] as string;
-  const requestedRole = req.headers['x-user-role'] as Role;
-  const requestedPharmacyId = req.headers['x-pharmacy-id'] as string;
-  const authHeader = req.headers['authorization'] as string;
+  const isSseStream = req.path === '/api/notifications/stream';
+  const requestedUserId =
+    (req.headers['x-user-id'] as string) ||
+    (isSseStream && typeof req.query.user_id === 'string' ? req.query.user_id : undefined);
+  const requestedRole =
+    (req.headers['x-user-role'] as Role) ||
+    (isSseStream && typeof req.query.user_role === 'string' ? (req.query.user_role as Role) : undefined);
+  const requestedPharmacyId =
+    (req.headers['x-pharmacy-id'] as string) ||
+    (isSseStream && typeof req.query.pharmacy_id === 'string' ? req.query.pharmacy_id : undefined);
+  const authHeader =
+    (req.headers['authorization'] as string) ||
+    (isSseStream && typeof req.query.token === 'string' ? `Bearer ${req.query.token}` : undefined);
   const supabaseTokenHeader = req.headers['x-supabase-token'] as string | undefined;
 
   // 0. Verify Supabase JWT access token when provided
@@ -770,6 +789,13 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     req.path.startsWith('/api/delivery-tasks/') ||
     req.path.startsWith('/api/finance/rider/') ||
     req.path.startsWith('/api/auth/') ||
+    req.path === '/api/notifications' ||
+    req.path === '/api/notifications/stream' ||
+    req.path === '/api/notifications/read-all' ||
+    req.path === '/api/notifications/preferences' ||
+    /^\/api\/notifications\/[^/]+\/(read|acknowledge|dismiss)$/.test(req.path) ||
+    req.path === '/api/in-app-notifications' ||
+    req.path.startsWith('/api/in-app-notifications/') ||
     req.path === '/api/users/change-password' ||
     req.path === '/api/environment' ||
     req.path.startsWith('/api/system/') ||
@@ -4706,13 +4732,16 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
       callBackURL: callbackUrl,
     });
 
+    const cfgMerchantCode =
+      process.env.SASAPAY_MERCHANT_CODE || sasaPayService.getConfig().merchant_code || '500467';
     const now = new Date().toISOString();
     appt.payment_status = 'pending_verification';
     appt.status = 'pending_payment_verification';
     appt.payment_reference = sasapayResponse.MerchantTransactionReference || merchantTxnRef;
+    (appt as any).checkout_request_id = sasapayResponse.CheckoutRequestID;
     appt.payment_provider = 'SasaPay';
     appt.paybill_number = '756756';
-    appt.paybill_account = '500467';
+    appt.paybill_account = cfgMerchantCode;
     appt.updated_at = now;
 
     let submission = (liveDb.consultationPaymentSubmissions || []).find(
@@ -4736,7 +4765,7 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
         payment_method: 'personal_mpesa',
         payment_provider: 'SasaPay',
         paybill_number: '756756',
-        paybill_account: '500467',
+        paybill_account: cfgMerchantCode,
         transaction_reference: sasapayResponse.MerchantTransactionReference || merchantTxnRef,
         normalized_reference: String(sasapayResponse.MerchantTransactionReference || merchantTxnRef).trim().toUpperCase(),
         account_holder_name: appt.customer_name,
@@ -4760,13 +4789,16 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
         submitted_at: now,
         updated_at: now,
       };
+      (submission as any).checkout_request_id = sasapayResponse.CheckoutRequestID;
       if (!liveDb.consultationPaymentSubmissions) liveDb.consultationPaymentSubmissions = [];
       liveDb.consultationPaymentSubmissions.unshift(submission);
       appt.payment_submission_id = submission.id;
     } else {
       submission.transaction_reference = sasapayResponse.MerchantTransactionReference || merchantTxnRef;
+      (submission as any).checkout_request_id = sasapayResponse.CheckoutRequestID;
       submission.payment_phone = normalizedPhone;
       submission.amount_kes = chargeAmount;
+      submission.rejection_reason = undefined;
       submission.status = 'PENDING_VERIFICATION';
       submission.updated_at = now;
       submission.audit_trail.push({
@@ -4783,6 +4815,9 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
 
     res.json({
       success: true,
+      booking_id: appt.id,
+      appointment_number: appt.appointment_number,
+      merchant_code: cfgMerchantCode,
       checkout_request_id: sasapayResponse.CheckoutRequestID,
       merchant_transaction_reference: sasapayResponse.MerchantTransactionReference || merchantTxnRef,
       message: `SasaPay payment prompt dispatched to ${normalizedPhone}. Please check your phone and enter your M-Pesa PIN.`,
@@ -4804,6 +4839,9 @@ app.get('/api/payments/status/:bookingId', async (req: AuthenticatedRequest, res
     if (!appt) {
       return res.status(404).json({ error: 'Booking not found.' });
     }
+    const submission = (liveDb.consultationPaymentSubmissions || []).find(
+      (s) => s.appointment_id === appt.id || s.booking_reference === appt.appointment_number
+    );
 
     res.json({
       success: true,
@@ -4811,6 +4849,7 @@ app.get('/api/payments/status/:bookingId', async (req: AuthenticatedRequest, res
       status: appt.status,
       receipt_number: appt.payment_receipt_number,
       appointment_number: appt.appointment_number,
+      rejection_reason: submission?.rejection_reason,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to fetch payment status.' });
@@ -4885,6 +4924,7 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
       const normCode = (val: string) => String(val || '').trim().toUpperCase();
       const matchedConsultSub = consultSubs.find((s) => {
         const refMatch =
+          (body.CheckoutRequestID && normCode((s as any).checkout_request_id) === normCode(body.CheckoutRequestID)) ||
           (sasapayCode && normCode(s.transaction_reference) === normCode(sasapayCode)) ||
           (paymentRef && normCode(s.transaction_reference) === normCode(paymentRef)) ||
           (accountNumber && normCode(s.booking_reference) === normCode(accountNumber)) ||
@@ -4894,7 +4934,10 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
 
       if (matchedConsultSub) {
         const resultCode = Number(body.ResultCode);
-        const isSuccess = resultCode === 0;
+        const isSuccess =
+          resultCode === 0 ||
+          body.ResultCode === '0' ||
+          String(body.Status || '').toLowerCase() === 'success';
         const cbNow = new Date().toISOString();
 
         if (matchedConsultSub.status === 'VERIFIED') {
@@ -4953,6 +4996,14 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
               details: `Payment auto-verified via SasaPay callback (${receiptNumber}).`,
             });
 
+            syncNotificationLifecycle({
+              event_key: `fac_pay_pending:${matchedAppt.id}`,
+              reference_id: matchedAppt.id,
+              lifecycle_status: 'COMPLETED',
+              actor: { id: 'system-sasapay-callback', name: 'SasaPay / M-Pesa Gateway', role: 'system' },
+              details: `Payment confirmed (${receiptNumber}).`,
+            });
+
             const matchedProfObj = (liveDb.professionals || []).find((p) => p.id === matchedAppt.professional_id);
             const matchedProfUser = (liveDb.users || []).find(
               (u) =>
@@ -4963,23 +5014,41 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
             dispatchNotification({
               event_key: `consult_paid:${matchedAppt.id}`,
               recipient_role: 'professional',
+              recipient_roles: ['professional', 'admin', 'centre_admin', 'centre_owner', 'receptionist'],
               recipient_professional_id: matchedAppt.professional_id,
               recipient_user_id: matchedProfUser?.id,
               pharmacy_id: matchedAppt.facility_id,
-              category: 'info',
-              priority: 'info',
+              category: 'action_required',
+              priority: 'pending_review',
+              priority_level: 'HIGH',
+              module_category: 'Consultations',
               notification_type: 'consultation_payment_verified',
               workflow_type: 'consultation_request',
-              title: 'Consultation Payment Verified – Proceed',
-              message: `Payment verified for ${matchedAppt.appointment_number} (${matchedAppt.scheduled_date} at ${matchedAppt.scheduled_time}). You may proceed with the consultation.`,
+              title: `NEW CONSULTATION RECEIVED (${matchedAppt.appointment_number})`,
+              message: `Payment verified for ${matchedAppt.appointment_number} (${matchedAppt.consultation_mode.toUpperCase()} · ${matchedAppt.scheduled_date} at ${matchedAppt.scheduled_time}). You may proceed with the consultation.`,
               reference_id: matchedAppt.id,
               reference_number: matchedAppt.appointment_number,
               entity_name: `${matchedAppt.professional_name} · ${matchedAppt.facility_name}`,
               primary_owner_role: 'Assigned Practitioner',
               escalation_role: 'Clinical Operations',
-              required_action: 'Proceed with scheduled consultation',
-              action_label: 'View Consultation →',
+              required_action: 'Acknowledge & proceed with scheduled consultation',
+              action_label: 'View Ticket →',
               target_tab: 'centre:appointments',
+              sms_event: 'consultation_payment_confirmed',
+              sms_payload: {
+                booking_ref: matchedAppt.appointment_number,
+                mode: matchedAppt.consultation_mode.toUpperCase(),
+                schedule_label: `${matchedAppt.scheduled_date} ${matchedAppt.scheduled_time}`,
+                patient_label: matchedAppt.customer_name.split(' ')[0] || 'Patient',
+              },
+              enable_escalation: true,
+              metadata: {
+                ticket_ref: matchedAppt.appointment_number,
+                patient_label: matchedAppt.customer_name,
+                service: matchedAppt.service_name || 'Consultation',
+                scheduled: `${matchedAppt.scheduled_date} ${matchedAppt.scheduled_time}`,
+                modality: matchedAppt.consultation_mode,
+              },
             });
 
             try {
@@ -5042,6 +5111,24 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
             matchedAppt.status = 'payment_rejected';
             matchedAppt.reservation_expires_at = undefined;
             matchedAppt.updated_at = cbNow;
+            dispatchNotification({
+              event_key: `cb_pay_failed:${matchedAppt.id}:${matchedConsultSub.id}`,
+              pharmacy_id: matchedAppt.facility_id,
+              recipient_role: 'admin',
+              recipient_roles: ['admin', 'centre_admin', 'cashier', 'centre_finance_officer'],
+              category: 'urgent',
+              priority_level: 'HIGH',
+              module_category: 'Payments',
+              notification_type: 'payment_failed',
+              workflow_type: 'payment_verification',
+              title: `Payment Failed (${matchedAppt.appointment_number})`,
+              message: `SasaPay payment failed/cancelled (${reason}). Slot reservation released.`,
+              target_tab: 'centre:appointments',
+              reference_id: matchedAppt.id,
+              reference_number: matchedAppt.appointment_number,
+              entity_name: matchedAppt.facility_name,
+              disable_sms: true,
+            });
           }
           storageManager.saveImmediate();
           return res.status(200).json({ status: true, message: 'Consultation payment callback recorded as failed.' });
@@ -13540,6 +13627,27 @@ app.post('/api/courier/deliveries/:id/pickup', async (req: AuthenticatedRequest,
     `Package ${task.task_code} marked picked up by courier "${task.courier_name || user.name}".`
   );
 
+  dispatchNotification({
+    event_key: `courier_picked_up:${task.id}`,
+    pharmacy_id: task.pharmacy_id,
+    recipient_role: 'pharmacist',
+    recipient_roles: ['admin', 'pharmacist', 'pharmTech'],
+    category: 'info',
+    priority_level: 'NORMAL',
+    module_category: 'Pharmacy',
+    title: `Courier Collected Parcel (${task.task_code})`,
+    message: `Courier ${task.courier_name || user.name} picked up order ${task.order_number || task.task_code}.`,
+    target_tab: 'delivery',
+    reference_id: task.id,
+    reference_number: task.order_number || task.task_code,
+    sms_event: 'pharmacy_courier_update',
+    sms_payload: {
+      order_ref: task.order_number || task.task_code,
+      status_label: 'Collected by courier',
+    },
+    actor: { id: user.id, name: user.name, role: user.role },
+  });
+
   res.json({
     success: true,
     task: sanitizeDeliveryTaskForCourier(task),
@@ -13613,6 +13721,27 @@ app.post('/api/courier/deliveries/:id/verify-pickup', async (req: AuthenticatedR
     'info',
     `Handed over sealed package ${task.task_code} to courier "${task.courier_name || user.name}". Tamper seal: ${task.tamper_seal_number || 'VERIFIED'}`
   );
+
+  dispatchNotification({
+    event_key: `courier_picked_up:${task.id}`,
+    pharmacy_id: task.pharmacy_id,
+    recipient_role: 'pharmacist',
+    recipient_roles: ['admin', 'pharmacist', 'pharmTech'],
+    category: 'info',
+    priority_level: 'NORMAL',
+    module_category: 'Pharmacy',
+    title: `Courier Collected Parcel (${task.task_code})`,
+    message: `Handover OTP verified. Courier ${task.courier_name || user.name} collected order ${task.order_number || task.task_code}.`,
+    target_tab: 'delivery',
+    reference_id: task.id,
+    reference_number: task.order_number || task.task_code,
+    sms_event: 'pharmacy_courier_update',
+    sms_payload: {
+      order_ref: task.order_number || task.task_code,
+      status_label: 'Collected by courier',
+    },
+    actor: { id: user.id, name: user.name, role: user.role },
+  });
 
   res.json({
     success: true,
@@ -13910,15 +14039,26 @@ app.post('/api/courier/deliveries/:id/verify-pod', async (req: AuthenticatedRequ
     `Proof of Delivery verified for ${task.task_code}. Sealed parcel handed over to ${podRecord.recipient_name}. Payable: KES ${feePayable}`
   );
 
-  // Notify pharmacy and superadmin
-  addInAppNotification({
+  // Notify pharmacy with real-time stream & courier delivery update SMS
+  dispatchNotification({
+    event_key: `courier_delivered:${task.id}`,
     recipient_role: 'admin',
+    recipient_roles: ['admin', 'pharmacist', 'pharmTech'],
     pharmacy_id: task.pharmacy_id,
     category: 'info',
-    title: 'DELIVERY COMPLETED & POD VERIFIED',
+    priority_level: 'NORMAL',
+    module_category: 'Pharmacy',
+    title: `DELIVERY COMPLETED & POD VERIFIED (${task.task_code})`,
     message: `Delivery ${task.task_code} completed by ${courierName}. Verified via ${verification_method}.`,
     target_tab: 'delivery',
     reference_id: task.id,
+    reference_number: task.order_number || task.task_code,
+    sms_event: 'pharmacy_courier_update',
+    sms_payload: {
+      order_ref: task.order_number || task.task_code,
+      status_label: 'Delivered (POD verified)',
+    },
+    actor: { id: user.id, name: user.name, role: user.role },
   });
 
   recordGrowthLifecycleEvent({
@@ -17865,7 +18005,61 @@ app.get('/api/subscription/pharmacy/:id/upgrade-history', (req: AuthenticatedReq
   });
 });
 
-// 7l. In-App Notifications API (Strict Role-Based Routing, Persistence & RBAC Guard)
+// 7l. Centralized Real-Time Notifications, Escalation & Facility Settings APIs (Strict Tenant & RBAC Isolation)
+app.get('/api/notifications/stream', (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required for SSE stream.' });
+  }
+  subscribeNotificationStream(req.user, res);
+});
+
+app.get('/api/notifications', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const result = getNotificationsForUser(user, {
+    unread_only: req.query.unread_only === 'true',
+    lifecycle_status: typeof req.query.lifecycle_status === 'string' ? req.query.lifecycle_status : undefined,
+    tab: typeof req.query.tab === 'string' ? req.query.tab : undefined,
+    category: typeof req.query.category === 'string' ? req.query.category : undefined,
+    priority: typeof req.query.priority === 'string' ? req.query.priority : undefined,
+    search: typeof req.query.search === 'string' ? req.query.search : undefined,
+    page: req.query.page ? Number(req.query.page) : 1,
+    pageSize: req.query.pageSize ? Number(req.query.pageSize) : 25,
+  });
+  res.json({ success: true, ...result });
+});
+
+app.post('/api/notifications/:id/read', (req: AuthenticatedRequest, res: Response) => {
+  const result = acknowledgeNotification(req.params.id, req.user!);
+  if (result.status !== 200) return res.status(result.status).json({ error: result.error });
+  res.json({ success: true, notification: result.notification });
+});
+
+app.post('/api/notifications/:id/acknowledge', (req: AuthenticatedRequest, res: Response) => {
+  const result = acknowledgeNotification(req.params.id, req.user!);
+  if (result.status !== 200) return res.status(result.status).json({ error: result.error });
+  res.json({ success: true, notification: result.notification });
+});
+
+app.post('/api/notifications/:id/dismiss', (req: AuthenticatedRequest, res: Response) => {
+  const result = dismissNotification(req.params.id, req.user!);
+  if (result.status !== 200) return res.status(result.status).json({ error: result.error });
+  res.json({ success: true, notification: result.notification });
+});
+
+app.post('/api/notifications/read-all', (req: AuthenticatedRequest, res: Response) => {
+  const acknowledgedCount = acknowledgeAllNotifications(req.user!);
+  res.json({ success: true, acknowledged_count: acknowledgedCount });
+});
+
+app.get('/api/notifications/preferences', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ success: true, preferences: getUserNotificationPreferences(req.user!.id) });
+});
+
+app.put('/api/notifications/preferences', (req: AuthenticatedRequest, res: Response) => {
+  const updated = updateUserNotificationPreferences(req.user!.id, req.body || {});
+  res.json({ success: true, preferences: updated });
+});
+
 app.get('/api/in-app-notifications', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const unreadOnly = req.query.unread_only === 'true';
@@ -17905,10 +18099,115 @@ app.post('/api/in-app-notifications/:id/acknowledge', (req: AuthenticatedRequest
   res.json({ success: true, notification: result.notification });
 });
 
+app.post('/api/in-app-notifications/:id/dismiss', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const result = dismissNotification(req.params.id, user);
+  if (result.status !== 200) {
+    return res.status(result.status).json({ error: result.error });
+  }
+  res.json({ success: true, notification: result.notification });
+});
+
 app.post('/api/in-app-notifications/read-all', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const acknowledgedCount = acknowledgeAllNotifications(user);
   res.json({ success: true, acknowledged_count: acknowledgedCount });
+});
+
+// Facility Notification Settings & Safe [TEST] SMS (Strictly scoped to facility tenant)
+const FACILITY_NOTIF_ADMIN_ROLES = new Set([
+  'superadmin',
+  'admin',
+  'centre_owner',
+  'centre_admin',
+  'clinical_director',
+  'clinical_counselling_manager',
+  'pharmacist',
+]);
+
+app.get('/api/facilities/:facilityId/notification-settings', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { facilityId } = req.params;
+  if (user.role !== 'superadmin' && user.pharmacy_id !== facilityId) {
+    return res.status(403).json({
+      error: 'FORBIDDEN: Cross-facility notification settings access blocked by tenant isolation.',
+    });
+  }
+  const settings = getFacilityNotificationSettings(facilityId);
+  const staff = users
+    .filter((u) => u.pharmacy_id === facilityId && u.status === 'active')
+    .map((u) => ({ id: u.id, name: u.name, role: u.role, phone: u.phone || '', email: u.email || '' }));
+  const facilityProfessionals = (storageManager.getState().professionals || [])
+    .filter((p) => p.facility_id === facilityId)
+    .map((p) => ({
+      id: p.id,
+      name: p.full_name,
+      specialty: p.category_name || (Array.isArray(p.specializations) ? p.specializations[0] : '') || 'Practitioner',
+      phone: p.phone || '',
+    }));
+  const escalationRules = getEscalationRules();
+  const escalationLogs = getEscalationLogs({ facility_id: facilityId, limit: 25 });
+  res.json({
+    success: true,
+    settings,
+    staff,
+    professionals: facilityProfessionals,
+    escalation_rules: escalationRules,
+    escalation_logs: escalationLogs,
+  });
+});
+
+app.put('/api/facilities/:facilityId/notification-settings', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { facilityId } = req.params;
+  if (user.role !== 'superadmin' && user.pharmacy_id !== facilityId) {
+    return res.status(403).json({
+      error: 'FORBIDDEN: Cross-facility notification settings modification blocked by tenant isolation.',
+    });
+  }
+  if (!FACILITY_NOTIF_ADMIN_ROLES.has(user.role)) {
+    return res.status(403).json({
+      error: 'FORBIDDEN: Only facility administrators or clinical leads can update notification settings.',
+    });
+  }
+  const updated = updateFacilityNotificationSettings(facilityId, req.body || {}, user);
+  logAuditEvent(
+    facilityId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'info',
+    `Notification & MobileSasa SMS settings updated for facility ${facilityId} by ${user.name}.`
+  );
+  res.json({ success: true, settings: updated });
+});
+
+app.post('/api/facilities/:facilityId/notification-settings/test-sms', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { facilityId } = req.params;
+  if (user.role !== 'superadmin' && user.pharmacy_id !== facilityId) {
+    return res.status(403).json({
+      error: 'FORBIDDEN: Cross-facility test SMS blocked by tenant isolation.',
+    });
+  }
+  if (!FACILITY_NOTIF_ADMIN_ROLES.has(user.role)) {
+    return res.status(403).json({
+      error: 'FORBIDDEN: Only authorized facility administrators can trigger test alerts.',
+    });
+  }
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone : undefined;
+  const testMode = req.body?.testMode === true;
+  const outcome = await triggerFacilitySafeTestSms({
+    facilityId,
+    phone,
+    actor: user,
+    testMode,
+  });
+  return res.status(outcome.ok ? 200 : 400).json({
+    success: outcome.ok,
+    ...outcome,
+  });
 });
 
 // 8. SuperAdmin Direct Plan Change (Override only)

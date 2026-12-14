@@ -550,9 +550,15 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
   // =====================================
   // RENDER MODE 1: PUBLIC RATE CARD DISCOVERY & 3-WAY BOOKING
   // =====================================
+  const activeFacilityObj = facilities.find((f) => f.id === activeFacilityId);
+  const isCounsellingCentre =
+    rateCard.length > 0 ||
+    (facilityInfo?.name && /counsell|psycholog|therapy|mental health/i.test(facilityInfo.name)) ||
+    (activeFacilityObj?.name && /counsell|psycholog|therapy|mental health/i.test(activeFacilityObj.name));
+
   if (mode === 'rate_card_banner') {
     if (facilities.length === 0) return null;
-
+    if (!loadingRateCard && !isCounsellingCentre) return null;
     return (
       <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">

@@ -87,6 +87,12 @@ import {
   PendingPackageUpgrade,
   ScheduledPackageDowngrade,
   InAppNotification,
+  NotificationModuleCategory,
+  CentralizedNotificationPriority,
+  FacilityNotificationSettings,
+  NotificationEscalationRule,
+  NotificationEscalationLog,
+  UserNotificationPreference,
   OperatingExpense,
   ScheduledReportConfig,
   ReportsAnalyticsData,
@@ -1662,6 +1668,9 @@ export const api = {
     channel?: string;
   }): Promise<{
     success: boolean;
+    booking_id?: string;
+    appointment_number?: string;
+    merchant_code?: string;
     checkout_request_id: string;
     merchant_transaction_reference: string;
     message: string;
@@ -1684,6 +1693,7 @@ export const api = {
     status: string;
     receipt_number?: string;
     appointment_number?: string;
+    rejection_reason?: string;
   }> {
     const res = await fetch(`/api/payments/status/${bookingId}`, {
       headers: getHeaders(),
@@ -12874,6 +12884,297 @@ export const api = {
     const res = await fetch(`/api/unsubscribe/${encodeURIComponent(token)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // Centralized Real-Time Notification & Alert Management Framework
+  getNotificationStreamUrl(): string {
+    const params = new URLSearchParams();
+    if (hasActiveSession) {
+      if (currentSession.id) params.set('user_id', currentSession.id);
+      if (currentSession.role) params.set('user_role', currentSession.role);
+      if (currentSession.pharmacy_id) params.set('pharmacy_id', currentSession.pharmacy_id);
+      if (currentAuthToken && !isJwtToken(currentAuthToken)) {
+        params.set('token', currentAuthToken);
+      } else if (currentSupabaseToken) {
+        params.set('token', currentSupabaseToken);
+      }
+    }
+    const qs = params.toString();
+    return qs ? `/api/notifications/stream?${qs}` : '/api/notifications/stream';
+  },
+
+  async getNotifications(params?: {
+    unread_only?: boolean;
+    lifecycle_status?: string;
+    tab?: string;
+    category?: string;
+    priority?: string;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<{
+    success: boolean;
+    notifications: InAppNotification[];
+    unread_count: number;
+    actionable_count?: number;
+    overdue_count?: number;
+    popup_alerts?: InAppNotification[];
+    total?: number;
+    page?: number;
+    pageSize?: number;
+    totalPages?: number;
+    counts?: {
+      all: number;
+      unread: number;
+      consultations: number;
+      pharmacy: number;
+      therapy: number;
+      payments: number;
+      system_alerts: number;
+    };
+  }> {
+    const q = new URLSearchParams();
+    if (params?.unread_only) q.set('unread_only', 'true');
+    if (params?.lifecycle_status && params.lifecycle_status !== 'ALL') {
+      q.set('lifecycle_status', params.lifecycle_status);
+    }
+    if (params?.tab && params.tab !== 'all') q.set('tab', params.tab);
+    if (params?.category && params.category !== 'ALL') q.set('category', params.category);
+    if (params?.priority && params.priority !== 'ALL') q.set('priority', params.priority);
+    if (params?.search) q.set('search', params.search);
+    if (params?.page) q.set('page', String(params.page));
+    if (params?.pageSize) q.set('pageSize', String(params.pageSize));
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    const res = await fetch(`/api/notifications${qs}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async acknowledgeNotification(id: string): Promise<{ success: boolean; notification?: InAppNotification }> {
+    const res = await fetch(`/api/notifications/${encodeURIComponent(id)}/acknowledge`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('afya-notifications-updated'));
+    }
+    return data;
+  },
+
+  async dismissInAppNotification(id: string): Promise<{ success: boolean; notification?: InAppNotification }> {
+    const res = await fetch(`/api/in-app-notifications/${encodeURIComponent(id)}/dismiss`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('afya-notifications-updated'));
+    }
+    return data;
+  },
+
+  async readAllNotifications(): Promise<{ success: boolean; acknowledged_count?: number }> {
+    const res = await fetch('/api/notifications/read-all', {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('afya-notifications-updated'));
+    }
+    return data;
+  },
+
+  async getMyNotificationPreferences(): Promise<{ success: boolean; preferences: UserNotificationPreference }> {
+    const res = await fetch('/api/notifications/preferences', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateMyNotificationPreferences(
+    patch: Partial<UserNotificationPreference>
+  ): Promise<{ success: boolean; preferences: UserNotificationPreference }> {
+    const res = await fetch('/api/notifications/preferences', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(patch),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getFacilityNotificationSettings(facilityId: string): Promise<{
+    success: boolean;
+    settings: FacilityNotificationSettings;
+    staff: Array<{ id: string; name: string; role: string; phone: string; email: string }>;
+    professionals: Array<{ id: string; name: string; specialty: string; phone: string }>;
+    escalation_rules: NotificationEscalationRule[];
+    escalation_logs: NotificationEscalationLog[];
+  }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/notification-settings`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err: any = new Error(data.error || res.statusText);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  },
+
+  async updateFacilityNotificationSettings(
+    facilityId: string,
+    patch: Partial<FacilityNotificationSettings>
+  ): Promise<{ success: boolean; settings: FacilityNotificationSettings }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/notification-settings`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(patch),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err: any = new Error(data.error || res.statusText);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  },
+
+  async sendFacilityTestSms(
+    facilityId: string,
+    payload: { phone?: string; testMode?: boolean }
+  ): Promise<{
+    success: boolean;
+    ok: boolean;
+    recipient?: string;
+    status?: string;
+    provider?: string;
+    error?: string;
+    notification_id?: string;
+  }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/notification-settings/test-sms`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok && !data.status && !data.error) throw new Error(res.statusText);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('afya-notifications-updated'));
+    }
+    return data;
+  },
+
+  async getSuperAdminNotificationAnalytics(period: 'today' | '7d' | '30d' | 'all' = 'all') {
+    const res = await fetch(`/api/superadmin/notifications/analytics?period=${encodeURIComponent(period)}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminEscalationRules(): Promise<{
+    success: boolean;
+    rules: NotificationEscalationRule[];
+    recent_escalations: NotificationEscalationLog[];
+  }> {
+    const res = await fetch('/api/superadmin/notifications/escalation-rules', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateSuperAdminEscalationRules(
+    rules: NotificationEscalationRule[]
+  ): Promise<{ success: boolean; rules: NotificationEscalationRule[] }> {
+    const res = await fetch('/api/superadmin/notifications/escalation-rules', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify({ rules }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminFacilityNotificationSettings(): Promise<{
+    success: boolean;
+    facilities: FacilityNotificationSettings[];
+  }> {
+    const res = await fetch('/api/superadmin/notifications/facility-settings', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminNotificationAuditLogs(): Promise<{
+    success: boolean;
+    escalation_logs: NotificationEscalationLog[];
+    delivery_failures: any[];
+    dead_letter_jobs: any[];
+  }> {
+    const res = await fetch('/api/superadmin/notifications/audit-logs', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createSuperAdminNotificationTemplate(body: {
+    event_key: string;
+    profile_type?: string;
+    channel: 'email' | 'sms' | 'whatsapp';
+    category?: string;
+    priority?: string;
+    name: string;
+    description?: string;
+    subject_template?: string;
+    template_content?: string;
+    required_vars?: string[];
+    is_active?: boolean;
+  }) {
+    const res = await fetch('/api/superadmin/notifications/templates', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateSuperAdminNotificationTemplate(
+    id: string,
+    body: {
+      event_key?: string;
+      profile_type?: string;
+      channel?: 'email' | 'sms' | 'whatsapp';
+      category?: string;
+      priority?: string;
+      name?: string;
+      description?: string;
+      subject_template?: string;
+      template_content?: string;
+      required_vars?: string[];
+      is_active?: boolean;
+    }
+  ) {
+    const res = await fetch(`/api/superadmin/notifications/templates/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(body),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);

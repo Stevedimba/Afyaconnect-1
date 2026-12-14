@@ -231,6 +231,10 @@ import {
   DPIARecord,
   LegalReconciliationItem,
   OutstandingLegalDecision,
+  FacilityNotificationSettings,
+  NotificationEscalationRule,
+  NotificationEscalationLog,
+  UserNotificationPreference,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -520,6 +524,10 @@ export interface DatabaseState {
   legalReconciliationMatrix?: LegalReconciliationItem[];
   outstandingLegalDecisions?: OutstandingLegalDecision[];
   purchaseOrders?: PurchaseOrder[];
+  facilityNotificationSettings?: FacilityNotificationSettings[];
+  notificationEscalationRules?: NotificationEscalationRule[];
+  notificationEscalationLogs?: NotificationEscalationLog[];
+  userNotificationPreferences?: UserNotificationPreference[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {

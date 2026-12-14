@@ -643,6 +643,93 @@ const EMAIL_SPECS: EmailSpecItem[] = [
     `,
     secondaryNote: 'Never share this verification code with anyone. Klinik Security will never ask you for it.',
   },
+  {
+    event_key: 'return_issue_support_case',
+    profile_type: 'global',
+    category: 'transactional',
+    priority: 'HIGH',
+    is_mandatory: true,
+    name: 'Klinik Support Return, Issue & Refund Case Dossier',
+    description: 'Emails support@klinik.co.ke for Klinik staff to follow up returns and approved refunds to conclusion.',
+    required_vars: [
+      'case_code',
+      'stage_label',
+      'order_ref',
+      'facility_name',
+      'customer_name',
+      'customer_phone',
+      'category_label',
+      'resolution_requested',
+      'refund_amount_kes',
+      'payment_channel_label',
+      'original_tx_ref',
+      'within_48h_label',
+      'summary_notes',
+      'next_action',
+      'audit_timestamp',
+      'portal_url',
+    ],
+    subject: (v) => `[Return ${v.case_code}] ${v.stage_label} — ${v.facility_name} (${v.order_ref})`,
+    headline: (v) => `Return & Refund Case ${v.case_code}: ${v.stage_label}`,
+    bodyHtml: (v) => `
+      <p style="margin:0 0 14px;">Hello <strong>Klinik Support &amp; Operations Team</strong>,</p>
+      <p style="margin:0 0 14px;">An operational update has been logged on return/issue case <strong>${v.case_code}</strong> for follow-up through final conclusion and settlement documentation.</p>
+      <table style="width:100%;border-collapse:collapse;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;margin:0 0 16px;">
+        <tr><td style="padding:8px 12px;font-size:13px;"><strong>Case Code:</strong> ${v.case_code} &nbsp;|&nbsp; <strong>Stage:</strong> ${v.stage_label}</td></tr>
+        <tr><td style="padding:8px 12px;font-size:13px;border-top:1px solid #e2e8f0;"><strong>Order Reference:</strong> ${v.order_ref} &nbsp;|&nbsp; <strong>Facility:</strong> ${v.facility_name}</td></tr>
+        <tr><td style="padding:8px 12px;font-size:13px;border-top:1px solid #e2e8f0;"><strong>Customer:</strong> ${v.customer_name} (${v.customer_phone})</td></tr>
+        <tr><td style="padding:8px 12px;font-size:13px;border-top:1px solid #e2e8f0;"><strong>Category:</strong> ${v.category_label} &nbsp;|&nbsp; <strong>Requested Resolution:</strong> ${v.resolution_requested}</td></tr>
+        <tr><td style="padding:8px 12px;font-size:13px;border-top:1px solid #e2e8f0;"><strong>Refund Value:</strong> KES ${v.refund_amount_kes} &nbsp;|&nbsp; <strong>Channel:</strong> ${v.payment_channel_label}</td></tr>
+        <tr><td style="padding:8px 12px;font-size:13px;border-top:1px solid #e2e8f0;"><strong>Original Tx Ref:</strong> ${v.original_tx_ref} &nbsp;|&nbsp; <strong>48h Window:</strong> ${v.within_48h_label}</td></tr>
+        <tr><td style="padding:8px 12px;font-size:13px;border-top:1px solid #e2e8f0;"><strong>Logged At:</strong> ${v.audit_timestamp}</td></tr>
+      </table>
+      <div style="margin:0 0 14px;padding:12px 14px;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;">
+        <div style="font-size:12px;font-weight:700;color:#475569;text-transform:uppercase;margin-bottom:4px;">Case Documentation &amp; Notes</div>
+        <div style="font-size:13px;color:#0f172a;white-space:pre-line;">${v.summary_notes}</div>
+      </div>
+      <div style="margin:0 0 14px;padding:12px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;">
+        <div style="font-size:12px;font-weight:700;color:#92400e;text-transform:uppercase;margin-bottom:4px;">Klinik Staff Follow-Up Action Required</div>
+        <div style="font-size:13px;color:#78350f;">${v.next_action}</div>
+      </div>
+    `,
+    ctaLabel: 'Open Legal & Compliance Register',
+    ctaUrlKey: 'portal_url',
+    secondaryNote: 'All emails sharing the same [Return RET-...] case reference prefix belong to the same audit dossier until final refund payout or resolution closure.',
+  },
+  {
+    event_key: 'return_issue_facility_alert',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'HIGH',
+    is_mandatory: true,
+    name: 'Facility Return & Issue Action Required',
+    description: 'Emails the dispensing pharmacy/facility admin when a customer submits a return, cancellation, or issue report.',
+    required_vars: [
+      'admin_name',
+      'facility_name',
+      'case_code',
+      'order_ref',
+      'category_label',
+      'resolution_requested',
+      'refund_amount_kes',
+      'summary_notes',
+      'portal_url',
+    ],
+    subject: (v) => `Action Required: Return/Issue ${v.case_code} (${v.order_ref}) — ${v.facility_name}`,
+    headline: (v) => `Customer Return / Issue Alert (${v.case_code})`,
+    bodyHtml: (v) => `
+      <p style="margin:0 0 14px;">Hello <strong>${v.admin_name}</strong>,</p>
+      <p style="margin:0 0 14px;">A customer has submitted a return, cancellation, or quality issue report for <strong>${v.facility_name}</strong>:</p>
+      <table style="width:100%;border-collapse:collapse;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;margin:0 0 16px;">
+        <tr><td style="padding:8px 12px;font-size:13px;"><strong>Case Code:</strong> ${v.case_code} &nbsp;|&nbsp; <strong>Order:</strong> ${v.order_ref}</td></tr>
+        <tr><td style="padding:8px 12px;font-size:13px;border-top:1px solid #fecaca;"><strong>Category:</strong> ${v.category_label} &nbsp;|&nbsp; <strong>Resolution:</strong> ${v.resolution_requested} (KES ${v.refund_amount_kes})</td></tr>
+        <tr><td style="padding:8px 12px;font-size:13px;border-top:1px solid #fecaca;"><strong>Details:</strong> ${v.summary_notes}</td></tr>
+      </table>
+      <p style="margin:0 0 14px;">Sign in to <strong>Compliance &amp; Returns</strong> to review, respond to the customer, and initiate refund or replacement. All updates are copied to Klinik Support (support@klinik.co.ke).</p>
+    `,
+    ctaLabel: 'Review Return in Facility Portal',
+    ctaUrlKey: 'portal_url',
+  },
 ];
 
 export interface SmsSpecItem {
@@ -801,7 +888,182 @@ const SMS_SPECS: SmsSpecItem[] = [
     required_vars: ['otp'],
     render: (v) => `AfyaConnect: Klinik staff login code ${v.otp}. Valid 5 mins. Never share this code.`,
   },
+  // Operational Real-Time Alert SMS Templates (Zero PHI — Reference IDs & Actions Only)
+  {
+    event_key: 'consultation_new',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'HIGH',
+    is_mandatory: false,
+    name: 'New Consultation Ticket Alert SMS',
+    description: 'Alerts facility intake/doctor when a confirmed consultation ticket is created.',
+    required_vars: ['mode', 'booking_ref', 'patient_first_name', 'scheduled_time', 'facility_name'],
+    render: (v) =>
+      `AfyaConnect: New ${clampSmsVar(v.mode, 10)} ticket ${clampSmsVar(v.booking_ref, 18)} (${clampSmsVar(v.patient_first_name || v.patient_label || 'Patient', 14)}) ${clampSmsVar(v.scheduled_time || v.schedule_label, 20)}. Check ${clampSmsVar(v.facility_name, 22)}.`,
+  },
+  {
+    event_key: 'consultation_urgent',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'CRITICAL',
+    is_mandatory: false,
+    name: 'Urgent Consultation Alert SMS',
+    description: 'Immediate SMS for CRITICAL urgent consultation tickets (zero clinical details).',
+    required_vars: ['mode', 'booking_ref', 'patient_first_name', 'scheduled_time'],
+    render: (v) =>
+      `AfyaConnect: URGENT ${clampSmsVar(v.mode, 10)} consultation ${clampSmsVar(v.booking_ref, 18)} for ${clampSmsVar(v.patient_first_name || v.patient_label || 'Patient', 14)} at ${clampSmsVar(v.scheduled_time || v.schedule_label, 20)}. Immediate review needed.`,
+  },
+  {
+    event_key: 'consultation_payment_pending',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'NORMAL',
+    is_mandatory: false,
+    name: 'Consultation Payment Pending Verification SMS',
+    description: 'Notifies responsible staff that booking awaits payment verification.',
+    required_vars: ['booking_ref', 'patient_first_name', 'facility_name'],
+    render: (v) =>
+      `AfyaConnect: Booking ${clampSmsVar(v.booking_ref, 18)} (${clampSmsVar(v.patient_first_name || v.patient_label || 'Patient', 14)}) awaiting payment check at ${clampSmsVar(v.facility_name, 24)}.`,
+  },
+  {
+    event_key: 'consultation_payment_confirmed',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'HIGH',
+    is_mandatory: false,
+    name: 'Consultation Payment Confirmed SMS',
+    description: 'Notifies assigned doctor & facility once consultation payment is verified.',
+    required_vars: ['booking_ref', 'scheduled_time', 'facility_name'],
+    render: (v) =>
+      `AfyaConnect: Payment confirmed for ticket ${clampSmsVar(v.booking_ref, 18)} (${clampSmsVar(v.scheduled_time || v.schedule_label, 20)}). Proceed in ${clampSmsVar(v.facility_name, 22)}.`,
+  },
+  {
+    event_key: 'consultation_rescheduled',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'HIGH',
+    is_mandatory: false,
+    name: 'Consultation Rescheduled SMS',
+    description: 'Alerts practitioner & facility when appointment date/time changes.',
+    required_vars: ['booking_ref', 'scheduled_time', 'facility_name'],
+    render: (v) =>
+      `AfyaConnect: Ticket ${clampSmsVar(v.booking_ref, 18)} rescheduled to ${clampSmsVar(v.scheduled_time || v.schedule_label, 22)}. Open ${clampSmsVar(v.facility_name, 22)} portal.`,
+  },
+  {
+    event_key: 'consultation_cancelled',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'HIGH',
+    is_mandatory: false,
+    name: 'Consultation Cancelled SMS',
+    description: 'Alerts practitioner & facility when appointment is cancelled.',
+    required_vars: ['booking_ref', 'scheduled_time', 'facility_name'],
+    render: (v) =>
+      `AfyaConnect: Consultation ${clampSmsVar(v.booking_ref, 18)} (${clampSmsVar(v.scheduled_time || v.schedule_label, 20)}) cancelled. Check ${clampSmsVar(v.facility_name, 22)} portal.`,
+  },
+  {
+    event_key: 'consultation_reassigned',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'HIGH',
+    is_mandatory: false,
+    name: 'Consultation Reassigned SMS',
+    description: 'Alerts newly assigned practitioner and facility admin of reassignment.',
+    required_vars: ['booking_ref', 'practitioner_name', 'scheduled_time'],
+    render: (v) =>
+      `AfyaConnect: Ticket ${clampSmsVar(v.booking_ref, 18)} assigned to ${clampSmsVar(v.practitioner_name, 24)} (${clampSmsVar(v.scheduled_time || v.schedule_label, 20)}). Open portal.`,
+  },
+  {
+    event_key: 'consultation_escalation',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'CRITICAL',
+    is_mandatory: false,
+    name: 'Unacknowledged Ticket Escalation SMS',
+    description: 'Sent when an actionable ticket exceeds configured SLA without acknowledgement.',
+    required_vars: ['booking_ref', 'elapsed_minutes', 'facility_name'],
+    render: (v) =>
+      `AfyaConnect: ESCALATION ${clampSmsVar(v.booking_ref || v.ticket_ref, 18)} unacknowledged (${clampSmsVar(v.elapsed_minutes || v.minutes_waiting, 6)}m). Action required at ${clampSmsVar(v.facility_name, 22)}.`,
+  },
+  {
+    event_key: 'pharmacy_rx_new',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'HIGH',
+    is_mandatory: false,
+    name: 'New Pharmacy Ticket SMS',
+    description: 'Alerts pharmacy primary contact when a new Rx or OTC ticket arrives.',
+    required_vars: ['ticket_ref', 'facility_name'],
+    render: (v) =>
+      `AfyaConnect: New pharmacy ticket ${clampSmsVar(v.ticket_ref || v.order_id, 20)} received at ${clampSmsVar(v.facility_name, 26)}. Review in portal.`,
+  },
+  {
+    event_key: 'pharmacy_payment_confirmed',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'HIGH',
+    is_mandatory: false,
+    name: 'Pharmacy Order Payment Confirmed SMS',
+    description: 'Alerts pharmacy to pack and dispatch paid order.',
+    required_vars: ['order_id', 'facility_name'],
+    render: (v) =>
+      `AfyaConnect: Payment confirmed for order ${clampSmsVar(v.order_id || v.order_ref || v.ticket_ref, 20)} at ${clampSmsVar(v.facility_name, 26)}. Pack and dispatch.`,
+  },
+  {
+    event_key: 'pharmacy_courier_update',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'NORMAL',
+    is_mandatory: false,
+    name: 'Pharmacy Courier Dispatch Update SMS',
+    description: 'Alerts facility staff on courier collection or delivery status change.',
+    required_vars: ['order_id', 'status_label'],
+    render: (v) =>
+      `AfyaConnect: Dispatch update for ${clampSmsVar(v.order_id || v.order_ref || v.ticket_ref, 20)}: ${clampSmsVar(v.status_label, 34)}. Check delivery portal.`,
+  },
+  {
+    event_key: 'therapy_booking_new',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'HIGH',
+    is_mandatory: false,
+    name: 'Counselling & Therapy Alert SMS',
+    description: 'Non-clinical alert for therapy booking or clinical manager review.',
+    required_vars: ['booking_ref', 'scheduled_time', 'facility_name'],
+    render: (v) =>
+      `AfyaConnect: Therapy update for ${clampSmsVar(v.booking_ref, 18)} (${clampSmsVar(v.scheduled_time || v.schedule_label || v.service_name, 20)}). Open ${clampSmsVar(v.facility_name, 22)} portal.`,
+  },
+  {
+    event_key: 'facility_test_sms',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'NORMAL',
+    is_mandatory: false,
+    name: 'Facility Safe SMS Test',
+    description: 'Safe test message prefixed [TEST] without creating bookings or tickets.',
+    required_vars: ['facility_name'],
+    render: (v) =>
+      `AfyaConnect: [TEST] SMS alerts active for ${clampSmsVar(v.facility_name, 32)}. No booking or clinical action required.`,
+  },
+  {
+    event_key: 'return_request_submitted',
+    profile_type: 'facility',
+    category: 'transactional',
+    priority: 'HIGH',
+    is_mandatory: false,
+    name: 'Customer Return / Issue Alert SMS',
+    description: 'Alerts facility admin/pharmacist when a customer submits a return, cancellation, or issue report.',
+    required_vars: ['return_code', 'order_ref', 'category_label', 'facility_name'],
+    render: (v) =>
+      `AfyaConnect: Return/issue ${clampSmsVar(v.return_code, 16)} for ${clampSmsVar(v.order_ref, 18)} (${clampSmsVar(v.category_label, 22)}) at ${clampSmsVar(v.facility_name, 20)}. Review in portal.`,
+  },
 ];
+
+function clampSmsVar(val: string | undefined, maxLen: number): string {
+  const s = String(val || '').replace(/\s+/g, ' ').trim();
+  if (!s) return 'N/A';
+  return s.length > maxLen ? `${s.slice(0, Math.max(1, maxLen - 2))}..` : s;
+}
 
 export interface WhatsAppSpecItem {
   event_key: string;
@@ -1027,6 +1289,10 @@ export function buildDefaultTemplateDefinitions(): TemplateDefinition[] {
     });
   }
   for (const s of SMS_SPECS) {
+    const samplePlaceholders: Record<string, string> = {};
+    for (const reqKey of s.required_vars) {
+      samplePlaceholders[reqKey] = `{{${reqKey}}}`;
+    }
     defs.push({
       id: `tpl-sms-${s.event_key}`,
       event_key: s.event_key,
@@ -1036,9 +1302,11 @@ export function buildDefaultTemplateDefinitions(): TemplateDefinition[] {
       priority: s.priority,
       name: s.name,
       description: s.description,
+      template_content: s.render(samplePlaceholders),
       required_vars: s.required_vars,
       is_mandatory: s.is_mandatory,
       is_active: true,
+      is_editable: true,
       updated_at: now,
     });
   }
@@ -1089,6 +1357,29 @@ function resolveAndEscapeVars(
     if (!merged[k]) {
       merged[k] = escapeForHtml ? escapeHtml(def) : def;
     }
+  }
+
+  // Resolve operational alias keys without loosening security/OTP required fields
+  if (!merged.booking_ref && (merged.ticket_ref || merged.order_ref || merged.order_id)) {
+    merged.booking_ref = merged.ticket_ref || merged.order_ref || merged.order_id;
+  }
+  if (!merged.ticket_ref && (merged.booking_ref || merged.order_ref || merged.order_id)) {
+    merged.ticket_ref = merged.booking_ref || merged.order_ref || merged.order_id;
+  }
+  if (!merged.order_id && (merged.order_ref || merged.ticket_ref)) {
+    merged.order_id = merged.order_ref || merged.ticket_ref;
+  }
+  if (!merged.scheduled_time && (merged.schedule_label || merged.service_name)) {
+    merged.scheduled_time = merged.schedule_label || merged.service_name;
+  }
+  if (!merged.patient_first_name && merged.patient_label) {
+    merged.patient_first_name = merged.patient_label;
+  }
+  if (!merged.elapsed_minutes && merged.minutes_waiting) {
+    merged.elapsed_minutes = merged.minutes_waiting;
+  }
+  if (!merged.facility_name && merged.target_facility_id) {
+    merged.facility_name = 'AfyaConnect Facility';
   }
 
   for (const key of required) {
@@ -1236,15 +1527,29 @@ export function renderEmailTemplate(
 
 export function renderSmsTemplate(
   eventKey: string,
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  customTemplateContent?: string
 ): RenderedSmsResult {
   const spec = SMS_SPECS_MAP.get(eventKey);
-  if (!spec) {
+  if (!spec && !customTemplateContent) {
     throw new Error(`Unknown SMS notification template "${eventKey}"`);
   }
   const cfg = getNotificationConfig();
-  const vars = resolveAndEscapeVars(spec.required_vars, payload, false);
-  const body = spec.render(vars).trim();
+  const required = spec ? spec.required_vars : [];
+  const vars = resolveAndEscapeVars(required, payload, false);
+
+  let body: string;
+  if (customTemplateContent && customTemplateContent.trim()) {
+    body = customTemplateContent
+      .replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, key) => {
+        const val = vars[key] ?? payload?.[key];
+        return val !== undefined && val !== null ? String(val).trim() : '';
+      })
+      .replace(/\s+/g, ' ')
+      .trim();
+  } else {
+    body = spec!.render(vars).trim();
+  }
 
   if (!body.startsWith('AfyaConnect:')) {
     throw new Error(`SMS template "${eventKey}" failed validation: must begin with "AfyaConnect:"`);

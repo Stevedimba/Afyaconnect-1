@@ -228,6 +228,74 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
     loadAll();
   }, []);
 
+  const applyPendingComplianceAction = React.useCallback(
+    (overridePayload?: any, loadedReturns?: ReturnRequest[]) => {
+      let payload = overridePayload;
+      if (!payload) {
+        try {
+          const raw = sessionStorage.getItem('afya_pending_notification_action');
+          if (raw) payload = JSON.parse(raw);
+        } catch {
+          // ignore
+        }
+      }
+      if (!payload || typeof payload !== 'object') return;
+      const target = String(payload.target_tab || '');
+      if (target && target !== 'legal_compliance') return;
+
+      const notifType = String(payload.notification_type || '');
+      const workflowType = String(payload.workflow_type || '');
+      const refId = String(payload.reference_id || payload.reference_number || '');
+      const titleMsg = `${payload.title || ''} ${payload.message || ''}`;
+
+      const isRefundFocus =
+        notifType === 'refund_initiated' ||
+        notifType === 'refund_completed' ||
+        notifType === 'payment_failed' ||
+        refId.startsWith('RFD-') ||
+        /refund approved|open refund register|confirm payout ref/i.test(titleMsg);
+
+      const isReturnFocus =
+        workflowType === 'return_refund_resolution' ||
+        notifType === 'return_issue_submitted' ||
+        notifType === 'return_status_updated' ||
+        refId.startsWith('RET-');
+
+      if (!isRefundFocus && !isReturnFocus) return;
+
+      setActiveSubTab(isRefundFocus ? 'refunds' : 'returns');
+      if (!isRefundFocus && refId) {
+        const listToSearch = loadedReturns || returnRequests;
+        const matched = listToSearch.find((r) => r.id === refId || r.return_code === refId);
+        if (matched) {
+          setSelectedReturn(matched);
+        }
+      }
+
+      try {
+        sessionStorage.removeItem('afya_pending_notification_action');
+      } catch {
+        // ignore
+      }
+    },
+    [returnRequests]
+  );
+
+  useEffect(() => {
+    if (!loading) {
+      applyPendingComplianceAction(undefined, returnRequests);
+    }
+  }, [loading, returnRequests.length]);
+
+  useEffect(() => {
+    const onOpenTask = (ev: Event) => {
+      const customEv = ev as CustomEvent;
+      applyPendingComplianceAction(customEv.detail, returnRequests);
+    };
+    window.addEventListener('afya-open-notification-task', onOpenTask);
+    return () => window.removeEventListener('afya-open-notification-task', onOpenTask);
+  }, [applyPendingComplianceAction, returnRequests]);
+
   const syncDraftEditorFromSlug = (slug: LegalDocumentSlug, versions: LegalDocumentVersion[]) => {
     const slugVersions = versions.filter((v) => v.slug === slug);
     const activeDraft = slugVersions.find((v) => v.status === 'draft');
@@ -1554,6 +1622,26 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
                           </div>
                         ))}
                       </div>
+
+                      {ret.support_email_dispatches && ret.support_email_dispatches.length > 0 && (
+                        <div className="p-2.5 bg-sky-50 border border-sky-200 rounded-lg space-y-1">
+                          <div className="text-[11px] font-bold text-sky-900">
+                            Klinik Support Email Follow-Up Dossier ({ret.support_email_dispatches.length} dispatched)
+                          </div>
+                          <div className="space-y-1 max-h-28 overflow-y-auto">
+                            {ret.support_email_dispatches.map((em) => (
+                              <div key={em.id} className="text-[10px] text-sky-950 flex items-center justify-between gap-2 bg-white/80 px-2 py-1 rounded border border-sky-100">
+                                <span className="truncate">
+                                  <strong>{em.stage}</strong> → {em.recipient}
+                                </span>
+                                <span className="font-mono uppercase shrink-0 px-1.5 py-0.5 rounded bg-sky-100 text-sky-900">
+                                  {em.status}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
                       <div className="flex gap-2">
                         <input

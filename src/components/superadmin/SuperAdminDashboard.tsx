@@ -446,10 +446,12 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         }
         setInternalTab(normalizedTarget);
         if (onTabChangeRef.current) onTabChangeRef.current(normalizedTarget);
-        try {
-          sessionStorage.removeItem('afya_pending_notification_action');
-        } catch {
-          // ignore
+        if (normalizedTarget !== 'legal_compliance') {
+          try {
+            sessionStorage.removeItem('afya_pending_notification_action');
+          } catch {
+            // ignore
+          }
         }
       }
     },

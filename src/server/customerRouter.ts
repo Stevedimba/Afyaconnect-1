@@ -2708,6 +2708,8 @@ customerRouter.post('/api/tickets/create', async (req: Request, res: Response) =
     recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
     category: 'action_required',
     priority: 'pending_review',
+    priority_level: 'HIGH',
+    module_category: 'Pharmacy',
     notification_type: 'new_prescription_ticket',
     workflow_type: 'prescription_quotation',
     title: 'New Prescription Ticket – Awaiting Response!',
@@ -2727,6 +2729,12 @@ customerRouter.post('/api/tickets/create', async (req: Request, res: Response) =
     escalation_role: 'Pharmacy Administrator',
     required_action: 'Review uploaded prescription & submit itemised quotation',
     sla_minutes: 30,
+    sms_event: 'pharmacy_rx_new',
+    sms_payload: {
+      ticket_ref: newTicket.ticket_number || ticketId,
+      mode_label: delivery_type === 'collection' ? 'Pickup' : 'Delivery',
+    },
+    enable_escalation: true,
   });
 
   storageManager.saveImmediate();
@@ -3881,6 +3889,8 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
       recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
       category: 'urgent',
       priority: 'urgent',
+      priority_level: 'HIGH',
+      module_category: 'Pharmacy',
       notification_type: 'prescription_paid',
       workflow_type: 'prescription_fulfillment',
       title: `Paid Prescription Ready for Fulfillment: ${ticket.ticket_number || ticket.id}`,
@@ -3893,6 +3903,11 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
       primary_owner_role: 'Pharmacist',
       escalation_role: 'Pharmacy Administrator',
       required_action: 'Pack dispensed medicines & assign courier or verify pickup PIN',
+      sms_event: 'pharmacy_payment_confirmed',
+      sms_payload: {
+        ticket_ref: ticket.ticket_number || ticket.id,
+      },
+      enable_escalation: true,
     });
   } else if (status === 'READY FOR COLLECTION') {
     syncNotificationLifecycle({
@@ -4260,6 +4275,27 @@ customerRouter.post('/api/tickets/:id/attach-courier', async (req: Request, res:
 
   ticket.updated_at = now;
   syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, deliveryTaskId: task?.id, actorId: user_id, actorName: user_name, actorRole: user_role });
+  dispatchNotification({
+    event_key: `rx_courier_assigned:${ticket.id}:${courier.id}`,
+    pharmacy_id: ticket.pharmacy_id,
+    recipient_role: 'pharmacist',
+    recipient_roles: ['admin', 'pharmacist', 'pharmTech'],
+    category: 'info',
+    priority_level: 'NORMAL',
+    module_category: 'Pharmacy',
+    title: `Courier Assigned: ${ticket.ticket_number || ticket.id}`,
+    message: `${courier.full_name} assigned to dispatch ${ticket.ticket_number || ticket.id}. Handover OTP ready.`,
+    target_tab: 'prescriptions',
+    reference_id: ticket.id,
+    reference_number: ticket.ticket_number || ticket.id,
+    entity_name: ticket.pharmacy_name,
+    sms_event: 'pharmacy_courier_update',
+    sms_payload: {
+      order_ref: ticket.ticket_number || ticket.id,
+      status_label: 'Courier assigned',
+    },
+    actor: { id: user_id, name: user_name, role: user_role },
+  });
   storageManager.saveImmediate();
 
   res.json({
@@ -5392,6 +5428,8 @@ customerRouter.post('/api/customer/orders', async (req: Request, res: Response) 
     recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
     category: 'action_required',
     priority: hasManualMpesaInput ? 'urgent' : 'pending_review',
+    priority_level: hasManualMpesaInput ? 'CRITICAL' : 'HIGH',
+    module_category: hasManualMpesaInput ? 'Payments' : 'Pharmacy',
     notification_type: hasManualMpesaInput ? 'manual_mpesa_verification' : 'new_prescription_ticket',
     workflow_type: hasManualMpesaInput ? 'prescription_fulfillment' : 'prescription_quotation',
     title: hasManualMpesaInput ? `Verify M-Pesa Code: ${orderCode}` : `New Customer Medicine Order: ${orderId}`,
@@ -5408,6 +5446,12 @@ customerRouter.post('/api/customer/orders', async (req: Request, res: Response) 
     required_action: hasManualMpesaInput
       ? `Confirm or reject M-Pesa code ${normalizedManualCode} for KES ${totalBill.toLocaleString()}`
       : 'Confirm stock availability & process order ticket',
+    sms_event: hasManualMpesaInput ? undefined : 'pharmacy_rx_new',
+    sms_payload: {
+      ticket_ref: newTicket.ticket_number || ticketId,
+      mode_label: delivery_type === 'collection' ? 'Pickup' : 'Delivery',
+    },
+    enable_escalation: !hasManualMpesaInput,
   });
 
   storageManager.saveImmediate();
@@ -5687,6 +5731,8 @@ export function confirmVerifiedOrderPayment(params: {
     recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
     category: 'urgent',
     priority: 'urgent',
+    priority_level: 'HIGH',
+    module_category: 'Pharmacy',
     notification_type: 'prescription_paid',
     workflow_type: 'prescription_fulfillment',
     title: `Manual M-Pesa Verified – Ready to Pack: ${order.order_number || order.id}`,
@@ -5699,6 +5745,11 @@ export function confirmVerifiedOrderPayment(params: {
     primary_owner_role: 'Pharmacist',
     escalation_role: 'Pharmacy Administrator',
     required_action: 'Pack paid order & assign courier or verify pickup PIN',
+    sms_event: 'pharmacy_payment_confirmed',
+    sms_payload: {
+      ticket_ref: order.order_number || order.id,
+    },
+    enable_escalation: true,
   });
 
   syncLinkedRecords({
@@ -6366,6 +6417,8 @@ customerRouter.post('/api/customer/orders/:id/pay', async (req: Request, res: Re
     recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
     category: 'urgent',
     priority: 'urgent',
+    priority_level: 'HIGH',
+    module_category: 'Pharmacy',
     notification_type: 'prescription_paid',
     workflow_type: 'prescription_fulfillment',
     title: `Order Paid – Ready to Pack: ${order.order_number || order.id}`,
@@ -6378,6 +6431,11 @@ customerRouter.post('/api/customer/orders/:id/pay', async (req: Request, res: Re
     primary_owner_role: 'Pharmacist',
     escalation_role: 'Pharmacy Administrator',
     required_action: 'Pack paid order & assign courier or verify pickup PIN',
+    sms_event: 'pharmacy_payment_confirmed',
+    sms_payload: {
+      ticket_ref: order.order_number || order.id,
+    },
+    enable_escalation: true,
   });
 
   // Synchronize linked PrescriptionTicket and PrescriptionUploadSubmission

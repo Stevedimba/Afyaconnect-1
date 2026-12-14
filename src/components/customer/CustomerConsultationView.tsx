@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Stethoscope,
   MessageSquare,
@@ -20,6 +20,8 @@ import {
   Search,
   ExternalLink,
   RefreshCw,
+  Loader2,
+  Smartphone,
 } from 'lucide-react';
 import {
   CustomerProfile,
@@ -133,6 +135,19 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [bookingNotice, setBookingNotice] = useState<string | null>(null);
 
+  // SasaPay M-Pesa STK Push State (for Personal Payment + M-Pesa Paybill)
+  const [stkStage, setStkStage] = useState<'idle' | 'sending' | 'polling' | 'confirmed' | 'failed'>('idle');
+  const [stkBooking, setStkBooking] = useState<{
+    id: string;
+    appointment_number: string;
+    total_payable_kes: number;
+  } | null>(null);
+  const [stkError, setStkError] = useState<string | null>(null);
+  const [stkReceiptNumber, setStkReceiptNumber] = useState<string | null>(null);
+  const [stkElapsedSeconds, setStkElapsedSeconds] = useState<number>(0);
+  const stkPollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stkRedirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Active Consultation Room State
   const [activeAppt, setActiveAppt] = useState<ConsultationAppointment | null>(null);
   const [activeSession, setActiveSession] = useState<ConsultationSessionRecord | null>(null);
@@ -161,6 +176,23 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   >();
   const pendingPayFormHook = useCreateForm<'pendingPayRef' | 'pendingPayPhone'>();
   const chatFormHook = useCreateForm<'chatMessage'>();
+
+  const clearStkTimers = () => {
+    if (stkPollIntervalRef.current) {
+      clearInterval(stkPollIntervalRef.current);
+      stkPollIntervalRef.current = null;
+    }
+    if (stkRedirectTimeoutRef.current) {
+      clearTimeout(stkRedirectTimeoutRef.current);
+      stkRedirectTimeoutRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearStkTimers();
+    };
+  }, []);
 
   useEffect(() => {
     setViewMode(initialView);
@@ -207,6 +239,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   };
 
   const openBookingModal = (prof: EnrichedPublicProfessional) => {
+    clearStkTimers();
     const enabledModes = getEnabledModesForProf(prof);
     const initialMode = enabledModes[0] || 'video';
     const defaultService = prof.services?.[0]?.id || '';
@@ -224,6 +257,11 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
     setProofFileName('');
     setProofFileMime('');
     setBookingTime('');
+    setStkStage('idle');
+    setStkBooking(null);
+    setStkError(null);
+    setStkReceiptNumber(null);
+    setStkElapsedSeconds(0);
     bookingFormHook.resetFormState();
     loadSlotsForProf(prof.id, bookingDate, initialMode);
   };
@@ -250,6 +288,17 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
       loadSlotsForProf(activeBookingProf.id, bookingDate, bookingMode);
     }
   }, [bookingDate, bookingMode]);
+
+  useEffect(() => {
+    if (stkStage !== 'polling' && stkStage !== 'confirmed') {
+      setStkBooking(null);
+      setStkError(null);
+      setStkReceiptNumber(null);
+      if (stkStage === 'failed') {
+        setStkStage('idle');
+      }
+    }
+  }, [selectedServiceId, bookingDate, bookingTime, bookingMode]);
 
   const selectedService = activeBookingProf?.services?.find((s) => s.id === selectedServiceId);
   const currentFeeKes = selectedService
@@ -320,10 +369,180 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
     reader.readAsDataURL(file);
   };
 
+  const normalizeMpesaPhone254 = (raw: string): string => {
+    const digits = String(raw || '').replace(/[^0-9]/g, '');
+    if (digits.startsWith('254')) return digits;
+    if (digits.startsWith('0') && digits.length >= 10) return `254${digits.slice(1)}`;
+    if ((digits.startsWith('7') || digits.startsWith('1')) && digits.length === 9) return `254${digits}`;
+    return digits;
+  };
+
+  const formatKesDecimals = (amount: number): string =>
+    Number(amount || 0).toLocaleString('en-KE', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+
+  const startStkPolling = (bookingObj: { id: string; appointment_number: string; total_payable_kes: number }) => {
+    clearStkTimers();
+    setStkStage('polling');
+    setStkElapsedSeconds(0);
+    setStkError(null);
+
+    let pollCount = 0;
+    const maxPolls = 24; // 24 * 5s = 120s
+    stkPollIntervalRef.current = setInterval(async () => {
+      pollCount += 1;
+      setStkElapsedSeconds(pollCount * 5);
+
+      try {
+        const statusRes = await api.getPaymentStatus(bookingObj.id);
+        const payStat = (statusRes.payment_status || '').toLowerCase();
+        const apptStat = (statusRes.status || '').toLowerCase();
+
+        if (payStat === 'paid' || payStat === 'partial_paid' || apptStat === 'confirmed') {
+          clearStkTimers();
+          const receiptNo = statusRes.receipt_number || `RCT-${bookingObj.appointment_number}`;
+          setStkReceiptNumber(receiptNo);
+          setStkStage('confirmed');
+          emitAppToast(`Payment Confirmed! Receipt ${receiptNo}`, 'success');
+          setBookingNotice(
+            `Payment Confirmed! Receipt ${receiptNo}. Consultation ${statusRes.appointment_number || bookingObj.appointment_number} is confirmed.`
+          );
+
+          try {
+            const updatedList = await api.getConsultationAppointments(currentUser.id);
+            setAppointments(updatedList.appointments || []);
+          } catch {
+            // Best-effort list refresh
+          }
+
+          stkRedirectTimeoutRef.current = setTimeout(() => {
+            setActiveBookingProf(null);
+            bookingFormHook.resetFormState();
+            setViewMode('sessions');
+          }, 1600);
+          return;
+        }
+
+        if (payStat === 'rejected' || apptStat === 'payment_rejected' || payStat === 'failed') {
+          clearStkTimers();
+          setStkStage('failed');
+          setStkError(
+            statusRes.rejection_reason ||
+              'M-Pesa payment was cancelled or declined. You can retry STK Push below.'
+          );
+          return;
+        }
+      } catch {
+        // Ignore transient network poll errors and continue until 120s timeout
+      }
+
+      if (pollCount >= maxPolls) {
+        clearStkTimers();
+        setStkStage('failed');
+        setStkError(
+          'M-Pesa confirmation timed out after 120 seconds. If you have not entered your PIN yet, click Retry STK Push.'
+        );
+      }
+    }, 5000);
+  };
+
+  const handleMpesaStkPush = async () => {
+    if (!activeBookingProf) return;
+    setBookingError(null);
+    setStkError(null);
+
+    const rules: Parameters<typeof bookingFormHook.validateFields>[0] = [
+      { field: 'bookingDate', value: bookingDate, required: true },
+      {
+        field: 'bookingTime',
+        value: bookingTime,
+        required: true,
+        requiredMessage: 'Please select an available time slot for this practitioner.',
+      },
+      { field: 'reasonNotes', value: reasonNotes, required: true },
+      {
+        field: 'paymentPhoneInput',
+        value: paymentPhoneInput,
+        required: true,
+        custom: (val) => {
+          const norm = normalizeMpesaPhone254(String(val || ''));
+          return /^254[17]\d{8}$/.test(norm)
+            ? null
+            : 'Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678 or 254712345678).';
+        },
+      },
+    ];
+
+    if (!bookingFormHook.validateFields(rules)) return;
+
+    const normalizedPhone = normalizeMpesaPhone254(paymentPhoneInput);
+    clearStkTimers();
+    setStkStage('sending');
+
+    try {
+      let targetBooking = stkBooking;
+      if (!targetBooking) {
+        const payload: any = {
+          facility_id: activeBookingProf.facility_id,
+          professional_id: activeBookingProf.id,
+          service_id: selectedServiceId || undefined,
+          consultation_mode: bookingMode,
+          scheduled_date: bookingDate,
+          scheduled_time: bookingTime,
+          reason_notes: reasonNotes.trim() || 'Routine clinical consultation',
+          customer_id: currentUser.id,
+          customer_name: customer?.full_name || currentUser.name,
+          customer_phone: customer?.phone || currentUser.phone || normalizedPhone,
+          customer_email: customer?.email || currentUser.email,
+          payment_method: 'personal_mpesa',
+          payment_mode: 'stk_push',
+          payment_phone: normalizedPhone,
+          payment_provider: 'SasaPay',
+          paybill_number: '756756',
+        };
+        const res = await api.bookConsultationAppointment(payload, currentUser.id);
+        targetBooking = {
+          id: res.appointment.id,
+          appointment_number: res.appointment.appointment_number,
+          total_payable_kes: Number(res.appointment.total_payable_kes || patientTotalPayableKes),
+        };
+        setStkBooking(targetBooking);
+        setAppointments((prev) => [res.appointment, ...prev]);
+      }
+
+      const chargeAmount = Number(
+        (targetBooking.total_payable_kes || patientTotalPayableKes).toFixed(2)
+      );
+      await api.sasapayStkPush({
+        bookingId: targetBooking.id,
+        phone: normalizedPhone,
+        amount: chargeAmount,
+      });
+
+      emitAppToast(`STK Push sent to ${normalizedPhone}. Check your phone and enter M-Pesa PIN.`, 'success');
+      startStkPolling(targetBooking);
+    } catch (err: any) {
+      clearStkTimers();
+      setStkStage('failed');
+      const friendly =
+        sanitizeFriendlyErrorMessage(err?.message) ||
+        'Failed to initiate M-Pesa STK Push. Please check your phone number and try again.';
+      setStkError(friendly);
+    }
+  };
+
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeBookingProf) return;
     setBookingError(null);
+
+    // For Personal M-Pesa Paybill (756756 · SasaPay), trigger STK Push directly
+    if (billingOption === 'personal' && personalChannel === 'personal_mpesa') {
+      await handleMpesaStkPush();
+      return;
+    }
 
     if (billingOption === 'corporate' && !corpEligibility?.eligible) {
       const msg =
@@ -365,6 +584,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         );
       }
     } else {
+      // Manual DTB Bank Transfer flow
       rules.push(
         {
           field: 'paymentRefInput',
@@ -372,9 +592,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
           required: true,
           custom: (val) =>
             String(val || '').trim().length < 6
-              ? personalChannel === 'personal_mpesa'
-                ? 'Valid M-Pesa Transaction Code (min 6 characters) is required.'
-                : 'Valid DTB Bank Transfer Reference (min 6 characters) is required.'
+              ? 'Valid DTB Bank Transfer Reference (min 6 characters) is required.'
               : null,
         },
         {
@@ -382,15 +600,13 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
           value: paymentPhoneInput,
           required: true,
           type: 'phone',
-        }
-      );
-      if (personalChannel === 'personal_dtb') {
-        rules.push({
+        },
+        {
           field: 'accountHolderName',
           value: accountHolderName,
           required: true,
-        });
-      }
+        }
+      );
     }
 
     if (!bookingFormHook.validateFields(rules)) return;
@@ -429,16 +645,9 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
             payload.paybill_account = '500467';
           }
         } else {
-          payload.payment_method = personalChannel;
+          payload.payment_method = 'personal_dtb';
           payload.payment_reference = paymentRefInput.trim().toUpperCase();
-          if (personalChannel === 'personal_mpesa') {
-            payload.payment_provider = 'SasaPay';
-            payload.paybill_number = '756756';
-            payload.paybill_account = '500467';
-          }
-          if (personalChannel === 'personal_dtb') {
-            payload.account_holder_name = accountHolderName.trim();
-          }
+          payload.account_holder_name = accountHolderName.trim();
           if (proofFileData) {
             payload.proof_file_data = proofFileData;
             payload.proof_file_name = proofFileName;
@@ -447,46 +656,12 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         }
 
         const res = await api.bookConsultationAppointment(payload, currentUser.id);
-
-        if (personalChannel === 'personal_mpesa') {
-          try {
-            await api.sasapayStkPush({
-              bookingId: res.appointment.id,
-              phone: paymentPhoneInput.trim() || currentUser.phone || '254700000000',
-              amount: Number(res.appointment.total_payable_kes || 0),
-            });
-            emitAppToast('SasaPay M-Pesa prompt dispatched to your phone. Please authorize payment.', 'success');
-
-            let pollCount = 0;
-            const pollInterval = setInterval(async () => {
-              pollCount++;
-              if (pollCount > 24) {
-                clearInterval(pollInterval);
-                return;
-              }
-              try {
-                const statusRes = await api.getPaymentStatus(res.appointment.id);
-                if (statusRes.payment_status === 'paid' || statusRes.status === 'confirmed') {
-                  clearInterval(pollInterval);
-                  emitAppToast(`Payment verified for ${statusRes.appointment_number || res.appointment.appointment_number}!`, 'success');
-                  const updatedList = await api.getConsultationAppointments(currentUser.id);
-                  setAppointments(updatedList.appointments || []);
-                }
-              } catch (e) {
-                // Ignore transient polling errors
-              }
-            }, 5000);
-          } catch (stkErr: any) {
-            console.error('[SasaPay STK Push Trigger Error]', stkErr);
-          }
-        }
-
         setAppointments((prev) => [res.appointment, ...prev]);
         setActiveBookingProf(null);
         bookingFormHook.resetFormState();
         const notice =
           res.appointment.status === 'pending_payment_verification'
-            ? `Booking ${res.appointment.appointment_number} submitted for Payment Verification! Slot (${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}) is temporarily reserved pending SasaPay / M-Pesa confirmation of Ref ${res.appointment.payment_reference}.`
+            ? `Booking ${res.appointment.appointment_number} submitted for Payment Verification! Slot (${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}) is temporarily reserved pending DTB confirmation of Ref ${res.appointment.payment_reference}.`
             : `Appointment ${res.appointment.appointment_number} (${res.appointment.status.replace(/_/g, ' ').toUpperCase()}) confirmed with ${res.appointment.professional_name} on ${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}.`;
         setBookingNotice(notice);
         emitAppToast(`Consultation ${res.appointment.appointment_number} booked successfully.`, 'success');
@@ -1355,7 +1530,10 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => setPersonalChannel('personal_mpesa')}
+                        onClick={() => {
+                          setPersonalChannel('personal_mpesa');
+                          setStkError(null);
+                        }}
                         className={`py-2 px-3 rounded-lg border font-semibold cursor-pointer ${
                           personalChannel === 'personal_mpesa'
                             ? 'bg-emerald-50 border-emerald-600 text-emerald-900'
@@ -1366,7 +1544,11 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                       </button>
                       <button
                         type="button"
-                        onClick={() => setPersonalChannel('personal_dtb')}
+                        onClick={() => {
+                          clearStkTimers();
+                          setPersonalChannel('personal_dtb');
+                          setStkError(null);
+                        }}
                         className={`py-2 px-3 rounded-lg border font-semibold cursor-pointer ${
                           personalChannel === 'personal_dtb'
                             ? 'bg-emerald-50 border-emerald-600 text-emerald-900'
@@ -1377,120 +1559,232 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                       </button>
                     </div>
 
-                    <div className="p-2.5 bg-white border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1">
-                      {personalChannel === 'personal_mpesa' ? (
-                        <div>
-                          <span className="font-bold text-emerald-800 block mb-0.5">M-Pesa Paybill · Powered by SasaPay</span>
-                          Pay <strong>KES {patientTotalPayableKes.toLocaleString()}</strong> to <strong>Paybill 756756</strong> (Account: <strong>500467</strong> · Klinik Telehealth Limited), then enter your M-Pesa confirmation code below. Your booking will be verified by AfyaConnect Billing or automated SasaPay/M-Pesa callback.
+                    {personalChannel === 'personal_mpesa' ? (
+                      <div className="space-y-3">
+                        <div className="p-3 bg-white border border-emerald-200 rounded-lg text-[11px] text-slate-700 space-y-1">
+                          <div className="font-bold text-emerald-800 flex items-center gap-1.5">
+                            <Smartphone className="w-3.5 h-3.5" />
+                            <span>M-Pesa Paybill · Powered by SasaPay STK Push</span>
+                          </div>
+                          <div>
+                            Paybill: <strong className="font-mono">756756</strong> · Account Reference: Merchant Code{' '}
+                            <strong className="font-mono">500467</strong> (Klinik Prod) /{' '}
+                            <strong className="font-mono">600980</strong> (Sandbox)
+                          </div>
+                          <div className="text-slate-500">
+                            Enter your M-Pesa number below and tap Pay to receive the instant STK Push prompt on your phone — no manual transaction code needed.
+                          </div>
                         </div>
-                      ) : (
+
                         <div>
-                          Transfer <strong>KES {patientTotalPayableKes.toLocaleString()}</strong> to <strong>DTB Greenspan · A/C 0982834001</strong>, then submit your bank reference &amp; proof of payment below for verification.
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Payment Phone Number *
+                          </label>
+                          <input
+                            name="paymentPhoneInput"
+                            type="tel"
+                            value={paymentPhoneInput}
+                            onChange={(e) => {
+                              setPaymentPhoneInput(e.target.value);
+                              bookingFormHook.clearFieldError('paymentPhoneInput');
+                            }}
+                            disabled={stkStage === 'sending' || stkStage === 'polling' || stkStage === 'confirmed'}
+                            placeholder="0712 345 678"
+                            className={getInputErrorClass(
+                              Boolean(bookingFormHook.fieldErrors.paymentPhoneInput),
+                              'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none bg-white'
+                            )}
+                          />
+                          <div className="text-[10px] text-slate-500 mt-1">
+                            Formats like 07XXXXXXXX or +254... are normalized to 254... automatically.
+                          </div>
+                          <FormFieldError message={bookingFormHook.fieldErrors.paymentPhoneInput} />
                         </div>
-                      )}
-                    </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          {personalChannel === 'personal_mpesa' ? 'M-Pesa Transaction Code *' : 'Bank Transfer Reference *'}
-                        </label>
-                        <input
-                          name="paymentRefInput"
-                          type="text"
-                          value={paymentRefInput}
-                          onChange={(e) => {
-                            setPaymentRefInput(e.target.value.toUpperCase());
-                            bookingFormHook.clearFieldError('paymentRefInput');
-                          }}
-                          placeholder={personalChannel === 'personal_mpesa' ? 'e.g. UCD78KLM90' : 'e.g. DTB99281022'}
-                          className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.paymentRefInput), 'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none')}
-                        />
-                        <FormFieldError message={bookingFormHook.fieldErrors.paymentRefInput} />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Payment Phone Number *
-                        </label>
-                        <input
-                          name="paymentPhoneInput"
-                          type="text"
-                          value={paymentPhoneInput}
-                          onChange={(e) => {
-                            setPaymentPhoneInput(e.target.value);
-                            bookingFormHook.clearFieldError('paymentPhoneInput');
-                          }}
-                          placeholder="0712 345 678"
-                          className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.paymentPhoneInput), 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none')}
-                        />
-                        <FormFieldError message={bookingFormHook.fieldErrors.paymentPhoneInput} />
-                      </div>
-                    </div>
+                        <div className="p-3 bg-white border border-slate-200 rounded-lg flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-slate-600">
+                            Amount Due (Read-only)
+                          </span>
+                          <span className="text-sm font-bold text-slate-900 tabular-nums">
+                            KES {formatKesDecimals(patientTotalPayableKes)}
+                          </span>
+                        </div>
 
-                    {personalChannel === 'personal_dtb' && (
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Account Holder / Depositor Name *
-                        </label>
-                        <input
-                          name="accountHolderName"
-                          type="text"
-                          value={accountHolderName}
-                          onChange={(e) => {
-                            setAccountHolderName(e.target.value);
-                            bookingFormHook.clearFieldError('accountHolderName');
-                          }}
-                          placeholder="Full name on sending bank account"
-                          className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.accountHolderName), 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none')}
-                        />
-                        <FormFieldError message={bookingFormHook.fieldErrors.accountHolderName} />
+                        {stkStage === 'polling' && (
+                          <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 space-y-1">
+                            <div className="flex items-center gap-2 font-bold text-xs">
+                              <Loader2 className="w-4 h-4 animate-spin text-amber-600 shrink-0" />
+                              <span>Waiting for M-Pesa confirmation...</span>
+                            </div>
+                            <p className="text-[11px] text-amber-800">
+                              Check your phone ({normalizeMpesaPhone254(paymentPhoneInput)}) and enter your M-Pesa PIN.
+                              Booking Ref: <strong className="font-mono">{stkBooking?.appointment_number}</strong> · Checking every 5s ({stkElapsedSeconds}s / 120s).
+                            </p>
+                          </div>
+                        )}
+
+                        {stkStage === 'confirmed' && (
+                          <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-emerald-950 space-y-1">
+                            <div className="flex items-center gap-2 font-bold text-xs">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <span>Payment Confirmed! Receipt {stkReceiptNumber}</span>
+                            </div>
+                            <p className="text-[11px] text-emerald-800">
+                              Your consultation is automatically confirmed. Redirecting to My Consultations...
+                            </p>
+                          </div>
+                        )}
+
+                        {stkStage === 'failed' && stkError && (
+                          <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-900 space-y-1">
+                            <div className="flex items-center gap-2 font-bold text-xs">
+                              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                              <span>M-Pesa STK Push Not Completed</span>
+                            </div>
+                            <p className="text-[11px] text-rose-800">{stkError}</p>
+                          </div>
+                        )}
+
+                        {stkStage !== 'confirmed' && (
+                          <button
+                            type="button"
+                            onClick={handleMpesaStkPush}
+                            disabled={stkStage === 'sending' || stkStage === 'polling'}
+                            className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-600/60 disabled:cursor-not-allowed text-white rounded-lg text-sm font-bold shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                          >
+                            {stkStage === 'sending' ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                                <span>Sending STK Push... Check your phone, enter M-Pesa PIN</span>
+                              </>
+                            ) : stkStage === 'polling' ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                                <span>Waiting for M-Pesa confirmation...</span>
+                              </>
+                            ) : stkStage === 'failed' ? (
+                              <>
+                                <RefreshCw className="w-4 h-4" />
+                                <span>Retry STK Push</span>
+                              </>
+                            ) : (
+                              <>
+                                <Smartphone className="w-4 h-4" />
+                                <span>Pay KES {formatKesDecimals(patientTotalPayableKes)} via M-Pesa STK Push</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1">
+                          <div>
+                            Transfer <strong>KES {patientTotalPayableKes.toLocaleString()}</strong> to <strong>DTB Greenspan · A/C 0982834001</strong>, then submit your bank reference &amp; proof of payment below for verification.
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                              Bank Transfer Reference *
+                            </label>
+                            <input
+                              name="paymentRefInput"
+                              type="text"
+                              value={paymentRefInput}
+                              onChange={(e) => {
+                                setPaymentRefInput(e.target.value.toUpperCase());
+                                bookingFormHook.clearFieldError('paymentRefInput');
+                              }}
+                              placeholder="e.g. DTB99281022"
+                              className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.paymentRefInput), 'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none')}
+                            />
+                            <FormFieldError message={bookingFormHook.fieldErrors.paymentRefInput} />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                              Payment Phone Number *
+                            </label>
+                            <input
+                              name="paymentPhoneInput"
+                              type="text"
+                              value={paymentPhoneInput}
+                              onChange={(e) => {
+                                setPaymentPhoneInput(e.target.value);
+                                bookingFormHook.clearFieldError('paymentPhoneInput');
+                              }}
+                              placeholder="0712 345 678"
+                              className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.paymentPhoneInput), 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none')}
+                            />
+                            <FormFieldError message={bookingFormHook.fieldErrors.paymentPhoneInput} />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Account Holder / Depositor Name *
+                          </label>
+                          <input
+                            name="accountHolderName"
+                            type="text"
+                            value={accountHolderName}
+                            onChange={(e) => {
+                              setAccountHolderName(e.target.value);
+                              bookingFormHook.clearFieldError('accountHolderName');
+                            }}
+                            placeholder="Full name on sending bank account"
+                            className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.accountHolderName), 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none')}
+                          />
+                          <FormFieldError message={bookingFormHook.fieldErrors.accountHolderName} />
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">Amount (KES)</label>
+                            <input
+                              type="text"
+                              value={patientTotalPayableKes.toLocaleString()}
+                              readOnly
+                              className="w-full px-2.5 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs font-bold tabular-nums text-slate-800"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">Tx Date</label>
+                            <input
+                              type="date"
+                              value={transactionDate}
+                              onChange={(e) => setTransactionDate(e.target.value)}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">Tx Time</label>
+                            <input
+                              type="time"
+                              value={transactionTime}
+                              onChange={(e) => setTransactionTime(e.target.value)}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Proof of Payment Attachment (Optional · PDF/PNG/JPG ≤ 10MB)
+                          </label>
+                          <input
+                            type="file"
+                            accept=".pdf,image/png,image/jpeg,image/webp"
+                            onChange={handleProofFileChange}
+                            className="w-full text-[11px] text-slate-600 file:mr-3 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:bg-slate-200 file:text-slate-800 file:font-semibold"
+                          />
+                          {proofFileName && (
+                            <div className="text-[11px] text-emerald-700 mt-1">Attached: {proofFileName}</div>
+                          )}
+                        </div>
                       </div>
                     )}
-
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">Amount (KES)</label>
-                        <input
-                          type="text"
-                          value={patientTotalPayableKes.toLocaleString()}
-                          readOnly
-                          className="w-full px-2.5 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs font-bold tabular-nums text-slate-800"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">Tx Date</label>
-                        <input
-                          type="date"
-                          value={transactionDate}
-                          onChange={(e) => setTransactionDate(e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">Tx Time</label>
-                        <input
-                          type="time"
-                          value={transactionTime}
-                          onChange={(e) => setTransactionTime(e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        Proof of Payment Attachment (Optional · PDF/PNG/JPG ≤ 10MB)
-                      </label>
-                      <input
-                        type="file"
-                        accept=".pdf,image/png,image/jpeg,image/webp"
-                        onChange={handleProofFileChange}
-                        className="w-full text-[11px] text-slate-600 file:mr-3 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:bg-slate-200 file:text-slate-800 file:font-semibold"
-                      />
-                      {proofFileName && (
-                        <div className="text-[11px] text-emerald-700 mt-1">Attached: {proofFileName}</div>
-                      )}
-                    </div>
                   </div>
                 ) : (
                   <div className="space-y-2.5 text-xs">
@@ -1603,6 +1897,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                 <button
                   type="button"
                   onClick={() => {
+                    clearStkTimers();
                     setActiveBookingProf(null);
                     bookingFormHook.resetFormState();
                   }}
@@ -1610,13 +1905,15 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                 >
                   Cancel
                 </button>
-                <FormSubmitButton
-                  isSubmitting={bookingFormHook.isSubmitting || isBooking}
-                  isSlow={bookingFormHook.isSlow}
-                  label="Confirm Consultation Booking"
-                  loadingLabel="Booking..."
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
-                />
+                {(billingOption === 'corporate' || personalChannel === 'personal_dtb') && (
+                  <FormSubmitButton
+                    isSubmitting={bookingFormHook.isSubmitting || isBooking}
+                    isSlow={bookingFormHook.isSlow}
+                    label="Confirm Consultation Booking"
+                    loadingLabel="Booking..."
+                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                  />
+                )}
               </div>
             </form>
           </div>

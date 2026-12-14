@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Building2,
   Bell,
@@ -50,6 +50,11 @@ import {
   Scale,
   Send,
   Target,
+  Volume2,
+  VolumeX,
+  CheckCheck,
+  Check,
+  ArrowRight,
 } from 'lucide-react';
 import {
   Role,
@@ -73,6 +78,7 @@ import { HelpGuideModal } from './HelpGuideModal';
 import { PackageComparisonModal } from '../subscription/PackageComparisonModal';
 import { api } from '../../services/api';
 import { sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
+import { useNotificationStream } from '../../hooks/useNotificationStream';
 
 interface AppShellProps {
   currentRole: Role;
@@ -136,6 +142,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [pharmacyDropdownOpen, setPharmacyDropdownOpen] = useState(false);
   const [myFacilityDropdownOpen, setMyFacilityDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [bellDropdownOpen, setBellDropdownOpen] = useState(false);
+  const bellDropdownRef = useRef<HTMLDivElement | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [showPackageModal, setShowPackageModal] = useState(false);
   const [centreRbacCtx, setCentreRbacCtx] = useState<ResolvedCentreRbacContext | null>(null);
@@ -207,9 +215,34 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [paidTicketsCount, setPaidTicketsCount] = useState<number>(0);
   const [pickupTicketsCount, setPickupTicketsCount] = useState<number>(0);
   const [totalTicketsCount, setTotalTicketsCount] = useState<number>(0);
-  const [popupAlerts, setPopupAlerts] = useState<InAppNotification[]>([]);
-  const [unreadNotifCount, setUnreadNotifCount] = useState<number>(0);
   const [accessDeniedBanner, setAccessDeniedBanner] = useState<string | null>(null);
+
+  const {
+    notifications: streamNotifications,
+    popupAlerts,
+    unreadCount: unreadNotifCount,
+    soundEnabled,
+    toggleSound,
+    acknowledge: acknowledgeStreamNotification,
+    dismiss: dismissStreamNotification,
+    markAllRead: markAllStreamNotificationsRead,
+  } = useNotificationStream({
+    enabled: Boolean(currentUser?.id && currentRole !== 'patient'),
+    userId: currentUser?.id,
+    pharmacyId: activePharmacy?.id || currentUser?.pharmacy_id,
+    role: currentRole,
+  });
+
+  useEffect(() => {
+    if (!bellDropdownOpen) return;
+    const handleClickOutside = (evt: MouseEvent) => {
+      if (bellDropdownRef.current && !bellDropdownRef.current.contains(evt.target as Node)) {
+        setBellDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [bellDropdownOpen]);
 
   const isCentreWorkspace =
     isCentreStaffRole(currentRole) ||
@@ -312,40 +345,10 @@ export const AppShell: React.FC<AppShellProps> = ({
     };
   }, [currentRole, activePharmacy?.id, currentUser.pharmacy_id, isCentreWorkspace]);
 
-  // Real-time role-based in-app notifications polling (without page refresh)
-  React.useEffect(() => {
-    if (currentRole === 'patient') {
-      setPopupAlerts([]);
-      setUnreadNotifCount(0);
-      return;
-    }
-    let cancelled = false;
-    const fetchRoleNotifications = async () => {
-      try {
-        const res = await api.getInAppNotifications();
-        if (cancelled) return;
-        setUnreadNotifCount(res.unread_count || 0);
-        setPopupAlerts(res.popup_alerts || (res.notifications || []).filter((n) => !n.read && n.lifecycle_status !== 'COMPLETED' && n.lifecycle_status !== 'REJECTED'));
-      } catch {
-        // silent fallback
-      }
-    };
-    fetchRoleNotifications();
-    const interval = setInterval(fetchRoleNotifications, 8000);
-    window.addEventListener('focus', fetchRoleNotifications);
-    window.addEventListener('afya-notifications-updated', fetchRoleNotifications);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-      window.removeEventListener('focus', fetchRoleNotifications);
-      window.removeEventListener('afya-notifications-updated', fetchRoleNotifications);
-    };
-  }, [currentRole, currentUser.id, activePharmacy?.id]);
-
   const handleNotificationAction = async (notif: InAppNotification) => {
-    setPopupAlerts((prev) => prev.filter((n) => n.id !== notif.id));
+    setBellDropdownOpen(false);
     try {
-      await api.markInAppNotificationRead(notif.id);
+      await acknowledgeStreamNotification(notif.id);
     } catch {
       // ignore
     }
@@ -475,6 +478,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {
           title: 'COMMUNICATION',
           items: [
+            { id: 'notifications', label: 'Notification Centre', icon: <Bell className="w-4 h-4" />, badge: unreadNotifCount > 0 ? `${unreadNotifCount}` : undefined },
             { id: 'telephony', label: 'Telephony & Call Centre', icon: <PhoneCall className="w-4 h-4" /> },
             { id: 'communications', label: 'Messages & Calls', icon: <MessageSquare className="w-4 h-4" /> },
           ],
@@ -562,8 +566,12 @@ export const AppShell: React.FC<AppShellProps> = ({
         (canCentre('settings', 'READ') || canCentre('facility_management', 'READ') || canCentre('audit_logs', 'READ'))
           ? { id: 'centre:compliance_dpa', label: 'Data Protection & DPA', icon: <Lock className="w-4 h-4" /> }
           : null,
+        { id: 'notifications', label: 'Notification Centre', icon: <Bell className="w-4 h-4" />, badge: unreadNotifCount > 0 ? `${unreadNotifCount}` : undefined },
         canCentre('settings', 'READ') || canCentre('facility_management', 'READ')
           ? { id: 'settings', label: 'Organisation Governance', icon: <Settings className="w-4 h-4" /> }
+          : null,
+        canCentre('settings', 'READ') || canCentre('facility_management', 'READ')
+          ? { id: 'settings:notifications', label: 'Notifications & SMS', icon: <Bell className="w-4 h-4" /> }
           : null,
         (canCentre('settings', 'READ') || canCentre('billing', 'READ')) &&
         ['centre_owner', 'centre_admin', 'centre_finance_officer', 'admin'].includes(currentRole)
@@ -682,6 +690,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             { id: 'fleets', label: 'Fleet & Courier Portal', icon: <Truck className="w-4 h-4" /> },
             { id: 'staff', label: 'Staff Management', icon: <UserCheck className="w-4 h-4" /> },
             { id: 'tasks', label: 'Tasks', icon: <CheckSquare className="w-4 h-4" /> },
+            { id: 'notifications', label: 'Notification Centre', icon: <Bell className="w-4 h-4" />, badge: unreadNotifCount > 0 ? `${unreadNotifCount}` : undefined },
             { id: 'communications', label: 'Messages & Notifications', icon: <MessageSquare className="w-4 h-4" /> },
             { id: 'telephony', label: 'Calls & Phone Settings', icon: <PhoneCall className="w-4 h-4" /> },
           ],
@@ -716,6 +725,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           title: 'SETTINGS',
           items: [
             { id: 'settings', label: 'Pharmacy Profile', icon: <Settings className="w-4 h-4" /> },
+            { id: 'settings:notifications', label: 'Notifications & SMS', icon: <Bell className="w-4 h-4" /> },
             { id: 'settings:delivery_pricing', label: 'Delivery Pricing Engine', icon: <Truck className="w-4 h-4" /> },
             { id: 'settings:access', label: 'Staff Access & Permissions', icon: <ShieldCheck className="w-4 h-4" /> },
             { id: 'settings:branding', label: 'Logo & Branding', icon: <ImageIcon className="w-4 h-4" /> },
@@ -747,6 +757,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {
           title: 'ACTIVITY & REPORTS',
           items: [
+            { id: 'notifications', label: 'Notification Centre', icon: <Bell className="w-4 h-4" />, badge: unreadNotifCount > 0 ? `${unreadNotifCount}` : undefined },
             { id: 'reporting:activity', label: 'My Activity', icon: <Activity className="w-4 h-4" /> },
             { id: 'reports', label: 'Shift & SLA Reports', icon: <BarChart3 className="w-4 h-4" /> },
           ],
@@ -782,6 +793,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {
           title: 'GATEWAYS',
           items: [
+            { id: 'notifications_centre', label: 'Notification Centre', icon: <Bell className="w-4 h-4" />, badge: unreadNotifCount > 0 ? `${unreadNotifCount}` : undefined },
             { id: 'telephony', label: 'RP Digital Telephony', icon: <PhoneCall className="w-4 h-4" /> },
             { id: 'communications', label: 'Carrier Bouquets', icon: <Radio className="w-4 h-4" /> },
             { id: 'integrations', label: 'Integrations', icon: <Layers className="w-4 h-4" /> },
@@ -1032,6 +1044,9 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (itemId.startsWith('counselling:') && currentTab === itemId) return true;
     if (itemId.startsWith('finance:') && currentTab === itemId) return true;
     if (itemId === 'corporate_portal' && currentTab === 'corporate_portal') return true;
+    if (itemId === 'notifications' && currentTab === 'notifications') return true;
+    if (itemId === 'notifications_centre' && currentTab === 'notifications_centre') return true;
+    if (itemId === 'settings:notifications' && currentTab === 'settings:notifications') return true;
     return false;
   };
 
@@ -1369,20 +1384,161 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </button>
               )}
 
-              {/* Global Notifications Trigger (Requirement 17) */}
-              <button
-                onClick={() => setNotificationsOpen(true)}
-                className="relative min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 sm:p-2 flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                title="Notifications & Alerts"
-                aria-label="Open notifications"
-              >
-                <Bell className="w-4 h-4" />
-                {unreadNotifCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono tabular-nums flex items-center justify-center ring-2 ring-white">
-                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
-                  </span>
+              {/* Global Notifications Trigger + Interactive Bell Dropdown */}
+              <div className="relative" ref={bellDropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setBellDropdownOpen((prev) => !prev)}
+                  className="relative min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 sm:p-2 flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                  title="Notifications & Alerts"
+                  aria-label="Open notifications menu"
+                  aria-expanded={bellDropdownOpen}
+                >
+                  <Bell className="w-4 h-4" />
+                  {unreadNotifCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono tabular-nums flex items-center justify-center ring-2 ring-white">
+                      {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                    </span>
+                  )}
+                </button>
+
+                {bellDropdownOpen && (
+                  <div className="absolute right-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-1.5rem)] bg-white rounded-xl shadow-xl border border-slate-200 z-50 overflow-hidden text-xs">
+                    <div className="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-900">Notifications</div>
+                        <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                          {unreadNotifCount} unread alert{unreadNotifCount === 1 ? '' : 's'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleSound()}
+                          className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-900 cursor-pointer"
+                          title={soundEnabled ? 'Mute alert chime' : 'Enable alert chime'}
+                          aria-label={soundEnabled ? 'Mute alert chime' : 'Enable alert chime'}
+                        >
+                          {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-emerald-700" /> : <VolumeX className="w-3.5 h-3.5" />}
+                        </button>
+                        {unreadNotifCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => markAllStreamNotificationsRead()}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          >
+                            <CheckCheck className="w-3 h-3" />
+                            <span>Mark All Read</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                      {streamNotifications.length === 0 ? (
+                        <div className="py-8 px-4 text-center text-slate-500">
+                          No operational notifications right now.
+                        </div>
+                      ) : (
+                        streamNotifications.slice(0, 8).map((item) => {
+                          const isCritical =
+                            item.priority_level === 'CRITICAL' ||
+                            item.lifecycle_status === 'OVERDUE' ||
+                            item.priority === 'urgent';
+                          const isHigh =
+                            !isCritical &&
+                            (item.priority_level === 'HIGH' ||
+                              item.lifecycle_status === 'ACTION_REQUIRED' ||
+                              item.priority === 'pending_review');
+                          return (
+                            <div
+                              key={item.id}
+                              onClick={() => handleNotificationAction(item)}
+                              className={`px-3.5 py-2.5 cursor-pointer hover:bg-slate-50 transition-colors ${
+                                item.read ? 'bg-white' : 'bg-sky-50/30'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${
+                                      isCritical
+                                        ? 'bg-rose-600'
+                                        : isHigh
+                                        ? 'bg-amber-600'
+                                        : 'bg-sky-600'
+                                    }`}
+                                  />
+                                  <span className="font-semibold text-slate-900 truncate">
+                                    {item.title}
+                                  </span>
+                                </div>
+                                <span className="text-[10px] font-mono tabular-nums text-slate-400 shrink-0">
+                                  {item.timestamp
+                                    ? new Date(item.timestamp).toLocaleTimeString([], {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })
+                                    : ''}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5 pl-3.5">
+                                {item.message}
+                              </p>
+                              <div className="mt-1.5 pl-3.5 flex items-center justify-between text-[10px]">
+                                <span className="font-mono text-slate-500">
+                                  {item.reference_number || item.module_category || 'Alert'}
+                                </span>
+                                {!item.read ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      acknowledgeStreamNotification(item.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-950 font-semibold cursor-pointer"
+                                  >
+                                    <Check className="w-3 h-3 text-emerald-600" />
+                                    <span>Mark Read</span>
+                                  </button>
+                                ) : (
+                                  <span className="text-slate-400">Read</span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="px-3.5 py-2 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBellDropdownOpen(false);
+                          setNotificationsOpen(true);
+                        }}
+                        className="text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                      >
+                        Quick Drawer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBellDropdownOpen(false);
+                          handleNavClick(
+                            currentRole === 'superadmin' ? 'notifications_centre' : 'notifications'
+                          );
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-900 hover:text-emerald-700 cursor-pointer"
+                      >
+                        <span>View All Notifications</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
                 )}
-              </button>
+              </div>
 
               {/* Help & First-Time User Guide (Requirement 28) */}
               <button
@@ -1749,14 +1905,8 @@ export const AppShell: React.FC<AppShellProps> = ({
             popupAlerts={popupAlerts}
             unreadTicketsCount={unreadTicketsCount}
             paidTicketsCount={paidTicketsCount}
-            onAcknowledge={async (notifId) => {
-              setPopupAlerts((prev) => prev.filter((n) => n.id !== notifId));
-              try {
-                await api.markInAppNotificationRead(notifId);
-              } catch {
-                // ignore
-              }
-            }}
+            onAcknowledge={acknowledgeStreamNotification}
+            onDismiss={dismissStreamNotification}
             onAction={handleNotificationAction}
             onNavigateTab={(tab) => handleNavClick(tab)}
           />

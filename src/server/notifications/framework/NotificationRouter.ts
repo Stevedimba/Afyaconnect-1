@@ -62,6 +62,7 @@ class CentralNotificationRouter {
   private deliveryWindows = new Map<string, DeliveryAssignmentWindow>();
   private workerTimer: ReturnType<typeof setInterval> | null = null;
   private isProcessingWorker = false;
+  private workerTickHooks: Array<() => Promise<void> | void> = [];
   private lastProviderHealth: Record<'resend' | 'mobilesasa' | 'whatsapp', ProviderHealthSnapshot> | null = null;
 
   constructor() {
@@ -70,10 +71,17 @@ class CentralNotificationRouter {
     }
   }
 
+  public registerWorkerTickHook(hook: () => Promise<void> | void): void {
+    if (!this.workerTickHooks.includes(hook)) {
+      this.workerTickHooks.push(hook);
+    }
+  }
+
   private getPriorityOrder(priority: NotificationPriority): number {
-    if (priority === 'HIGH') return 0;
-    if (priority === 'NORMAL') return 1;
-    return 2;
+    if (priority === 'CRITICAL') return 0;
+    if (priority === 'HIGH') return 1;
+    if (priority === 'NORMAL') return 2;
+    return 3;
   }
 
   private async syncLogToSupabase(entry: NotificationLogEntry): Promise<void> {
@@ -156,6 +164,76 @@ class CentralNotificationRouter {
     found.updated_at = new Date().toISOString();
     this.templates.set(`${found.channel}:${found.event_key}`, found);
     return { ok: true, template: found };
+  }
+
+  public upsertTemplate(params: {
+    id?: string;
+    event_key: string;
+    profile_type?: TemplateDefinition['profile_type'];
+    channel: NotificationChannelType;
+    category?: TemplateDefinition['category'];
+    priority?: NotificationPriority;
+    name: string;
+    description?: string;
+    subject_template?: string;
+    template_content?: string;
+    required_vars?: string[];
+    is_active?: boolean;
+  }): { ok: boolean; template?: TemplateDefinition; error?: string; statusCode?: number } {
+    const cleanKey = String(params.event_key || '').trim();
+    if (!cleanKey) {
+      return { ok: false, error: 'event_key is required.', statusCode: 400 };
+    }
+    if (params.channel === 'sms' && params.template_content) {
+      const trimmed = params.template_content.trim();
+      if (!trimmed.startsWith('AfyaConnect:')) {
+        return { ok: false, error: 'SMS template content must begin with "AfyaConnect:".', statusCode: 400 };
+      }
+      if (/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(trimmed)) {
+        return { ok: false, error: 'Emojis are not allowed in SMS templates.', statusCode: 400 };
+      }
+    }
+
+    const existing =
+      (params.id ? Array.from(this.templates.values()).find((t) => t.id === params.id) : undefined) ||
+      this.templates.get(`${params.channel}:${cleanKey}`);
+    const now = new Date().toISOString();
+
+    if (existing) {
+      existing.name = params.name || existing.name;
+      if (params.description !== undefined) existing.description = params.description;
+      if (params.subject_template !== undefined) existing.subject_template = params.subject_template;
+      if (params.template_content !== undefined) existing.template_content = params.template_content;
+      if (params.priority) existing.priority = params.priority;
+      if (params.category) existing.category = params.category;
+      if (Array.isArray(params.required_vars)) existing.required_vars = params.required_vars;
+      if (typeof params.is_active === 'boolean' && (!existing.is_mandatory || params.is_active)) {
+        existing.is_active = params.is_active;
+      }
+      existing.updated_at = now;
+      this.templates.set(`${existing.channel}:${existing.event_key}`, existing);
+      return { ok: true, template: existing };
+    }
+
+    const created: TemplateDefinition = {
+      id: params.id || `tpl-${params.channel}-${cleanKey}`,
+      event_key: cleanKey,
+      profile_type: params.profile_type || 'facility',
+      channel: params.channel,
+      category: params.category || 'transactional',
+      priority: params.priority || 'NORMAL',
+      name: params.name,
+      description: params.description || `Custom ${params.channel.toUpperCase()} template for ${cleanKey}`,
+      subject_template: params.subject_template,
+      template_content: params.template_content,
+      required_vars: Array.isArray(params.required_vars) ? params.required_vars : [],
+      is_mandatory: false,
+      is_active: params.is_active !== false,
+      is_editable: true,
+      updated_at: now,
+    };
+    this.templates.set(`${created.channel}:${created.event_key}`, created);
+    return { ok: true, template: created };
   }
 
   public getUserPreferences(userId: string): CommunicationPreferencesRecord {
@@ -355,9 +433,10 @@ class CentralNotificationRouter {
         };
       }
       if (params.channel === 'sms') {
+        const tpl = this.getTemplate('sms', params.event);
         return {
           ok: true,
-          rendered: renderSmsTemplate(params.event, params.payload),
+          rendered: renderSmsTemplate(params.event, params.payload, tpl?.template_content),
         };
       }
       if (params.channel === 'whatsapp') {
@@ -526,6 +605,11 @@ class CentralNotificationRouter {
         : 'SENT'
       : 'FAILED';
 
+    const deliveryStatus = params.testMode
+      ? 'SIMULATED_TEST'
+      : dispatchOutcome.deliveryStatus || (dispatchOutcome.ok ? 'SENT' : 'FAILED');
+    const costKes = params.testMode ? 0 : Number(dispatchOutcome.costKes || 0);
+
     const logEntry: NotificationLogEntry = {
       id: logId,
       facility_id: params.facilityId ?? null,
@@ -539,8 +623,11 @@ class CentralNotificationRouter {
       provider_message_id: dispatchOutcome.providerMessageId || null,
       recipient_masked: maskRecipient(params.channel, params.recipient),
       status,
+      delivery_status: deliveryStatus,
       priority: resolvedPriority,
-      attempt_count: 1,
+      attempt_count: params.attemptNumber ?? 1,
+      cost_kes: costKes,
+      notification_id: params.notificationId ?? null,
       error_code: dispatchOutcome.errorCode || null,
       error_message: dispatchOutcome.errorMessage || null,
       metadata: redactSensitiveMetadata(params.payload || {}),
@@ -553,12 +640,40 @@ class CentralNotificationRouter {
     this.logs.unshift(logEntry);
     await this.syncLogToSupabase(logEntry);
 
+    let queuedJobId: string | undefined;
+    // Automatically enqueue exponential backoff retry if operational dispatch failed and queueRetryOnFailure is enabled
+    if (
+      !dispatchOutcome.ok &&
+      params.queueRetryOnFailure &&
+      !params.testMode &&
+      (params.attemptNumber ?? 1) === 1
+    ) {
+      const retryJob: NotificationQueueJob = {
+        id: crypto.randomUUID(),
+        idempotency_key: params.idempotencyKey ? `${params.idempotencyKey}:retry` : null,
+        priority: resolvedPriority,
+        status: 'FAILED',
+        attempts: 1,
+        max_attempts: 3,
+        next_attempt_at: Date.now() + 20_000,
+        params: { ...params, queueMode: 'immediate', queueRetryOnFailure: false, idempotencyKey: undefined },
+        last_error: dispatchOutcome.errorMessage || dispatchOutcome.errorCode || 'Dispatch failed',
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      this.queue.push(retryJob);
+      queuedJobId = retryJob.id;
+    }
+
     let result: SendNotificationResult = {
       ok: dispatchOutcome.ok,
       id: logId,
+      jobId: queuedJobId,
       status,
+      deliveryStatus,
       provider: dispatchOutcome.provider,
       providerMessageId: dispatchOutcome.providerMessageId,
+      costKes,
       channel: params.channel,
       event: params.event,
       error: dispatchOutcome.errorMessage,
@@ -640,12 +755,15 @@ class CentralNotificationRouter {
       }
 
       if (params.channel === 'sms') {
-        const rendered = renderSmsTemplate(params.event, params.payload || {});
+        const tpl = this.getTemplate('sms', params.event);
+        const rendered = renderSmsTemplate(params.event, params.payload || {}, tpl?.template_content);
         if (params.testMode) {
           return {
             ok: true,
             provider: 'mobilesasa',
             status: 'SENT',
+            deliveryStatus: 'SENT',
+            costKes: 0,
             deliveryOutcome: 'CONFIRMED_SENT',
             providerMessageId: `TEST-SIM-SMS-${Date.now()}`,
           };
@@ -764,7 +882,11 @@ class CentralNotificationRouter {
         job.status = 'PROCESSING';
         job.attempts += 1;
 
-        const res = await this.sendNotification(job.params);
+        const res = await this.sendNotification({
+          ...job.params,
+          attemptNumber: job.attempts,
+          queueRetryOnFailure: false,
+        });
         processed += 1;
 
         if (res.ok) {
@@ -778,12 +900,27 @@ class CentralNotificationRouter {
           if (job.attempts >= job.max_attempts) {
             job.status = 'DEAD_LETTER';
             this.deadLetterQueue.unshift({ ...job });
+            // Mark last log entry as DEAD_LETTER
+            const matchedLog = res.id ? this.logs.find((l) => l.id === res.id) : undefined;
+            if (matchedLog) {
+              matchedLog.status = 'DEAD_LETTER';
+              matchedLog.delivery_status = 'DEAD_LETTER';
+              matchedLog.updated_at = job.updated_at;
+            }
           } else {
             job.status = 'FAILED';
-            // Exponential backoff: 15s, 60s, 300s
+            // Exponential backoff: 20s, 80s, 320s
             const backoffMs = Math.pow(4, job.attempts) * 5_000;
             job.next_attempt_at = Date.now() + backoffMs;
           }
+        }
+      }
+
+      for (const hook of this.workerTickHooks) {
+        try {
+          await hook();
+        } catch (err) {
+          console.error('[NotificationWorker] Tick hook error:', err);
         }
       }
     } finally {
@@ -823,6 +960,7 @@ class CentralNotificationRouter {
     );
     if (!match) return false;
     match.status = params.status;
+    match.delivery_status = params.status;
     match.updated_at = new Date().toISOString();
     if (params.status === 'DELIVERED') {
       match.delivered_at = match.updated_at;
@@ -916,21 +1054,27 @@ class CentralNotificationRouter {
     delivery_rate_pct: number;
     queued_count: number;
     dead_letter_count: number;
-    by_channel: Record<string, { sent: number; delivered: number; failed: number }>;
+    sms_sent: number;
+    sms_delivered: number;
+    sms_failed: number;
+    sms_success_rate_pct: number;
+    sms_expenditure_kes: number;
+    by_channel: Record<string, { sent: number; delivered: number; failed: number; cost_kes?: number }>;
   } {
     const items = this.getLogs({ period });
     let totalSent = 0;
     let delivered = 0;
     let failed = 0;
     let blockedOrRateLimited = 0;
-    const byChannel: Record<string, { sent: number; delivered: number; failed: number }> = {
-      email: { sent: 0, delivered: 0, failed: 0 },
-      sms: { sent: 0, delivered: 0, failed: 0 },
-      whatsapp: { sent: 0, delivered: 0, failed: 0 },
+    let smsExpenditureKes = 0;
+    const byChannel: Record<string, { sent: number; delivered: number; failed: number; cost_kes: number }> = {
+      email: { sent: 0, delivered: 0, failed: 0, cost_kes: 0 },
+      sms: { sent: 0, delivered: 0, failed: 0, cost_kes: 0 },
+      whatsapp: { sent: 0, delivered: 0, failed: 0, cost_kes: 0 },
     };
 
     for (const l of items) {
-      const bucket = byChannel[l.channel] || (byChannel[l.channel] = { sent: 0, delivered: 0, failed: 0 });
+      const bucket = byChannel[l.channel] || (byChannel[l.channel] = { sent: 0, delivered: 0, failed: 0, cost_kes: 0 });
       if (l.status === 'SENT' || l.status === 'DELIVERED' || l.status === 'SIMULATED_TEST') {
         totalSent += 1;
         bucket.sent += 1;
@@ -946,10 +1090,20 @@ class CentralNotificationRouter {
       if (l.status === 'BLOCKED' || l.status === 'RATE_LIMITED') {
         blockedOrRateLimited += 1;
       }
+      const c = Number(l.cost_kes || 0);
+      if (c > 0 && !l.is_test) {
+        bucket.cost_kes = Math.round((bucket.cost_kes + c) * 100) / 100;
+        if (l.channel === 'sms') {
+          smsExpenditureKes = Math.round((smsExpenditureKes + c) * 100) / 100;
+        }
+      }
     }
 
     const totalAttempted = totalSent + failed;
     const deliveryRatePct = totalAttempted > 0 ? Math.round((delivered / totalAttempted) * 1000) / 10 : 0;
+    const smsBucket = byChannel.sms;
+    const smsAttempted = smsBucket.sent + smsBucket.failed;
+    const smsSuccessRatePct = smsAttempted > 0 ? Math.round((smsBucket.delivered / smsAttempted) * 1000) / 10 : 0;
 
     return {
       total_sent: totalSent,
@@ -959,8 +1113,17 @@ class CentralNotificationRouter {
       delivery_rate_pct: deliveryRatePct,
       queued_count: this.queue.filter((q) => q.status === 'PENDING' || q.status === 'FAILED').length,
       dead_letter_count: this.deadLetterQueue.length,
+      sms_sent: smsBucket.sent,
+      sms_delivered: smsBucket.delivered,
+      sms_failed: smsBucket.failed,
+      sms_success_rate_pct: smsSuccessRatePct,
+      sms_expenditure_kes: smsExpenditureKes,
       by_channel: byChannel,
     };
+  }
+
+  public getQueueJobsSnapshot(): NotificationQueueJob[] {
+    return [...this.queue];
   }
 
   public async getProviderHealth(activeVerify = false): Promise<ProviderHealthSnapshot[]> {

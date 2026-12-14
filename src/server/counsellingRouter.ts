@@ -1554,10 +1554,13 @@ counsellingRouter.post('/api/counselling/bookings', (req: AuthedReq, res: Respon
 
   // Operational notification ONLY (zero clinical content!)
   dispatchNotification({
+    event_key: `therapy_new:${bookingCase.id}`,
     recipient_role: 'intake_counsellor',
     recipient_roles: ['intake_counsellor', 'intake_officer', 'clinical_counselling_manager', 'clinical_director'],
     pharmacy_id: facility_id,
     category: safeguarding_concern_on_booking ? 'urgent' : 'action_required',
+    priority_level: safeguarding_concern_on_booking ? 'CRITICAL' : 'HIGH',
+    module_category: 'Therapy',
     title: `Counselling Intake Request: ${bookingCase.booking_reference}`,
     message: `New counselling booking (${bookingCase.service_name}) received for ${bookingCase.client_code}. Current status: ${bookingCase.workflow_status}.`,
     action_label: 'Open Intake Queue',
@@ -1567,6 +1570,12 @@ counsellingRouter.post('/api/counselling/bookings', (req: AuthedReq, res: Respon
     entity_name: facility.name,
     notification_type: 'new_clinical_task',
     workflow_type: 'clinical_task',
+    sms_event: 'therapy_booking_new',
+    sms_payload: {
+      booking_ref: bookingCase.booking_reference,
+      service_name: bookingCase.service_name,
+    },
+    enable_escalation: true,
   });
 
   if (user.role === 'patient') {
@@ -2319,10 +2328,13 @@ counsellingRouter.post('/api/counselling/facilities/:facilityId/bookings/:bookin
 
   // Dispatch safe notification strictly to clinical management roles (never SuperAdmin / non-clinical admin, zero clinical detail!)
   dispatchNotification({
+    event_key: `therapy_intake_review:${booking.id}`,
     recipient_role: 'clinical_counselling_manager',
     recipient_roles: ['clinical_counselling_manager', 'clinical_director'],
     pharmacy_id: facilityId,
     category: isFlagged ? 'urgent' : 'action_required',
+    priority_level: isFlagged ? 'CRITICAL' : 'HIGH',
+    module_category: 'Therapy',
     title: isFlagged
       ? `Urgent Clinical Review Flag: ${booking.booking_reference}`
       : `Intake Completed: ${booking.booking_reference}`,
@@ -2334,6 +2346,12 @@ counsellingRouter.post('/api/counselling/facilities/:facilityId/bookings/:bookin
     entity_name: resolved.facility.name,
     notification_type: 'new_clinical_task',
     workflow_type: 'clinical_task',
+    sms_event: 'therapy_booking_new',
+    sms_payload: {
+      booking_ref: booking.booking_reference,
+      service_name: booking.service_name,
+    },
+    enable_escalation: true,
   });
 
   storageManager.saveImmediate();
@@ -2587,11 +2605,14 @@ counsellingRouter.post('/api/counselling/facilities/:facilityId/bookings/:bookin
   }
 
   dispatchNotification({
+    event_key: `therapy_assigned:${booking.id}:${prof.id}`,
     recipient_role: 'professional',
     recipient_user_id: prof.user_id,
     recipient_professional_id: prof.id,
     pharmacy_id: facilityId,
     category: 'action_required',
+    priority_level: 'HIGH',
+    module_category: 'Therapy',
     title: `Counselling Client Assigned: ${booking.booking_reference}`,
     message: `Case ${booking.booking_reference} (${booking.service_name}) has been assigned to you for ${booking.requested_date} at ${booking.requested_time}.`,
     action_label: 'Open Counselling Cases',
@@ -2601,6 +2622,12 @@ counsellingRouter.post('/api/counselling/facilities/:facilityId/bookings/:bookin
     entity_name: resolved.facility.name,
     notification_type: 'new_clinical_task',
     workflow_type: 'clinical_task',
+    sms_event: 'therapy_booking_new',
+    sms_payload: {
+      booking_ref: booking.booking_reference,
+      service_name: booking.service_name,
+    },
+    enable_escalation: true,
   });
 
   if (client?.linked_user_id || booking.booked_by_user_id) {

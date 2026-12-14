@@ -107,6 +107,67 @@ export const PharmacyComplianceAndReturns: React.FC<PharmacyComplianceAndReturns
     loadData();
   }, [pharmacyId]);
 
+  const applyPendingNotificationAction = React.useCallback(
+    (overridePayload?: any, loadedReturns?: ReturnRequest[]) => {
+      let payload = overridePayload;
+      if (!payload) {
+        try {
+          const raw = sessionStorage.getItem('afya_pending_notification_action');
+          if (raw) payload = JSON.parse(raw);
+        } catch {
+          // ignore
+        }
+      }
+      if (!payload || typeof payload !== 'object') return;
+      const target = String(payload.target_tab || '');
+      if (target && target !== 'compliance_returns') return;
+
+      const notifType = String(payload.notification_type || '');
+      const workflowType = String(payload.workflow_type || '');
+      const refId = String(payload.reference_id || payload.reference_number || '');
+      const isRefund =
+        notifType === 'refund_completed' ||
+        notifType === 'refund_initiated' ||
+        refId.startsWith('RFD-');
+      const isReturn =
+        workflowType === 'return_refund_resolution' ||
+        notifType === 'return_issue_submitted' ||
+        notifType === 'return_status_updated' ||
+        refId.startsWith('RET-') ||
+        target === 'compliance_returns';
+
+      if (!isRefund && !isReturn) return;
+      setSubTab(isRefund ? 'refunds' : 'returns');
+      if (!isRefund && refId) {
+        const listToSearch = loadedReturns || returns;
+        const matched = listToSearch.find((r) => r.id === refId || r.return_code === refId);
+        if (matched) setSelectedReturn(matched);
+      }
+
+      try {
+        sessionStorage.removeItem('afya_pending_notification_action');
+      } catch {
+        // ignore
+      }
+    },
+    [returns]
+  );
+
+  useEffect(() => {
+    if (!loading) {
+      applyPendingNotificationAction(undefined, returns);
+    }
+  }, [loading, returns.length]);
+
+  useEffect(() => {
+    const onOpenTask = (ev: Event) => {
+      const customEv = ev as CustomEvent;
+      applyPendingNotificationAction(customEv.detail, returns);
+    };
+    window.addEventListener('afya-open-notification-task', onOpenTask);
+    return () => window.removeEventListener('afya-open-notification-task', onOpenTask);
+  }, [applyPendingNotificationAction, returns]);
+
   const handleSaveProfile = async (submitForReview: boolean) => {
     if (!pharmacyId) return;
     setSaving(true);
@@ -604,6 +665,24 @@ export const PharmacyComplianceAndReturns: React.FC<PharmacyComplianceAndReturns
                           </div>
                         ))}
                       </div>
+
+                      {ret.support_email_dispatches && ret.support_email_dispatches.length > 0 && (
+                        <div className="p-2.5 bg-sky-50 border border-sky-200 rounded-lg space-y-1">
+                          <div className="text-[11px] font-bold text-sky-900">
+                            Klinik Support Follow-Up Dossier ({ret.support_email_dispatches.length} updates sent to support@klinik.co.ke)
+                          </div>
+                          <div className="space-y-1 max-h-24 overflow-y-auto">
+                            {ret.support_email_dispatches.map((em) => (
+                              <div key={em.id} className="text-[10px] text-sky-950 flex items-center justify-between gap-2 bg-white/80 px-2 py-1 rounded border border-sky-100">
+                                <span className="truncate">{em.stage}</span>
+                                <span className="font-mono uppercase shrink-0 px-1.5 py-0.5 rounded bg-sky-100 text-sky-900">
+                                  {em.status}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
                       <div className="flex gap-2">
                         <input

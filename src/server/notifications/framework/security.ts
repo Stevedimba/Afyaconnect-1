@@ -165,6 +165,18 @@ export function validateNonClinicalEmailPayload(
   return { allowed: true };
 }
 
+export function normalizeKenyanPhone(rawPhone: unknown): {
+  ok: boolean;
+  e164?: string;
+  reason?: string;
+} {
+  const digits = normalizeKenyanPhone254(typeof rawPhone === 'string' ? rawPhone : String(rawPhone || ''));
+  if (/^254[17]\d{8}$/.test(digits)) {
+    return { ok: true, e164: digits };
+  }
+  return { ok: false, reason: 'Invalid Kenyan mobile number (expected 2547XXXXXXXX or 2541XXXXXXXX).' };
+}
+
 export function maskRecipient(channel: NotificationChannelType, recipient: string): string {
   const raw = String(recipient || '').trim();
   if (!raw) return '***';

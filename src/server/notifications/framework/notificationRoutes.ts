@@ -15,6 +15,13 @@ import {
 } from './providers';
 import type { NotificationChannelType, NotificationProfileType } from './types';
 import type { UserSession } from '../../../types';
+import {
+  getEscalationLogs,
+  getEscalationRules,
+  getNotificationKPIs,
+  listAllFacilityNotificationSettings,
+  updateEscalationRules,
+} from '../notificationEngine';
 
 function getActor(req: Request): UserSession | undefined {
   return (req as any).user as UserSession | undefined;
@@ -40,12 +47,14 @@ notificationFrameworkRouter.get('/api/superadmin/notifications/overview', async 
   const activeVerify = req.query.verify === 'true';
   const [providers] = await Promise.all([notificationRouter.getProviderHealth(activeVerify)]);
   const metrics = notificationRouter.getMetrics(period);
+  const kpis = getNotificationKPIs(period);
   const catalogCounts = getAllCatalogCounts();
   const cfg = getNotificationConfig();
 
   return res.json({
     success: true,
     metrics,
+    kpis,
     providers,
     catalog_counts: catalogCounts,
     sender_config: {
@@ -56,6 +65,85 @@ notificationFrameworkRouter.get('/api/superadmin/notifications/overview', async 
       sms_primary_provider: 'MobileSasa',
       sms_sender_id: cfg.mobileSasaSenderId,
     },
+  });
+});
+
+notificationFrameworkRouter.get('/api/superadmin/notifications/analytics', async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const period = (String(req.query.period || 'all') as 'today' | '7d' | '30d' | 'all');
+  const [providers] = await Promise.all([notificationRouter.getProviderHealth(false)]);
+  const metrics = notificationRouter.getMetrics(period);
+  const kpis = getNotificationKPIs(period);
+  const escalationRules = getEscalationRules();
+  const escalationLogs = getEscalationLogs({ limit: 50 });
+  const queueJobs = notificationRouter.getQueueJobsSnapshot();
+  return res.json({
+    success: true,
+    period,
+    metrics,
+    kpis,
+    providers,
+    escalation_rules: escalationRules,
+    escalation_logs: escalationLogs,
+    queue_jobs: queueJobs.slice(0, 50),
+    dead_letter_jobs: notificationRouter.getDeadLetterJobs().slice(0, 50),
+  });
+});
+
+notificationFrameworkRouter.get('/api/superadmin/notifications/escalation-rules', (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  return res.json({
+    success: true,
+    rules: getEscalationRules(),
+    recent_escalations: getEscalationLogs({ limit: 50 }),
+  });
+});
+
+notificationFrameworkRouter.put('/api/superadmin/notifications/escalation-rules', (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const rules = Array.isArray(req.body?.rules) ? req.body.rules : null;
+  if (!rules) {
+    return res.status(400).json({ error: 'Array "rules" is required.' });
+  }
+  const updated = updateEscalationRules(rules, actor);
+  return res.json({ success: true, rules: updated });
+});
+
+notificationFrameworkRouter.get('/api/superadmin/notifications/facility-settings', (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  return res.json({
+    success: true,
+    facilities: listAllFacilityNotificationSettings(),
+  });
+});
+
+notificationFrameworkRouter.get('/api/superadmin/notifications/audit-logs', (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const escalationLogs = getEscalationLogs({ limit: 100 });
+  const deliveryFailures = notificationRouter
+    .getLogs({ status: 'FAILED', period: '30d' })
+    .slice(0, 100);
+  const deadLetters = notificationRouter.getDeadLetterJobs().slice(0, 50);
+  return res.json({
+    success: true,
+    escalation_logs: escalationLogs,
+    delivery_failures: deliveryFailures,
+    dead_letter_jobs: deadLetters,
   });
 });
 
@@ -122,6 +210,64 @@ notificationFrameworkRouter.patch('/api/superadmin/notifications/templates/:id',
     return res.status(400).json({ error: 'Boolean "is_active" field is required.' });
   }
   const out = notificationRouter.toggleTemplate(String(req.params.id || ''), is_active);
+  if (!out.ok) {
+    return res.status(out.statusCode || 400).json({ error: out.error });
+  }
+  return res.json({ success: true, template: out.template });
+});
+
+notificationFrameworkRouter.post('/api/superadmin/notifications/templates', (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const body = req.body || {};
+  if (!body.event_key || !body.channel || !body.name) {
+    return res.status(400).json({ error: '"event_key", "channel", and "name" are required.' });
+  }
+  const out = notificationRouter.upsertTemplate({
+    event_key: String(body.event_key),
+    profile_type: body.profile_type,
+    channel: body.channel,
+    category: body.category,
+    priority: body.priority,
+    name: String(body.name),
+    description: body.description ? String(body.description) : undefined,
+    subject_template: body.subject_template ? String(body.subject_template) : undefined,
+    template_content: body.template_content ? String(body.template_content) : undefined,
+    required_vars: Array.isArray(body.required_vars) ? body.required_vars.map(String) : undefined,
+    is_active: typeof body.is_active === 'boolean' ? body.is_active : true,
+  });
+  if (!out.ok) {
+    return res.status(out.statusCode || 400).json({ error: out.error });
+  }
+  return res.status(201).json({ success: true, template: out.template });
+});
+
+notificationFrameworkRouter.put('/api/superadmin/notifications/templates/:id', (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const body = req.body || {};
+  const existing = notificationRouter.listTemplates().find((t) => t.id === String(req.params.id || ''));
+  if (!existing && !body.event_key) {
+    return res.status(404).json({ error: 'Template not found.' });
+  }
+  const out = notificationRouter.upsertTemplate({
+    id: String(req.params.id || ''),
+    event_key: String(body.event_key || existing?.event_key || ''),
+    profile_type: body.profile_type || existing?.profile_type,
+    channel: (body.channel || existing?.channel || 'sms') as NotificationChannelType,
+    category: body.category || existing?.category,
+    priority: body.priority || existing?.priority,
+    name: String(body.name || existing?.name || 'Template'),
+    description: body.description !== undefined ? String(body.description) : existing?.description,
+    subject_template: body.subject_template !== undefined ? String(body.subject_template) : existing?.subject_template,
+    template_content: body.template_content !== undefined ? String(body.template_content) : existing?.template_content,
+    required_vars: Array.isArray(body.required_vars) ? body.required_vars.map(String) : existing?.required_vars,
+    is_active: typeof body.is_active === 'boolean' ? body.is_active : existing?.is_active,
+  });
   if (!out.ok) {
     return res.status(out.statusCode || 400).json({ error: out.error });
   }
@@ -403,7 +549,7 @@ notificationFrameworkRouter.post('/api/webhooks/notifications/resend', (req: Req
   return res.json({ received: true });
 });
 
-notificationFrameworkRouter.post('/api/webhooks/notifications/mobilesasa', (req: Request, res: Response) => {
+function handleMobileSasaWebhook(req: Request, res: Response) {
   const rawBody = getRawBodyForWebhook(req);
   const sigCheck = verifyMobileSasaWebhookSignature(rawBody, req.headers);
   if (!sigCheck.valid) {
@@ -425,7 +571,10 @@ notificationFrameworkRouter.post('/api/webhooks/notifications/mobilesasa', (req:
     errorMessage: req.body?.failureReason || req.body?.reason,
   });
   return res.json({ received: true });
-});
+}
+
+notificationFrameworkRouter.post('/api/webhooks/notifications/mobilesasa', handleMobileSasaWebhook);
+notificationFrameworkRouter.post('/api/webhooks/mobilesasa', handleMobileSasaWebhook);
 
 // Meta WhatsApp verification challenge + signed webhook handler
 notificationFrameworkRouter.get('/api/webhooks/notifications/whatsapp', (req: Request, res: Response) => {

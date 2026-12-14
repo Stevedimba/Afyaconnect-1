@@ -261,6 +261,11 @@ export type NotificationType =
   | 'stock_intelligence_alert'
   | 'manual_mpesa_verification'
   | 'manual_mpesa_amount_mismatch'
+  | 'payment_failed'
+  | 'return_issue_submitted'
+  | 'return_status_updated'
+  | 'refund_initiated'
+  | 'refund_completed'
   | 'system_info';
 
 export type NotificationWorkflowType =
@@ -276,6 +281,7 @@ export type NotificationWorkflowType =
   | 'payment_verification'
   | 'withdrawal_approval'
   | 'executive_reporting'
+  | 'return_refund_resolution'
   | 'governance_info';
 
 export interface NotificationAuditEntry {
@@ -345,6 +351,98 @@ export interface InAppNotification {
   actioned_by_id?: string;
   actioned_by_name?: string;
   audit_trail?: NotificationAuditEntry[];
+  // Centralized Notification & Escalation Framework extensions
+  priority_level?: 'CRITICAL' | 'HIGH' | 'NORMAL' | 'LOW';
+  module_category?: 'Consultations' | 'Pharmacy' | 'Therapy' | 'Payments' | 'System Alerts';
+  related_entity_type?: string;
+  related_entity_id?: string;
+  action_url?: string;
+  read_at?: string;
+  dismissed_at?: string;
+  dismissed_by_id?: string;
+  escalated_level?: number;
+  escalated_at?: string;
+  next_escalation_at?: string;
+  sms_sent?: boolean;
+  sms_status?: string;
+  idempotency_key?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export type NotificationModuleCategory =
+  | 'Consultations'
+  | 'Pharmacy'
+  | 'Therapy'
+  | 'Payments'
+  | 'System Alerts';
+
+export type CentralizedNotificationPriority = 'CRITICAL' | 'HIGH' | 'NORMAL' | 'LOW';
+
+export interface FacilityNotificationSettings {
+  facility_id: string;
+  facility_name?: string;
+  sms_enabled: boolean;
+  in_app_enabled: boolean;
+  sound_alert_enabled: boolean;
+  primary_contact_user_id?: string;
+  primary_contact_name?: string;
+  primary_contact_phone?: string;
+  primary_contact_email?: string;
+  secondary_contact_user_id?: string;
+  secondary_contact_name?: string;
+  secondary_contact_phone?: string;
+  secondary_contact_email?: string;
+  sms_recipient_phones: string[];
+  in_app_recipient_user_ids: string[];
+  category_toggles: Record<NotificationModuleCategory, { in_app: boolean; sms: boolean }>;
+  per_doctor_preferences: Record<string, { in_app: boolean; sms: boolean; phone?: string }>;
+  escalation_override?: {
+    enabled: boolean;
+    reminder_minutes: number;
+    secondary_minutes: number;
+    admin_escalation_minutes: number;
+  };
+  updated_at: string;
+  updated_by_id?: string;
+}
+
+export interface NotificationEscalationRule {
+  id: string;
+  name: string;
+  event_category: NotificationModuleCategory | 'ALL';
+  priority_filter: 'ALL' | 'CRITICAL' | 'HIGH';
+  reminder_minutes: number;
+  secondary_minutes: number;
+  admin_escalation_minutes: number;
+  max_escalations: number;
+  sms_on_escalation: boolean;
+  is_active: boolean;
+  updated_at: string;
+  updated_by_id?: string;
+}
+
+export interface NotificationEscalationLog {
+  id: string;
+  notification_id: string;
+  facility_id?: string;
+  event_key?: string;
+  reference_number?: string;
+  escalation_level: number;
+  target_role: string;
+  target_user_id?: string;
+  target_phone_masked?: string;
+  channel: 'in_app' | 'sms' | 'in_app+sms';
+  reason: string;
+  sms_log_id?: string;
+  created_at: string;
+}
+
+export interface UserNotificationPreference {
+  user_id: string;
+  sound_enabled: boolean;
+  banner_enabled: boolean;
+  in_app_categories: Record<string, boolean>;
+  updated_at: string;
 }
 
 export interface PlatformPaymentConfig {
@@ -3558,10 +3656,22 @@ export interface ReturnThreadMessage {
   timestamp: string;
 }
 
+export interface ReturnSupportEmailDispatch {
+  id: string;
+  stage: string;
+  recipient: string;
+  status: string;
+  provider_message_id?: string;
+  error?: string;
+  sent_at: string;
+  summary: string;
+}
+
 export interface ReturnRequest {
   id: string;
   return_code: string;
   order_id: string;
+  order_number?: string;
   order_type: 'otc' | 'prescription_ticket';
   customer_id: string;
   customer_name: string;
@@ -3587,10 +3697,13 @@ export interface ReturnRequest {
   status: ReturnRequestStatus;
   requested_resolution: 'refund' | 'replacement' | 'cancellation' | 'investigation';
   requested_refund_kes?: number;
+  original_payment_method?: string;
+  original_payment_ref?: string;
   pharmacy_response?: string;
   rejection_reason?: string;
   escalation_reason?: string;
   resolution_notes?: string;
+  support_email_dispatches?: ReturnSupportEmailDispatch[];
   thread: ReturnThreadMessage[];
   created_at: string;
   updated_at: string;

@@ -78,16 +78,25 @@ export class SasaPayService {
     const clientId = process.env.SASAPAY_CLIENT_ID || 'sasa_client_afya_sandbox';
     const clientSecret = process.env.SASAPAY_CLIENT_SECRET || 'sasa_secret_afya_sandbox_key_99812';
     const merchantCode = process.env.SASAPAY_MERCHANT_CODE || '600980';
-    const channel = (process.env.SASAPAY_COLLECTION_CHANNEL || '63902') as SasaPayChannelCode;
-    const callbackUrl = process.env.SASAPAY_CALLBACK_URL || '/api/payments/sasapay/callback';
-    const baseUrl =
+    const channel = (
+      process.env.SASAPAY_NETWORK_CODE ||
+      process.env.SASAPAY_COLLECTION_CHANNEL ||
+      '63902'
+    ) as SasaPayChannelCode;
+    const callbackUrl = process.env.SASAPAY_CALLBACK_URL || 'https://afyaconnect.co.ke/api/payments/sasapay/callback';
+    const rawBaseUrl =
+      process.env.SASAPAY_BASE_URL ||
       process.env.SASAPAY_API_BASE_URL ||
       (env === 'PRODUCTION' ? 'https://api.sasapay.app' : 'https://sandbox.sasapay.app');
+    const prefixedBaseUrl = /^https?:\/\//i.test(rawBaseUrl.trim())
+      ? rawBaseUrl.trim()
+      : `https://${rawBaseUrl.trim()}`;
+    const baseUrl = prefixedBaseUrl.replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
 
     this.isLiveCredentialsConfigured = Boolean(
       process.env.SASAPAY_CLIENT_ID &&
         process.env.SASAPAY_CLIENT_SECRET &&
-        !process.env.SASAPAY_CLIENT_ID.includes('sandbox')
+        process.env.SASAPAY_CLIENT_ID !== 'sasa_client_afya_sandbox'
     );
 
     this.config = {
@@ -154,6 +163,12 @@ export class SasaPayService {
   public async getAccessToken(): Promise<string> {
     const now = Date.now();
     if (this.cachedToken && this.tokenExpiresAt > now + 60 * 1000) {
+      return this.cachedToken;
+    }
+
+    if (!this.isLiveCredentialsConfigured) {
+      this.cachedToken = `sandbox_mock_token_${now}`;
+      this.tokenExpiresAt = now + 3600 * 1000;
       return this.cachedToken;
     }
 
@@ -225,7 +240,7 @@ export class SasaPayService {
       MerchantCode: merchantCode,
       NetworkCode: payload.networkCode,
       PhoneNumber: normalizedPhone,
-      Amount: payload.amount,
+      Amount: Number(payload.amount).toFixed(2),
       Currency: currency,
       AccountReference: payload.accountReference,
       TransactionDesc: payload.transactionDesc,
@@ -234,7 +249,7 @@ export class SasaPayService {
 
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      const timeoutId = setTimeout(() => controller.abort(), 12000);
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -249,12 +264,23 @@ export class SasaPayService {
 
       clearTimeout(timeoutId);
 
-      if (res.ok) {
-        const json = await res.json();
+      const json: any = await res.json().catch(() => ({}));
+      if (res.ok && json?.status !== false) {
         return json;
       }
-    } catch (networkErr) {
-      // In sandbox mode fallback to deterministic simulator
+      if (this.isLiveCredentialsConfigured) {
+        const errMsg =
+          json?.detail ||
+          json?.message ||
+          json?.response_description ||
+          `SasaPay STK Push failed (HTTP ${res.status}).`;
+        throw new Error(errMsg);
+      }
+    } catch (networkErr: any) {
+      if (this.isLiveCredentialsConfigured) {
+        throw new Error(networkErr?.message || 'Failed to initiate SasaPay STK Push.');
+      }
+      // In sandbox mode without live creds fallback to deterministic simulator
     }
 
     // Sandbox simulated response following official SasaPay C2B schema

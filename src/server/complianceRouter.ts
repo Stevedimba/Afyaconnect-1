@@ -74,6 +74,12 @@ import {
   generatePatientDataExportPdfBuffer,
   generateSignedProviderDpaPdfBuffer,
 } from './compliance/DataProtectionPdfService.ts';
+import {
+  dispatchNotification,
+  getFacilityNotificationSettings,
+  syncNotificationLifecycle,
+} from './notifications/notificationEngine.ts';
+import { getNotificationConfig, notificationRouter } from './notifications/framework/index.ts';
 
 export const complianceRouter = express.Router();
 
@@ -213,6 +219,162 @@ function addComplianceNotification(input: Omit<ComplianceNotification, 'id' | 'i
     db.complianceNotifications!.length = 300;
   }
   return notif;
+}
+
+function getSupportOpsEmail(): string {
+  return (
+    process.env.KLINIK_SUPPORT_EMAIL ||
+    getNotificationConfig().mailReplyTo ||
+    'support@klinik.co.ke'
+  ).trim();
+}
+
+function resolveReturnOrderMeta(rr: ReturnRequest, refundTx?: RefundTransaction) {
+  const db = getCollections();
+  const otcOrder = (db.customerOrders || []).find(
+    (o) => o.id === rr.order_id || o.order_number === rr.order_id
+  );
+  const rxTicket = (db.prescriptionTickets || []).find(
+    (t) => t.id === rr.order_id || t.ticket_number === rr.order_id
+  );
+  const orderNumber =
+    rr.order_number ||
+    otcOrder?.order_number ||
+    rxTicket?.ticket_number ||
+    rr.order_id;
+  const originalPaymentMethod =
+    rr.original_payment_method ||
+    otcOrder?.payment_method ||
+    (rxTicket as any)?.payment_method ||
+    'Recorded at checkout';
+  const originalTxRef =
+    refundTx?.original_tx_ref ||
+    rr.original_payment_ref ||
+    otcOrder?.mpesa_code ||
+    otcOrder?.payment_reference ||
+    (rxTicket as any)?.mpesa_code ||
+    (rxTicket as any)?.payment_reference ||
+    'Pending verification';
+  const paymentChannelLabel = refundTx
+    ? `${refundTx.payment_recipient_type} (${refundTx.payment_channel})`
+    : String(originalPaymentMethod);
+  return {
+    orderNumber,
+    originalPaymentMethod,
+    originalTxRef,
+    paymentChannelLabel,
+  };
+}
+
+function dispatchReturnSupportDocumentationEmail(params: {
+  rr: ReturnRequest;
+  stageLabel: string;
+  summaryNotes: string;
+  nextAction: string;
+  priority?: 'CRITICAL' | 'HIGH' | 'NORMAL';
+  refundTx?: RefundTransaction;
+  alsoEmailFacility?: boolean;
+}) {
+  const { rr, stageLabel, summaryNotes, nextAction, priority = 'HIGH', refundTx, alsoEmailFacility } = params;
+  const db = getCollections();
+  const cfg = getNotificationConfig();
+  const supportEmail = getSupportOpsEmail();
+  const meta = resolveReturnOrderMeta(rr, refundTx);
+  const refundKes = Number(refundTx?.refund_amount_kes ?? rr.requested_refund_kes ?? 0);
+  const nowIso = new Date().toISOString();
+  const dispatchId = `remail-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+
+  if (!rr.support_email_dispatches) rr.support_email_dispatches = [];
+  const logEntry = {
+    id: dispatchId,
+    stage: stageLabel,
+    recipient: supportEmail,
+    status: 'QUEUED',
+    sent_at: nowIso,
+    summary: summaryNotes.slice(0, 240),
+  };
+  rr.support_email_dispatches.unshift(logEntry);
+
+  const payload = {
+    case_code: rr.return_code,
+    stage_label: stageLabel,
+    order_ref: meta.orderNumber,
+    facility_name: rr.pharmacy_name,
+    customer_name: rr.customer_name || 'Customer',
+    customer_phone: rr.customer_phone || 'Not provided',
+    category_label: rr.category.replace(/_/g, ' ').toUpperCase(),
+    resolution_requested: String(rr.requested_resolution || 'refund').toUpperCase(),
+    refund_amount_kes: refundKes.toLocaleString(),
+    payment_channel_label: meta.paymentChannelLabel,
+    original_tx_ref: meta.originalTxRef,
+    within_48h_label: rr.within_48_hours ? 'Within 48h window' : 'After 48h (Statutory CPA rights preserved)',
+    summary_notes: summaryNotes,
+    next_action: nextAction,
+    audit_timestamp: nowIso,
+    portal_url: `${cfg.appBaseUrl}/?tab=legal_compliance`,
+  };
+
+  void notificationRouter
+    .sendNotification({
+      facilityId: rr.pharmacy_id,
+      role: 'superadmin',
+      profileType: 'global',
+      event: 'return_issue_support_case',
+      category: 'transactional',
+      priority,
+      channel: 'email',
+      recipient: supportEmail,
+      payload,
+      queueRetryOnFailure: true,
+      skipRateLimit: true,
+    })
+    .then((result) => {
+      logEntry.status = result.ok ? result.status : result.code || result.status || 'FAILED';
+      (logEntry as any).provider_message_id = result.providerMessageId;
+      if (!result.ok && result.error) {
+        (logEntry as any).error = result.error;
+      }
+      storageManager.scheduleSave();
+    })
+    .catch((err: any) => {
+      logEntry.status = 'FAILED';
+      (logEntry as any).error = err?.message || 'Support email dispatch failed';
+      storageManager.scheduleSave();
+    });
+
+  if (alsoEmailFacility) {
+    const pharmacy = db.pharmacies.find((p) => p.id === rr.pharmacy_id);
+    const facSettings = getFacilityNotificationSettings(rr.pharmacy_id);
+    const facilityEmail = (facSettings?.primary_contact_email || pharmacy?.email || '').trim();
+    if (facilityEmail && facilityEmail.includes('@') && facilityEmail.toLowerCase() !== supportEmail.toLowerCase()) {
+      void notificationRouter
+        .sendNotification({
+          facilityId: rr.pharmacy_id,
+          role: 'admin',
+          profileType: 'facility',
+          event: 'return_issue_facility_alert',
+          category: 'transactional',
+          priority,
+          channel: 'email',
+          recipient: facilityEmail,
+          payload: {
+            admin_name: facSettings?.primary_contact_name || `${rr.pharmacy_name} Administrator`,
+            facility_name: rr.pharmacy_name,
+            case_code: rr.return_code,
+            order_ref: meta.orderNumber,
+            category_label: rr.category.replace(/_/g, ' ').toUpperCase(),
+            resolution_requested: String(rr.requested_resolution || 'refund').toUpperCase(),
+            refund_amount_kes: refundKes.toLocaleString(),
+            summary_notes: summaryNotes,
+            portal_url: `${cfg.appBaseUrl}/?tab=compliance_returns`,
+            target_facility_id: rr.pharmacy_id,
+          },
+          queueRetryOnFailure: true,
+          skipRateLimit: true,
+        })
+        .catch(() => {});
+    }
+  }
 }
 
 function renderVersionWithSettings(version: LegalDocumentVersion, settings: ComplianceSettings): LegalDocumentVersion {
@@ -1223,10 +1385,22 @@ complianceRouter.post('/api/returns', (req: AuthedReq, res: Response) => {
     }
   }
 
+  const orderNumber =
+    otcOrder?.order_number || rxTicket?.ticket_number || target.id;
+  const originalPaymentMethod =
+    otcOrder?.payment_method || (rxTicket as any)?.payment_method || 'Recorded at checkout';
+  const originalPaymentRef =
+    otcOrder?.mpesa_code ||
+    otcOrder?.payment_reference ||
+    (rxTicket as any)?.mpesa_code ||
+    (rxTicket as any)?.payment_reference ||
+    undefined;
+
   const returnReq: ReturnRequest = {
     id: returnId,
     return_code: returnId,
     order_id: target.id,
+    order_number: orderNumber,
     order_type: rxTicket ? 'prescription_ticket' : order_type,
     customer_id: target.customer_id,
     customer_name: (target as any).customer_name || user.name,
@@ -1249,6 +1423,9 @@ complianceRouter.post('/api/returns', (req: AuthedReq, res: Response) => {
       requested_refund_kes !== undefined
         ? Number(requested_refund_kes)
         : (otcOrder?.total_amount ?? otcOrder?.total_kes ?? rxTicket?.quotation?.grand_total_kes ?? 0),
+    original_payment_method: originalPaymentMethod,
+    original_payment_ref: originalPaymentRef,
+    support_email_dispatches: [],
     thread: [
       {
         id: `rthread-${Date.now()}`,
@@ -1270,7 +1447,7 @@ complianceRouter.post('/api/returns', (req: AuthedReq, res: Response) => {
     { id: user.id, name: user.name, role: user.role },
     isQualityIncident ? 'MEDICINE_BATCH_QUARANTINED' : 'RETURN_REQUEST_SUBMITTED',
     isQualityIncident ? 'high' : 'info',
-    `${returnId} submitted for order ${target.id} (${category}). Quarantine locked ${quarantinedIds.length} inventory batch(es).`,
+    `${returnId} submitted for order ${orderNumber} (${category}). Quarantine locked ${quarantinedIds.length} inventory batch(es). Support notified at ${getSupportOpsEmail()}.`,
     req.ip || '127.0.0.1'
   );
 
@@ -1282,21 +1459,133 @@ complianceRouter.post('/api/returns', (req: AuthedReq, res: Response) => {
     title: isQualityIncident
       ? `URGENT Medicine Quality / Quarantine Alert: ${returnId}`
       : `New Return / Cancellation Request: ${returnId}`,
-    message: `Customer submitted ${category.replace(/_/g, ' ')} on ${target.id}. ${quarantinedIds.length > 0 ? `${quarantinedIds.length} batch(es) locked in quarantine.` : ''}`,
+    message: `Customer submitted ${category.replace(/_/g, ' ')} on ${orderNumber} (Resolution: ${requested_resolution}). ${quarantinedIds.length > 0 ? `${quarantinedIds.length} batch(es) locked in quarantine.` : ''}`,
     reference_id: returnId,
   });
 
-  if (isQualityIncident) {
-    addComplianceNotification({
-      recipient_role: 'superadmin',
-      pharmacy_id: target.pharmacy_id,
-      category: 'medicine_quarantine',
-      severity: 'urgent',
-      title: `Platform Medicine Quality Incident: ${returnId}`,
-      message: `${pharmacyName} order ${target.id} flagged for ${category.replace(/_/g, ' ')}.`,
-      reference_id: returnId,
-    });
-  }
+  // Always notify SuperAdmin compliance register for ALL customer return/refund/cancellation/quality cases
+  addComplianceNotification({
+    recipient_role: 'superadmin',
+    pharmacy_id: target.pharmacy_id,
+    category: isQualityIncident ? 'medicine_quarantine' : 'return_complaint',
+    severity: isQualityIncident ? 'urgent' : 'warning',
+    title: isQualityIncident
+      ? `Platform Medicine Quality Incident: ${returnId}`
+      : `New Customer Return / Refund Issue: ${returnId} (${orderNumber})`,
+    message: `${pharmacyName} · Order ${orderNumber} flagged for ${category.replace(/_/g, ' ')} (Requested: ${requested_resolution}, KES ${Number(returnReq.requested_refund_kes || 0).toLocaleString()}).`,
+    reference_id: returnId,
+  });
+
+  // 1. Real-time Centralized Notification + Bell + Banner + SMS to Facility / Pharmacy Admin
+  dispatchNotification({
+    event_key: `return_facility:${returnId}`,
+    recipient_role: 'admin',
+    recipient_roles: [
+      'admin',
+      'pharmacist',
+      'pharmTech',
+      'centre_owner',
+      'centre_admin',
+      'clinical_director',
+      'cashier',
+      'centre_finance_officer',
+    ],
+    pharmacy_id: target.pharmacy_id,
+    category: isQualityIncident ? 'urgent' : 'action_required',
+    priority: isQualityIncident ? 'urgent' : 'pending_review',
+    priority_level: isQualityIncident ? 'CRITICAL' : 'HIGH',
+    module_category: 'Pharmacy',
+    notification_type: 'return_issue_submitted',
+    workflow_type: 'return_refund_resolution',
+    title: isQualityIncident
+      ? `URGENT Quality/Return Alert: ${returnId} (${orderNumber})`
+      : `New Return / Issue Request: ${returnId} (${orderNumber})`,
+    message: `${returnReq.customer_name} requested ${requested_resolution} for ${category.replace(/_/g, ' ')} on ${orderNumber} (KES ${Number(returnReq.requested_refund_kes || 0).toLocaleString()}).`,
+    reference_id: returnId,
+    reference_number: returnId,
+    related_entity_type: 'return_request',
+    related_entity_id: returnId,
+    entity_name: pharmacyName,
+    primary_owner_role: 'Facility / Pharmacy Administrator',
+    escalation_role: 'SuperAdmin & Klinik Support',
+    required_action: 'Review issue, respond to customer, and approve refund or replacement',
+    action_label: 'Manage Return →',
+    target_tab: 'compliance_returns',
+    sms_event: 'return_request_submitted',
+    sms_payload: {
+      return_code: returnId,
+      order_ref: orderNumber,
+      category_label: category.replace(/_/g, ' '),
+      facility_name: pharmacyName,
+    },
+    enable_escalation: true,
+    metadata: {
+      compliance_subtab: 'returns',
+      order_id: target.id,
+      order_number: orderNumber,
+      category,
+      requested_resolution,
+      requested_refund_kes: returnReq.requested_refund_kes,
+    },
+    actor: { id: user.id, name: user.name, role: user.role },
+  });
+
+  // 2. Real-time Centralized Notification + Bell + Banner to SuperAdmin & Finance Officer
+  dispatchNotification({
+    event_key: `return_superadmin:${returnId}`,
+    recipient_role: 'superadmin',
+    recipient_roles: ['superadmin', 'finance_officer'],
+    pharmacy_id: target.pharmacy_id,
+    category: isQualityIncident ? 'urgent' : 'action_required',
+    priority: isQualityIncident ? 'urgent' : 'pending_review',
+    priority_level: isQualityIncident ? 'CRITICAL' : 'HIGH',
+    module_category: 'System Alerts',
+    notification_type: 'return_issue_submitted',
+    workflow_type: 'return_refund_resolution',
+    title: isQualityIncident
+      ? `Quality & Return Alert: ${returnId} — ${pharmacyName}`
+      : `Return / Issue Submitted: ${returnId} — ${pharmacyName}`,
+    message: `Order ${orderNumber} · ${category.replace(/_/g, ' ')} · Requested: ${requested_resolution} (KES ${Number(returnReq.requested_refund_kes || 0).toLocaleString()}). Support notified at ${getSupportOpsEmail()}.`,
+    reference_id: returnId,
+    reference_number: returnId,
+    related_entity_type: 'return_request',
+    related_entity_id: returnId,
+    entity_name: pharmacyName,
+    primary_owner_role: 'Klinik Support & Compliance',
+    required_action: 'Monitor facility review and track approved refund through final payout confirmation',
+    action_label: 'Inspect Case →',
+    target_tab: 'legal_compliance',
+    disable_sms: true,
+    enable_escalation: false,
+    metadata: {
+      compliance_subtab: 'returns',
+      order_id: target.id,
+      order_number: orderNumber,
+      category,
+      requested_resolution,
+      requested_refund_kes: returnReq.requested_refund_kes,
+    },
+    actor: { id: user.id, name: user.name, role: user.role },
+  });
+
+  // 3. Threaded Email Notification to support@klinik.co.ke (+ Facility Admin Email) for follow-up to conclusion
+  dispatchReturnSupportDocumentationEmail({
+    rr: returnReq,
+    stageLabel: isQualityIncident
+      ? 'NEW QUALITY & RETURN CASE SUBMITTED (Batch Quarantined)'
+      : 'NEW RETURN / ISSUE SUBMITTED',
+    summaryNotes: [
+      `Customer Description: ${description.trim()}`,
+      evidence_names && evidence_names.length > 0 ? `Evidence Attached: ${evidence_names.join(', ')}` : 'Evidence Attached: None',
+      quarantinedIds.length > 0 ? `Quarantined Inventory IDs: ${quarantinedIds.join(', ')}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    nextAction:
+      'Klinik Support: Track facility review within SLA. Once facility approves refund or replacement, follow up until refund payout reference is confirmed and case is marked RESOLVED.',
+    priority: isQualityIncident ? 'CRITICAL' : 'HIGH',
+    alsoEmailFacility: true,
+  });
 
   storageManager.saveImmediate();
   res.status(201).json({ success: true, returnRequest: returnReq });
@@ -1313,7 +1602,12 @@ complianceRouter.get('/api/returns/my', (req: AuthedReq, res: Response) => {
 
 complianceRouter.get('/api/pharmacy/returns', (req: AuthedReq, res: Response) => {
   const user = resolveAuthenticatedUser(req);
-  if (!user || !['admin', 'pharmacist', 'pharmTech', 'superadmin'].includes(user.role)) {
+  if (
+    !user ||
+    !['admin', 'pharmacist', 'pharmTech', 'centre_owner', 'centre_admin', 'clinical_director', 'superadmin'].includes(
+      user.role
+    )
+  ) {
     return res.status(403).json({ error: 'Forbidden.' });
   }
   const db = getCollections();
@@ -1362,14 +1656,82 @@ complianceRouter.post('/api/returns/:id/reply', (req: AuthedReq, res: Response) 
     timestamp: now,
   });
   rr.updated_at = now;
+
+  if (user.role === 'patient') {
+    dispatchNotification({
+      event_key: `return_facility:${rr.id}`,
+      recipient_role: 'admin',
+      recipient_roles: ['admin', 'pharmacist', 'pharmTech', 'centre_owner', 'centre_admin'],
+      pharmacy_id: rr.pharmacy_id,
+      category: 'action_required',
+      priority: 'pending_review',
+      priority_level: 'HIGH',
+      module_category: 'Pharmacy',
+      notification_type: 'return_status_updated',
+      workflow_type: 'return_refund_resolution',
+      title: `Customer Reply on Return ${rr.return_code}`,
+      message: `${user.name}: "${message.trim().slice(0, 140)}"`,
+      reference_id: rr.id,
+      reference_number: rr.return_code,
+      entity_name: rr.pharmacy_name,
+      target_tab: 'compliance_returns',
+      disable_sms: true,
+      metadata: { compliance_subtab: 'returns', return_id: rr.id },
+      actor: { id: user.id, name: user.name, role: user.role },
+    });
+  } else if (user.role !== 'superadmin') {
+    addComplianceNotification({
+      recipient_role: 'customer',
+      recipient_user_id: rr.customer_id,
+      category: 'return_complaint',
+      severity: 'info',
+      title: `Facility Reply on Return ${rr.return_code}`,
+      message: `${user.name}: "${message.trim().slice(0, 160)}"`,
+      reference_id: rr.id,
+    });
+  }
+
+  dispatchNotification({
+    event_key: `return_superadmin:${rr.id}`,
+    recipient_role: 'superadmin',
+    recipient_roles: ['superadmin', 'finance_officer'],
+    pharmacy_id: rr.pharmacy_id,
+    category: 'action_required',
+    priority: 'pending_review',
+    priority_level: 'NORMAL',
+    module_category: 'System Alerts',
+    notification_type: 'return_status_updated',
+    workflow_type: 'return_refund_resolution',
+    title: `Return Thread Update (${rr.return_code}) — ${rr.pharmacy_name}`,
+    message: `${user.name} (${user.role}): "${message.trim().slice(0, 140)}"`,
+    reference_id: rr.id,
+    reference_number: rr.return_code,
+    entity_name: rr.pharmacy_name,
+    target_tab: 'legal_compliance',
+    disable_sms: true,
+    metadata: { compliance_subtab: 'returns', return_id: rr.id },
+    actor: { id: user.id, name: user.name, role: user.role },
+  });
+
+  dispatchReturnSupportDocumentationEmail({
+    rr,
+    stageLabel: `CASE THREAD UPDATE (${user.role.toUpperCase()} REPLY)`,
+    summaryNotes: `Author: ${user.name} (${user.role})\nMessage: ${message.trim()}`,
+    nextAction: 'Klinik Support: Review conversation update and follow up with facility/customer as needed until final resolution.',
+    priority: 'NORMAL',
+  });
+
   storageManager.saveImmediate();
   res.json({ success: true, returnRequest: rr });
 });
 
 complianceRouter.post('/api/returns/:id/pharmacy-action', (req: AuthedReq, res: Response) => {
   const user = resolveAuthenticatedUser(req);
-  if (!user || !['admin', 'pharmacist', 'superadmin'].includes(user.role)) {
-    return res.status(403).json({ error: 'Forbidden: Pharmacy Admin, Reviewing Pharmacist, or SuperAdmin required.' });
+  if (
+    !user ||
+    !['admin', 'pharmacist', 'centre_owner', 'centre_admin', 'clinical_director', 'superadmin'].includes(user.role)
+  ) {
+    return res.status(403).json({ error: 'Forbidden: Pharmacy/Facility Admin, Reviewing Pharmacist, or SuperAdmin required.' });
   }
   const db = getCollections();
   const rr = (db.returnRequests || []).find((r) => r.id === req.params.id);
@@ -1418,6 +1780,27 @@ complianceRouter.post('/api/returns/:id/pharmacy-action', (req: AuthedReq, res: 
       timestamp: now,
     });
   }
+
+  const docSummary = [
+    `[CASE DOCUMENTATION — ${status.replace(/_/g, ' ')}]`,
+    `Reviewed by: ${user.name} (${user.role})`,
+    pharmacy_response ? `Decision Note: ${pharmacy_response}` : '',
+    rejection_reason ? `Rejection Reason: ${rejection_reason.trim()}` : '',
+    status === 'APPROVED_FOR_REFUND'
+      ? `Next Step: Refund approved (KES ${Number(rr.requested_refund_kes || 0).toLocaleString()}). Initiate refund record & confirm payout reference; Klinik Support (${getSupportOpsEmail()}) notified for follow-up to conclusion.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  rr.thread.push({
+    id: `rthread-doc-${Date.now()}`,
+    sender_role: user.role === 'superadmin' ? 'superadmin' : 'pharmacy',
+    sender_id: user.id,
+    sender_name: 'Klinik Case Audit',
+    message: docSummary,
+    timestamp: now,
+  });
   rr.updated_at = now;
 
   appendComplianceAudit(
@@ -1425,7 +1808,7 @@ complianceRouter.post('/api/returns/:id/pharmacy-action', (req: AuthedReq, res: 
     { id: user.id, name: user.name, role: user.role },
     'RETURN_REQUEST_UPDATED',
     status === 'QUARANTINED' ? 'high' : 'info',
-    `Return ${rr.id} updated to ${status} by ${user.name}.`,
+    `Return ${rr.id} updated to ${status} by ${user.name}. ${pharmacy_response || rejection_reason || ''}`,
     req.ip || '127.0.0.1'
   );
 
@@ -1437,6 +1820,102 @@ complianceRouter.post('/api/returns/:id/pharmacy-action', (req: AuthedReq, res: 
     title: `Return Update (${rr.return_code}): ${status.replace(/_/g, ' ')}`,
     message: pharmacy_response || rejection_reason || `Status updated to ${status}.`,
     reference_id: rr.id,
+  });
+
+  // Sync Facility notification lifecycle
+  const facilityLifecycle =
+    status === 'REJECTED'
+      ? 'REJECTED'
+      : status === 'APPROVED_FOR_REPLACEMENT' || status === 'RESOLVED' || status === 'CLOSED'
+        ? 'COMPLETED'
+        : 'IN_PROGRESS';
+  syncNotificationLifecycle({
+    event_key: `return_facility:${rr.id}`,
+    reference_id: rr.id,
+    lifecycle_status: facilityLifecycle,
+    actor: { id: user.id, name: user.name, role: user.role },
+    details: `Facility updated ${rr.return_code} to ${status}.`,
+  });
+
+  const isRefundApproved = status === 'APPROVED_FOR_REFUND';
+  const superAdminLifecycle =
+    status === 'RESOLVED' || status === 'CLOSED'
+      ? 'COMPLETED'
+      : status === 'REJECTED'
+        ? 'ACTION_REQUIRED'
+        : isRefundApproved
+          ? 'ACTION_REQUIRED'
+          : 'IN_PROGRESS';
+
+  addComplianceNotification({
+    recipient_role: 'superadmin',
+    pharmacy_id: rr.pharmacy_id,
+    category: status === 'QUARANTINED' ? 'medicine_quarantine' : isRefundApproved ? 'refund_status' : 'return_complaint',
+    severity: status === 'QUARANTINED' || isRefundApproved ? 'warning' : 'info',
+    title: `${rr.pharmacy_name} Updated Return ${rr.return_code}: ${status.replace(/_/g, ' ')}`,
+    message: `${user.name} set status to ${status}. ${pharmacy_response || rejection_reason || ''}`,
+    reference_id: rr.id,
+  });
+
+  dispatchNotification({
+    event_key: `return_superadmin:${rr.id}`,
+    recipient_role: 'superadmin',
+    recipient_roles: ['superadmin', 'finance_officer'],
+    pharmacy_id: rr.pharmacy_id,
+    category: status === 'QUARANTINED' ? 'urgent' : isRefundApproved ? 'action_required' : 'info',
+    priority: status === 'QUARANTINED' ? 'urgent' : isRefundApproved ? 'pending_review' : 'info',
+    priority_level: status === 'QUARANTINED' || isRefundApproved ? 'HIGH' : 'NORMAL',
+    lifecycle_status: superAdminLifecycle,
+    module_category: isRefundApproved ? 'Payments' : 'System Alerts',
+    notification_type: 'return_status_updated',
+    workflow_type: 'return_refund_resolution',
+    title: isRefundApproved
+      ? `REFUND APPROVED by ${rr.pharmacy_name}: ${rr.return_code} (KES ${Number(rr.requested_refund_kes || 0).toLocaleString()})`
+      : `Return ${rr.return_code} Updated to ${status.replace(/_/g, ' ')} (${rr.pharmacy_name})`,
+    message: isRefundApproved
+      ? `${user.name} approved refund for ${rr.return_code}. Follow up on refund initiation & verified payout confirmation. Support emailed at ${getSupportOpsEmail()}.`
+      : `${user.name} (${user.role}): ${pharmacy_response || rejection_reason || `Updated status to ${status}`}`,
+    reference_id: rr.id,
+    reference_number: rr.return_code,
+    related_entity_type: 'return_request',
+    related_entity_id: rr.id,
+    entity_name: rr.pharmacy_name,
+    required_action: isRefundApproved
+      ? 'Verify refund initiation & confirm payout transaction reference to conclude case'
+      : 'Review updated return documentation',
+    action_label: isRefundApproved ? 'Open Refund Register →' : 'Inspect Case →',
+    target_tab: 'legal_compliance',
+    disable_sms: true,
+    metadata: {
+      compliance_subtab: isRefundApproved ? 'refunds' : 'returns',
+      return_id: rr.id,
+      status,
+    },
+    actor: { id: user.id, name: user.name, role: user.role },
+  });
+
+  dispatchReturnSupportDocumentationEmail({
+    rr,
+    stageLabel: isRefundApproved
+      ? 'FACILITY APPROVED REFUND — Follow Up Refund Initiation & Payout'
+      : `FACILITY DECISION: ${status.replace(/_/g, ' ')}`,
+    summaryNotes: [
+      `Action Performed By: ${user.name} (${user.role}) at ${rr.pharmacy_name}`,
+      `New Return Status: ${status}`,
+      pharmacy_response ? `Facility Response / Notes: ${pharmacy_response}` : '',
+      rejection_reason ? `Rejection Reason: ${rejection_reason.trim()}` : '',
+      `Original Customer Issue: ${rr.description}`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    nextAction: isRefundApproved
+      ? `Facility approved a refund of KES ${Number(rr.requested_refund_kes || 0).toLocaleString()}. Klinik Support must ensure the refund record is initiated under the Dual-Payment Rule (Klinik SasaPay Treasury vs Direct Pharmacy Reversal) and follow up until the verified payout transaction reference is recorded.`
+      : status === 'APPROVED_FOR_REPLACEMENT'
+        ? 'Confirm replacement dispatch handover with customer and facility, then close case.'
+        : status === 'REJECTED'
+          ? 'Review rejection justification against Consumer Protection Act, 2012; handle customer escalation if appealed.'
+          : 'Track case in Legal & Compliance Register until final resolution.',
+    priority: status === 'QUARANTINED' || isRefundApproved ? 'HIGH' : 'NORMAL',
   });
 
   storageManager.saveImmediate();
@@ -1479,6 +1958,37 @@ complianceRouter.post('/api/returns/:id/escalate', (req: AuthedReq, res: Respons
     reference_id: rr.id,
   });
 
+  dispatchNotification({
+    event_key: `return_superadmin:${rr.id}`,
+    recipient_role: 'superadmin',
+    recipient_roles: ['superadmin', 'finance_officer'],
+    pharmacy_id: rr.pharmacy_id,
+    category: 'urgent',
+    priority: 'urgent',
+    priority_level: 'CRITICAL',
+    lifecycle_status: 'ACTION_REQUIRED',
+    module_category: 'System Alerts',
+    notification_type: 'return_status_updated',
+    workflow_type: 'return_refund_resolution',
+    title: `ESCALATED Return Case: ${rr.return_code} (${rr.pharmacy_name})`,
+    message: escalation_reason,
+    reference_id: rr.id,
+    reference_number: rr.return_code,
+    entity_name: rr.pharmacy_name,
+    target_tab: 'legal_compliance',
+    disable_sms: true,
+    metadata: { compliance_subtab: 'returns', return_id: rr.id },
+    actor: { id: user.id, name: user.name, role: user.role },
+  });
+
+  dispatchReturnSupportDocumentationEmail({
+    rr,
+    stageLabel: 'ESCALATED TO KLINIK COMPLIANCE (URGENT)',
+    summaryNotes: `Escalated By: ${user.name} (${user.role})\nEscalation Reason: ${escalation_reason}`,
+    nextAction: 'Urgent Klinik Support & Legal Compliance intervention required. Contact facility and customer to reach a documented resolution.',
+    priority: 'CRITICAL',
+  });
+
   storageManager.saveImmediate();
   res.json({ success: true, returnRequest: rr });
 });
@@ -1519,9 +2029,9 @@ complianceRouter.get('/api/compliance/refunds', (req: AuthedReq, res: Response) 
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
   const db = getCollections();
   let list = [...(db.refundTransactions || [])];
-  if (user.role === 'superadmin') {
+  if (user.role === 'superadmin' || user.role === 'finance_officer') {
     // full platform view
-  } else if (['admin', 'pharmacist'].includes(user.role)) {
+  } else if (['admin', 'pharmacist', 'centre_owner', 'centre_admin', 'clinical_director'].includes(user.role)) {
     list = list.filter((r) => r.pharmacy_id === user.pharmacy_id);
   } else if (user.role === 'patient') {
     const custId = user.associated_patient_id || user.id;
@@ -1534,8 +2044,11 @@ complianceRouter.get('/api/compliance/refunds', (req: AuthedReq, res: Response) 
 
 complianceRouter.post('/api/refunds/:returnId/initiate', (req: AuthedReq, res: Response) => {
   const user = resolveAuthenticatedUser(req);
-  if (!user || !['admin', 'pharmacist', 'superadmin'].includes(user.role)) {
-    return res.status(403).json({ error: 'Forbidden: Only Pharmacy Admin, Pharmacist, or SuperAdmin may initiate refunds.' });
+  if (
+    !user ||
+    !['admin', 'pharmacist', 'centre_owner', 'centre_admin', 'clinical_director', 'superadmin'].includes(user.role)
+  ) {
+    return res.status(403).json({ error: 'Forbidden: Only Facility/Pharmacy Admin, Pharmacist, or SuperAdmin may initiate refunds.' });
   }
   const db = getCollections();
   const rr = (db.returnRequests || []).find((r) => r.id === req.params.returnId);
@@ -1601,7 +2114,7 @@ complianceRouter.post('/api/refunds/:returnId/initiate', (req: AuthedReq, res: R
     pharmacy_name: rr.pharmacy_name,
     payment_recipient_type,
     payment_channel: isDirectPharmacy && !payment_channel ? 'mpesa_paybill_direct' : payment_channel,
-    original_tx_ref,
+    original_tx_ref: original_tx_ref || rr.original_payment_ref || '',
     refund_amount_kes: amount,
     refund_channel: isDirectPharmacy ? 'direct_pharmacy_reversal' : refund_channel,
     // CRITICAL: Approval/Initiation NEVER marks status COMPLETED automatically!
@@ -1624,6 +2137,14 @@ complianceRouter.post('/api/refunds/:returnId/initiate', (req: AuthedReq, res: R
   db.refundTransactions!.unshift(refundTx);
   rr.status = 'APPROVED_FOR_REFUND';
   rr.updated_at = now;
+  rr.thread.push({
+    id: `rthread-rfd-init-${Date.now()}`,
+    sender_role: user.role === 'superadmin' ? 'superadmin' : 'pharmacy',
+    sender_id: user.id,
+    sender_name: 'Klinik Refund Ledger',
+    message: `[REFUND INITIATED — ${refundTx.id}]: KES ${amount.toLocaleString()} via ${payment_recipient_type} (${refundTx.refund_channel}). Orig Tx Ref: ${refundTx.original_tx_ref || 'N/A'}. Status: ${refundTx.status}.`,
+    timestamp: now,
+  });
 
   appendComplianceAudit(
     rr.pharmacy_id,
@@ -1644,13 +2165,87 @@ complianceRouter.post('/api/refunds/:returnId/initiate', (req: AuthedReq, res: R
     reference_id: refundTx.id,
   });
 
+  addComplianceNotification({
+    recipient_role: 'superadmin',
+    pharmacy_id: rr.pharmacy_id,
+    category: 'refund_status',
+    severity: isDirectPharmacy ? 'warning' : 'urgent',
+    title: `Refund Initiated (${refundTx.id}) — KES ${amount.toLocaleString()} (${rr.pharmacy_name})`,
+    message: `${user.name} initiated ${payment_recipient_type} refund for ${rr.return_code}. Confirm verified payout Tx Ref to complete.`,
+    reference_id: refundTx.id,
+  });
+
+  syncNotificationLifecycle({
+    event_key: `return_facility:${rr.id}`,
+    reference_id: rr.id,
+    lifecycle_status: isDirectPharmacy ? 'IN_PROGRESS' : 'COMPLETED',
+    actor: { id: user.id, name: user.name, role: user.role },
+    details: `Refund ${refundTx.id} initiated (${refundTx.status}).`,
+  });
+
+  dispatchNotification({
+    event_key: `refund_superadmin:${refundTx.id}`,
+    recipient_role: 'superadmin',
+    recipient_roles: ['superadmin', 'finance_officer'],
+    pharmacy_id: rr.pharmacy_id,
+    category: isDirectPharmacy ? 'action_required' : 'urgent',
+    priority: isDirectPharmacy ? 'pending_review' : 'urgent',
+    priority_level: isDirectPharmacy ? 'HIGH' : 'CRITICAL',
+    lifecycle_status: 'ACTION_REQUIRED',
+    module_category: 'Payments',
+    notification_type: 'refund_initiated',
+    workflow_type: 'return_refund_resolution',
+    title: isDirectPharmacy
+      ? `Direct Pharmacy Refund Logged (${refundTx.id}) — KES ${amount.toLocaleString()}`
+      : `Klinik Gateway Refund Action Required (${refundTx.id}) — KES ${amount.toLocaleString()}`,
+    message: `${rr.pharmacy_name} approved & initiated refund for ${rr.return_code}. ${isDirectPharmacy ? 'Track receiving pharmacy M-Pesa reversal reference.' : 'Execute Klinik SasaPay refund and confirm payout Tx Ref.'}`,
+    reference_id: refundTx.id,
+    reference_number: refundTx.id,
+    related_entity_type: 'refund_transaction',
+    related_entity_id: refundTx.id,
+    entity_name: rr.pharmacy_name,
+    required_action: isDirectPharmacy
+      ? 'Follow up with pharmacy until direct M-Pesa reversal reference is recorded'
+      : 'Execute SasaPay/DTB refund payout and record verified payout reference',
+    action_label: 'Confirm Payout Ref →',
+    target_tab: 'legal_compliance',
+    disable_sms: true,
+    metadata: {
+      compliance_subtab: 'refunds',
+      refund_id: refundTx.id,
+      return_id: rr.id,
+    },
+    actor: { id: user.id, name: user.name, role: user.role },
+  });
+
+  dispatchReturnSupportDocumentationEmail({
+    rr,
+    refundTx,
+    stageLabel: isDirectPharmacy
+      ? `REFUND INITIATED (${refundTx.id} — Direct Pharmacy Reversal)`
+      : `REFUND INITIATED (${refundTx.id} — Klinik Treasury Payout Required)`,
+    summaryNotes: [
+      `Refund Record ID: ${refundTx.id}`,
+      `Idempotency Key: ${effIdempotencyKey}`,
+      `Initiated By: ${user.name} (${user.role})`,
+      `Refund Amount: KES ${amount.toLocaleString()}`,
+      `Recipient Model: ${payment_recipient_type} (${refundTx.payment_channel})`,
+      `Original Tx Reference: ${refundTx.original_tx_ref || 'Not supplied'}`,
+      `Notes: ${refundTx.notes}`,
+    ].join('\n'),
+    nextAction: isDirectPharmacy
+      ? `Receiving pharmacy (${rr.pharmacy_name}) was paid directly and must execute the M-Pesa/Till reversal and record the payout reference under Compliance & Returns -> Refund Ledger. Klinik Support: Follow up until COMPLETED.`
+      : `Customer paid via Klinik SasaPay/Intermediary channel. Klinik Treasury / SuperAdmin must process the KES ${amount.toLocaleString()} refund payout and record the verified payout transaction reference under Legal & Compliance -> G. Refund & Disputes.`,
+    priority: isDirectPharmacy ? 'HIGH' : 'CRITICAL',
+  });
+
   storageManager.saveImmediate();
   res.status(201).json({ success: true, refund: refundTx });
 });
 
 complianceRouter.post('/api/refunds/:refundId/confirm-payment', (req: AuthedReq, res: Response) => {
   const user = resolveAuthenticatedUser(req);
-  if (!user || !['admin', 'superadmin'].includes(user.role)) {
+  if (!user || !['admin', 'centre_owner', 'centre_admin', 'superadmin'].includes(user.role)) {
     return res.status(403).json({ error: 'Forbidden: Only Pharmacy Admin or SuperAdmin can confirm final refund payout.' });
   }
   const db = getCollections();
@@ -1686,7 +2281,16 @@ complianceRouter.post('/api/refunds/:refundId/confirm-payment', (req: AuthedReq,
   if (rr) {
     rr.status = 'RESOLVED';
     rr.resolved_at = now;
+    rr.resolution_notes = `Refund ${refundTx.id} completed (Payout Ref: ${refundTx.refund_tx_ref})${notes ? ` — ${notes}` : ''}`;
     rr.updated_at = now;
+    rr.thread.push({
+      id: `rthread-rfd-done-${Date.now()}`,
+      sender_role: user.role === 'superadmin' ? 'superadmin' : 'pharmacy',
+      sender_id: user.id,
+      sender_name: 'Klinik Refund Ledger',
+      message: `[REFUND COMPLETED & CASE CONCLUDED]: Refund ${refundTx.id} for KES ${refundTx.refund_amount_kes.toLocaleString()} confirmed paid by ${user.name}. Verified Payout Ref: ${refundTx.refund_tx_ref}.${notes ? ` Notes: ${notes}` : ''}`,
+      timestamp: now,
+    });
   }
 
   appendComplianceAudit(
@@ -1708,13 +2312,81 @@ complianceRouter.post('/api/refunds/:refundId/confirm-payment', (req: AuthedReq,
     reference_id: refundTx.id,
   });
 
+  if (rr) {
+    syncNotificationLifecycle({
+      event_key: `return_facility:${rr.id}`,
+      reference_id: rr.id,
+      lifecycle_status: 'COMPLETED',
+      actor: { id: user.id, name: user.name, role: user.role },
+      details: `Refund ${refundTx.id} completed (${refundTx.refund_tx_ref}).`,
+    });
+    syncNotificationLifecycle({
+      event_key: `return_superadmin:${rr.id}`,
+      reference_id: rr.id,
+      lifecycle_status: 'COMPLETED',
+      actor: { id: user.id, name: user.name, role: user.role },
+      details: `Refund ${refundTx.id} completed (${refundTx.refund_tx_ref}).`,
+    });
+  }
+  syncNotificationLifecycle({
+    event_key: `refund_superadmin:${refundTx.id}`,
+    reference_id: refundTx.id,
+    lifecycle_status: 'COMPLETED',
+    actor: { id: user.id, name: user.name, role: user.role },
+    details: `Verified Payout Ref: ${refundTx.refund_tx_ref}`,
+  });
+
+  dispatchNotification({
+    event_key: `refund_completed_notice:${refundTx.id}`,
+    recipient_role: 'admin',
+    recipient_roles: ['admin', 'pharmacist', 'centre_owner', 'centre_admin'],
+    pharmacy_id: refundTx.pharmacy_id,
+    category: 'info',
+    priority: 'info',
+    priority_level: 'NORMAL',
+    lifecycle_status: 'COMPLETED',
+    module_category: 'Payments',
+    notification_type: 'refund_completed',
+    workflow_type: 'return_refund_resolution',
+    title: `Refund Completed (${refundTx.id}) — KES ${refundTx.refund_amount_kes.toLocaleString()}`,
+    message: `Payout Ref ${refundTx.refund_tx_ref} verified by ${user.name}. Case ${rr?.return_code || refundTx.return_request_id} is RESOLVED.`,
+    reference_id: refundTx.id,
+    reference_number: refundTx.id,
+    entity_name: refundTx.pharmacy_name,
+    target_tab: 'compliance_returns',
+    disable_sms: true,
+    metadata: { compliance_subtab: 'refunds', refund_id: refundTx.id },
+    actor: { id: user.id, name: user.name, role: user.role },
+  });
+
+  if (rr) {
+    dispatchReturnSupportDocumentationEmail({
+      rr,
+      refundTx,
+      stageLabel: `REFUND COMPLETED & CASE CONCLUDED (${refundTx.id})`,
+      summaryNotes: [
+        `Refund ID: ${refundTx.id}`,
+        `Verified Payout Transaction Reference: ${refundTx.refund_tx_ref}`,
+        `Refund Amount: KES ${refundTx.refund_amount_kes.toLocaleString()}`,
+        `Payment Recipient Model: ${refundTx.payment_recipient_type}`,
+        `Confirmed By: ${user.name} (${user.role})`,
+        `Completed At: ${now}`,
+        notes ? `Confirmation Notes: ${notes}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      nextAction: 'No further payout action required. Retain this completion dossier for financial audit & statutory consumer compliance records.',
+      priority: 'NORMAL',
+    });
+  }
+
   storageManager.saveImmediate();
   res.json({ success: true, refund: refundTx });
 });
 
 complianceRouter.post('/api/refunds/:refundId/mark-failed', (req: AuthedReq, res: Response) => {
   const user = resolveAuthenticatedUser(req);
-  if (!user || !['admin', 'superadmin'].includes(user.role)) {
+  if (!user || !['admin', 'centre_owner', 'centre_admin', 'superadmin'].includes(user.role)) {
     return res.status(403).json({ error: 'Forbidden.' });
   }
   const db = getCollections();
@@ -1727,6 +2399,50 @@ complianceRouter.post('/api/refunds/:refundId/mark-failed', (req: AuthedReq, res
   refundTx.status = 'FAILED';
   refundTx.failure_reason = req.body.failure_reason || 'Payout failed — retry required';
   refundTx.updated_at = now;
+
+  const rr = (db.returnRequests || []).find((r) => r.id === refundTx.return_request_id);
+  if (rr) {
+    rr.thread.push({
+      id: `rthread-rfd-fail-${Date.now()}`,
+      sender_role: user.role === 'superadmin' ? 'superadmin' : 'pharmacy',
+      sender_id: user.id,
+      sender_name: 'Klinik Refund Ledger',
+      message: `[REFUND PAYOUT FAILED — ${refundTx.id}]: ${refundTx.failure_reason}`,
+      timestamp: now,
+    });
+    rr.updated_at = now;
+    dispatchReturnSupportDocumentationEmail({
+      rr,
+      refundTx,
+      stageLabel: `REFUND PAYOUT FAILED (${refundTx.id})`,
+      summaryNotes: `Failure Reason: ${refundTx.failure_reason}\nRecorded By: ${user.name} (${user.role})`,
+      nextAction: 'Urgent follow-up required: verify customer payment channel details and re-initiate refund payout.',
+      priority: 'CRITICAL',
+    });
+  }
+
+  dispatchNotification({
+    event_key: `refund_failed:${refundTx.id}`,
+    recipient_role: 'superadmin',
+    recipient_roles: ['superadmin', 'finance_officer'],
+    pharmacy_id: refundTx.pharmacy_id,
+    category: 'urgent',
+    priority: 'urgent',
+    priority_level: 'CRITICAL',
+    module_category: 'Payments',
+    notification_type: 'payment_failed',
+    workflow_type: 'return_refund_resolution',
+    title: `Refund Payout Failed (${refundTx.id}) — ${refundTx.pharmacy_name}`,
+    message: refundTx.failure_reason || 'Payout failed — retry required',
+    reference_id: refundTx.id,
+    reference_number: refundTx.id,
+    entity_name: refundTx.pharmacy_name,
+    target_tab: 'legal_compliance',
+    disable_sms: true,
+    metadata: { compliance_subtab: 'refunds', refund_id: refundTx.id },
+    actor: { id: user.id, name: user.name, role: user.role },
+  });
+
   storageManager.saveImmediate();
   res.json({ success: true, refund: refundTx });
 });

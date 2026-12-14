@@ -95,6 +95,7 @@ import { PrescriptionTicketManagement } from '../prescriptions/PrescriptionTicke
 import { DeliveryPricingSettings } from './DeliveryPricingSettings';
 import { PharmacyComplianceAndReturns } from '../pharmacy/PharmacyComplianceAndReturns';
 import { FleetManagementView } from '../superadmin/FleetManagementView';
+import { FacilityNotificationSettingsView } from '../notifications/FacilityNotificationSettingsView';
 import {
   emitAppToast,
   isValidKenyanPhone,
@@ -708,6 +709,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   const isBranchesSection = activeSection === 'branches';
   const isTasksSection = activeSection === 'tasks';
   const isSettingsSection = activeSection === 'settings' || activeSection === 'settings:profile';
+  const isSettingsNotificationsSection = activeSection === 'settings:notifications';
   const isSettingsAccessSection = activeSection === 'settings:access';
   const isSettingsBrandingSection = activeSection === 'settings:branding';
   const isSecuritySection = activeSection === 'security' || activeSection === 'audit';
@@ -3081,14 +3083,25 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                   Manage dispensary credentials, communication gateway parameters, and operational thresholds
                 </p>
               </div>
-              <button
-                onClick={() => {
-                  emitAppToast('Facility configuration saved successfully.', 'success');
-                }}
-                className="px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors cursor-pointer shadow-xs whitespace-nowrap"
-              >
-                Save Settings
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {onTabChange && (
+                  <button
+                    type="button"
+                    onClick={() => onTabChange('settings:notifications')}
+                    className="px-3.5 py-2 text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Notifications &amp; MobileSasa SMS
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    emitAppToast('Facility configuration saved successfully.', 'success');
+                  }}
+                  className="px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors cursor-pointer shadow-xs whitespace-nowrap"
+                >
+                  Save Settings
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
@@ -3246,6 +3259,15 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* FACILITY NOTIFICATIONS & MOBILESASA SMS SETTINGS */}
+      {isSettingsNotificationsSection && activePharmacy && (
+        <FacilityNotificationSettingsView
+          facilityId={activePharmacy.id}
+          facilityName={activePharmacy.name}
+          onBack={onTabChange ? () => onTabChange('settings') : undefined}
+        />
       )}
 
       {/* PHARMACY COMPLIANCE, LICENSES, RETURNS & REFUNDS */}
