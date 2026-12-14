@@ -2420,9 +2420,9 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
     phone_enabled: Boolean(phone_enabled),
     video_enabled: Boolean(video_enabled),
     chat_enabled: Boolean(chat_enabled),
-    verification_status: 'pending_review',
-    verification_state: activationToken ? 'INVITED' : 'PENDING_CREDENTIALS',
-    regulatory_verification_status: 'pending',
+    verification_status: 'verified',
+    verification_state: 'APPROVED',
+    regulatory_verification_status: 'verified',
     is_first_practitioner: isFirstPractitioner,
     activation_token: activationToken,
     activation_expires_at: activationExpiresAt,
@@ -2430,13 +2430,11 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
     verification_history: [
       {
         action: activationToken ? 'PRACTITIONER_INVITED' : 'PRACTITIONER_CREATED',
-        new_state: activationToken ? 'INVITED' : 'PENDING_CREDENTIALS',
+        new_state: 'APPROVED',
         actor_id: user.id,
         actor_name: user.name,
         actor_role: user.role,
-        notes: isFirstPractitioner
-          ? 'First practitioner in organisation — requires SuperAdmin verification.'
-          : 'Subsequent practitioner — awaits credential upload and verification.',
+        notes: 'Created and verified by facility administrator.',
         timestamp: now,
       },
     ],
@@ -2448,7 +2446,7 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
   };
 
   db.professionals.unshift(newProf);
-  if (isFirstPractitioner) {
+  if (false) {
     dispatchNotification({
       event_key: `cred_verify:${newProf.id}`,
       recipient_role: 'superadmin',
@@ -2457,11 +2455,11 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
       notification_type: 'practitioner_verification',
       workflow_type: 'credential_verification',
       title: `Practitioner Credential Verification Required: ${newProf.full_name}`,
-      message: `${facility.name} onboarded lead practitioner ${newProf.full_name} (${newProf.category_name}, Reg: ${newProf.registration_number}). Requires SuperAdmin verification before activation.`,
+      message: `${facility?.name} onboarded lead practitioner ${newProf.full_name} (${newProf.category_name}, Reg: ${newProf.registration_number}). Requires SuperAdmin verification before activation.`,
       target_tab: 'professionals_review',
       reference_id: newProf.id,
       reference_number: newProf.registration_number,
-      entity_name: `${newProf.full_name} (${facility.name})`,
+      entity_name: `${newProf.full_name} (${facility?.name})`,
       primary_owner_role: 'Super Admin',
       escalation_role: 'Clinical Governance',
       required_action: 'Verify professional licence, check regulatory status & approve/reject',

@@ -589,7 +589,16 @@ export const AppShell: React.FC<AppShellProps> = ({
       const isReceptionist = resolvedCentreRole === 'receptionist';
       const isCorpMgr = resolvedCentreRole === 'corporate_account_manager';
 
-      const counsellingItems = [
+      const activeFac = activePharmacy as any;
+      const facilityServiceCategories = activeFac?.service_categories || activeFac?.service_entitlements || [];
+      const hasCounsellingEntitlement =
+        activeFac?.facility_category === 'counselling_therapy' ||
+        facilityServiceCategories.includes('counselling') ||
+        facilityServiceCategories.includes('counselling_therapy') ||
+        facilityServiceCategories.includes('psychology') ||
+        (/counsell|psycholog|therapy|mental health/i.test(activeFac?.name || ''));
+
+      const counsellingItems = hasCounsellingEntitlement ? [
         { id: 'counselling:overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
         isCentreOwnerOrAdmin || isFinanceOrReports || isClinicalLead || isCorpMgr || isIntakeStaff
           ? { id: 'counselling:rate_card', label: 'Rate Card Management', icon: <FileSpreadsheet className="w-4 h-4" /> }
@@ -618,7 +627,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         isCentreOwnerOrAdmin
           ? { id: 'counselling:settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> }
           : null,
-      ].filter(Boolean) as NavSection['items'];
+      ].filter(Boolean) as NavSection['items'] : [];
 
       const sections: NavSection[] = [
         {

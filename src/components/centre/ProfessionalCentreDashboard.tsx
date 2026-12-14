@@ -1197,7 +1197,26 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     );
   }
 
+  const facilityServiceCategories = (facility as any)?.service_categories || (facility as any)?.service_entitlements || [];
+  const hasCounsellingEntitlement =
+    (facility as any)?.facility_category === 'counselling_therapy' ||
+    facilityServiceCategories.includes('counselling') ||
+    facilityServiceCategories.includes('counselling_therapy') ||
+    facilityServiceCategories.includes('psychology') ||
+    (/counsell|psycholog|therapy|mental health/i.test(facility?.name || ''));
+
   if (activeTab.startsWith('counselling:')) {
+    if (!hasCounsellingEntitlement) {
+      return (
+        <div className="bg-white rounded-xl border border-rose-200 p-8 text-center space-y-3">
+          <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto" />
+          <h3 className="text-sm font-bold text-slate-900">Access Denied: Counselling Management Entitlement Required</h3>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            This facility ({facility.name}) does not have Counselling Services enabled in its approved onboarding service categories. Please contact SuperAdmin to request an additional service entitlement.
+          </p>
+        </div>
+      );
+    }
     return (
       <CounsellingManagementWorkspace
         facility={facility}
