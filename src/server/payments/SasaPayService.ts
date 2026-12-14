@@ -77,7 +77,7 @@ export class SasaPayService {
     const env = (process.env.SASAPAY_ENVIRONMENT || 'SANDBOX').toUpperCase() as 'SANDBOX' | 'PRODUCTION';
     const clientId = process.env.SASAPAY_CLIENT_ID || 'sasa_client_afya_sandbox';
     const clientSecret = process.env.SASAPAY_CLIENT_SECRET || 'sasa_secret_afya_sandbox_key_99812';
-    const merchantCode = process.env.SASAPAY_MERCHANT_CODE || '600980';
+    const merchantCode = process.env.SASAPAY_MERCHANT_CODE || '500467';
     const channel = (
       process.env.SASAPAY_NETWORK_CODE ||
       process.env.SASAPAY_COLLECTION_CHANNEL ||

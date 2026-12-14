@@ -3,7 +3,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y curl wget && rm -rf /var/lib/apt/lists/*
 RUN npm config set fetch-retry-maxtimeout 60000 && npm config set fetch-retries 5
 COPY package*.json ./
-RUN npm ci --legacy-peer-deps --prefer-offline --no-audit --no-fund
+RUN npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund
 COPY . .
 RUN npm run build
 ENV NODE_ENV=production

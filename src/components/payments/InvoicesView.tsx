@@ -277,7 +277,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
             <Smartphone className="w-4 h-4 text-emerald-600" />
             <span>M-Pesa STK (63902)</span>
           </div>
-          <span className="text-[10px] text-slate-500">Paybill: 600980 · Live Gateway</span>
+          <span className="text-[10px] text-slate-500">Paybill: 500467 · Live Gateway</span>
         </div>
       </div>
 
@@ -545,7 +545,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
 
             <div className="bg-slate-50 p-4 border-t border-slate-200 flex justify-between items-center">
               <span className="text-[11px] text-slate-400">
-                Payment Gateway: SasaPay C2B (Paybill 600980)
+                Payment Gateway: SasaPay C2B (Paybill 500467)
               </span>
               <div className="space-x-2">
                 <button

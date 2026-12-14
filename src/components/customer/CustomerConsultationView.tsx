@@ -1568,8 +1568,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                           </div>
                           <div>
                             Paybill: <strong className="font-mono">756756</strong> · Account Reference: Merchant Code{' '}
-                            <strong className="font-mono">500467</strong> (Klinik Prod) /{' '}
-                            <strong className="font-mono">600980</strong> (Sandbox)
+                            <strong className="font-mono">500467</strong>
                           </div>
                           <div className="text-slate-500">
                             Enter your M-Pesa number below and tap Pay to receive the instant STK Push prompt on your phone — no manual transaction code needed.
