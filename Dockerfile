@@ -1,11 +1,20 @@
 FROM node:22-slim
 WORKDIR /app
 RUN apt-get update && apt-get install -y curl wget && rm -rf /var/lib/apt/lists/*
-RUN npm config set fetch-retry-maxtimeout 60000 && npm config set fetch-retries 5
+
+RUN npm config set fetch-retries 10
+RUN npm config set fetch-retry-mintimeout 20000
+RUN npm config set fetch-retry-maxtimeout 120000
+RUN npm config set fetch-retry-factor 2
+RUN npm config set fetch-timeout 600000
+RUN npm config set registry https://registry.npmjs.org/
+
 COPY package*.json ./
-RUN npm install --legacy-peer-deps --prefer-offline --no-audit --no-fund
+RUN npm install --legacy-peer-deps --no-audit --no-fund --loglevel=error
+
 COPY . .
 RUN npm run build
+
 ENV NODE_ENV=production
 ENV PORT=8080
 EXPOSE 8080
