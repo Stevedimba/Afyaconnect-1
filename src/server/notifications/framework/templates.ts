@@ -9,6 +9,8 @@ import type {
   TemplateDefinition,
 } from './types';
 
+import { EXTENDED_EMAIL_SPECS } from './extendedEmailSpecs';
+
 export interface NotificationPlatformConfig {
   appBaseUrl: string;
   mailFromAddress: string;
@@ -16,16 +18,33 @@ export interface NotificationPlatformConfig {
   mailReplyTo: string;
   mobileSasaSenderId: string;
   whatsappPhoneId: string;
+  logoUrl: string;
 }
 
 export function getNotificationConfig(): NotificationPlatformConfig {
   return {
     appBaseUrl: (process.env.APP_BASE_URL || 'https://www.afyaconnect.co.ke').replace(/\/+$/, ''),
-    mailFromAddress: (process.env.MAIL_FROM_ADDRESS || 'noreply@klinik.co.ke').trim(),
-    mailFromName: (process.env.MAIL_FROM_NAME || 'AfyaConnect by Klinik').trim(),
-    mailReplyTo: (process.env.MAIL_REPLY_TO || 'support@klinik.co.ke').trim(),
+    mailFromAddress: (
+      process.env.SMTP_FROM_EMAIL ||
+      process.env.FROM_EMAIL ||
+      process.env.MAIL_FROM_ADDRESS ||
+      'info@klinik.co.ke'
+    ).trim(),
+    mailFromName: (
+      process.env.SMTP_FROM_NAME ||
+      process.env.FROM_NAME ||
+      process.env.MAIL_FROM_NAME ||
+      'AfyaConnect | Klinik'
+    ).trim(),
+    mailReplyTo: (
+      process.env.SMTP_REPLY_TO ||
+      process.env.REPLY_TO ||
+      process.env.MAIL_REPLY_TO ||
+      'support@klinik.co.ke'
+    ).trim(),
     mobileSasaSenderId: (process.env.MOBILESASA_SENDER_ID || 'AFYACONNECT').trim(),
     whatsappPhoneId: (process.env.WHATSAPP_PHONE_ID || '').trim(),
+    logoUrl: (process.env.AFYACONNECT_LOGO_URL || '').trim(),
   };
 }
 
@@ -730,6 +749,7 @@ const EMAIL_SPECS: EmailSpecItem[] = [
     ctaLabel: 'Review Return in Facility Portal',
     ctaUrlKey: 'portal_url',
   },
+  ...EXTENDED_EMAIL_SPECS,
 ];
 
 export interface SmsSpecItem {
@@ -1345,6 +1365,9 @@ function resolveAndEscapeVars(
     report_url: cfg.appBaseUrl,
     expiry_minutes: '15',
     pod_otp_hint: 'check SMS / Order view',
+    changed_at: new Date().toISOString(),
+    occurred_at: new Date().toISOString(),
+    detected_at: new Date().toISOString(),
   };
 
   const merged: Record<string, string> = {};
@@ -1360,6 +1383,21 @@ function resolveAndEscapeVars(
   }
 
   // Resolve operational alias keys without loosening security/OTP required fields
+  if (!merged.recipient_name) {
+    merged.recipient_name =
+      merged.admin_name ||
+      merged.first_name ||
+      merged.practitioner_name ||
+      merged.staff_name ||
+      merged.customer_name ||
+      (escapeForHtml ? 'Valued User' : 'Valued User');
+  }
+  if (!merged.admin_name && (merged.recipient_name || merged.facility_name)) {
+    merged.admin_name = merged.recipient_name || merged.facility_name;
+  }
+  if (!merged.first_name && merged.recipient_name) {
+    merged.first_name = merged.recipient_name;
+  }
   if (!merged.booking_ref && (merged.ticket_ref || merged.order_ref || merged.order_id)) {
     merged.booking_ref = merged.ticket_ref || merged.order_ref || merged.order_id;
   }
@@ -1404,7 +1442,7 @@ export function renderEmailTemplate(
   const rawVars = resolveAndEscapeVars(spec.required_vars, payload, false);
   const theme = PROFILE_THEMES[spec.profile_type];
 
-  const subject = spec.subject(rawVars);
+  const subject = spec.subject(rawVars).replace(/[\r\n\0]+/g, ' ').trim();
   const headline = spec.headline(vars);
   const bodyHtml = spec.bodyHtml(vars);
 
@@ -1414,6 +1452,11 @@ export function renderEmailTemplate(
   const privacyUrl = `${cfg.appBaseUrl}/privacy-policy`;
   const termsUrl = `${cfg.appBaseUrl}/terms-of-service`;
   const refundUrl = `${cfg.appBaseUrl}/return-refund-policy`;
+
+  const logoMarkup =
+    cfg.logoUrl && /^https?:\/\//i.test(cfg.logoUrl)
+      ? `<img src="${escapeHtml(cfg.logoUrl)}" alt="AfyaConnect" style="height:28px;width:auto;vertical-align:middle;margin-right:10px;border-radius:4px;" />`
+      : '';
 
   const marketingUnsubscribeBlock =
     spec.category === 'marketing' && options?.unsubscribeUrl
@@ -1442,7 +1485,7 @@ export function renderEmailTemplate(
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
                   <td style="font-size:18px;font-weight:700;color:#0f172a;letter-spacing:-0.01em;">
-                    AfyaConnect <span style="font-weight:500;color:#64748b;font-size:13px;">by Klinik</span>
+                    ${logoMarkup}AfyaConnect <span style="font-weight:500;color:#64748b;font-size:13px;">| Klinik</span>
                   </td>
                   <td align="right" style="font-size:11px;font-weight:700;color:${theme.badgeText};background-color:${theme.softBg};padding:4px 10px;border-radius:6px;">
                     ${theme.label}
@@ -1477,9 +1520,16 @@ export function renderEmailTemplate(
           </tr>
           <tr>
             <td style="padding:20px 28px;background-color:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#64748b;">
-              <p style="margin:0 0 6px;font-weight:600;color:#334155;">AfyaConnect Platform · <a href="mailto:${escapeHtml(
-                cfg.mailReplyTo
-              )}" style="color:#0f172a;text-decoration:underline;">${escapeHtml(cfg.mailReplyTo)}</a></p>
+              <p style="margin:0 0 4px;font-weight:700;color:#0f172a;">AfyaConnect | Klinik</p>
+              <p style="margin:0 0 4px;color:#475569;">Operated by Klinik Telehealth Ltd.</p>
+              <p style="margin:0 0 6px;color:#475569;">
+                Website: <a href="${escapeHtml(cfg.appBaseUrl)}" style="color:#0f172a;text-decoration:underline;">${escapeHtml(cfg.appBaseUrl)}</a>
+                &nbsp;·&nbsp;
+                Support: <a href="mailto:${escapeHtml(cfg.mailReplyTo)}" style="color:#0f172a;text-decoration:underline;">${escapeHtml(cfg.mailReplyTo)}</a>
+              </p>
+              <p style="margin:0 0 8px;color:#475569;">
+                This is an automated notification from AfyaConnect. Replies are directed to our support team at ${escapeHtml(cfg.mailReplyTo)}.
+              </p>
               <p style="margin:0 0 8px;">
                 <a href="${escapeHtml(privacyUrl)}" style="color:#475569;text-decoration:underline;">Privacy Policy</a>
                 &nbsp;·&nbsp;
@@ -1487,7 +1537,7 @@ export function renderEmailTemplate(
                 &nbsp;·&nbsp;
                 <a href="${escapeHtml(refundUrl)}" style="color:#475569;text-decoration:underline;">Return &amp; Refund Policy</a>
               </p>
-              <p style="margin:0;">AfyaConnect by Klinik | &copy; 2026 Klinik Telehealth Ltd</p>
+              <p style="margin:0;">&copy; 2026 Klinik Telehealth Ltd. All rights reserved.</p>
               ${marketingUnsubscribeBlock}
             </td>
           </tr>
@@ -1499,17 +1549,20 @@ export function renderEmailTemplate(
 </html>`;
 
   const plainText = [
-    `AfyaConnect Platform (${theme.label})`,
+    'AfyaConnect | Klinik',
+    'Operated by Klinik Telehealth Ltd.',
     subject,
     '',
     spec.secondaryNote || '',
     ctaUrlRaw ? `Open: ${ctaUrlRaw}` : '',
     '',
+    `Website: ${cfg.appBaseUrl}`,
     `Support: ${cfg.mailReplyTo}`,
+    `This is an automated notification from AfyaConnect. Replies are directed to our support team at ${cfg.mailReplyTo}.`,
     `Privacy Policy: ${privacyUrl}`,
     `Terms of Service: ${termsUrl}`,
     `Return & Refund Policy: ${refundUrl}`,
-    'AfyaConnect by Klinik | © 2026 Klinik Telehealth Ltd',
+    '© 2026 Klinik Telehealth Ltd. All rights reserved.',
   ]
     .filter(Boolean)
     .join('\n');

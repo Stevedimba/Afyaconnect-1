@@ -55,6 +55,7 @@ interface CentreClinicalWorkspaceProps {
   mode: 'patients' | 'clinical';
   professionals?: ProfessionalProfile[];
   corporateClients?: CorporateClient[];
+  onCheckInAndStartConsultation?: (appointmentId: string) => Promise<void> | void;
 }
 
 const NON_PRESCRIBING_SUBTYPES = new Set([
@@ -69,6 +70,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
   mode,
   professionals = [],
   corporateClients = [],
+  onCheckInAndStartConsultation,
 }) => {
   const { context, can, canViewClinicalNotes, refreshPermissions } = useCentreRbac();
 
@@ -227,8 +229,11 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
 
   const canReadPatients = can('patient_registration', 'READ') || can('patient_records', 'READ');
   const canCreatePatient = can('patient_registration', 'CREATE');
-  const canUpdateTriage = can('patient_records', 'UPDATE') || can('patient_records', 'CREATE');
-  const canReadTriage = can('patient_records', 'READ');
+  const canUpdateTriage =
+    can('patient_records', 'UPDATE') ||
+    can('patient_records', 'CREATE') ||
+    can('patient_registration', 'UPDATE');
+  const canReadTriage = can('patient_records', 'READ') || can('patient_registration', 'UPDATE');
 
   const canReadEncounters = can('clinical_consultations', 'READ');
   const canCreateEncounters = can('clinical_consultations', 'CREATE');
@@ -803,7 +808,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <th className="py-3 px-4">Patient # &amp; Identity</th>
-                    <th className="py-3 px-4">Corporate / Dept</th>
+                    <th className="py-3 px-4">Linked Bookings &amp; Payment</th>
                     <th className="py-3 px-4">Assigned Clinician</th>
                     <th className="py-3 px-4">Baseline Vitals &amp; Triage</th>
                     <th className="py-3 px-4">Intake Status</th>
@@ -811,24 +816,49 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {patients.map((pt) => (
+                  {patients.map((pt) => {
+                    const confirmedPaidBooking = (pt.linked_bookings || []).find(
+                      (b) =>
+                        b.status === 'confirmed' &&
+                        ['paid', 'partial_paid', 'corporate_billed'].includes(b.payment_status)
+                    );
+                    return (
                     <tr key={pt.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4">
                         <p className="font-bold text-slate-900">{pt.full_name}</p>
                         <p className="text-[11px] font-mono text-slate-500">
                           {pt.patient_number} · {pt.phone}
                         </p>
+                        <p className="text-[11px] text-slate-500">
+                          {pt.corporate_client_name || 'Private / Self-Pay'}
+                          {pt.department_id
+                            ? ` · ${departments.find((d) => d.id === pt.department_id)?.name || pt.department_id}`
+                            : ''}
+                        </p>
                       </td>
                       <td className="py-3 px-4 text-[11px] text-slate-600">
-                        <p>{pt.corporate_client_name || 'Private / Self-Pay'}</p>
-                        {pt.department_id && (
-                          <p className="text-slate-500">
-                            Dept: {departments.find((d) => d.id === pt.department_id)?.name || pt.department_id}
-                          </p>
+                        {(pt.linked_bookings || []).length === 0 ? (
+                          <span className="text-slate-400">Direct walk-in registration</span>
+                        ) : (
+                          <div className="space-y-1">
+                            {(pt.linked_bookings || []).slice(0, 3).map((b) => (
+                              <div key={b.id} className="font-mono text-[11px]">
+                                <span className="font-bold text-slate-900">{b.appointment_number}</span>{' '}
+                                <span className="text-slate-500">
+                                  ({b.scheduled_date} {b.scheduled_time})
+                                </span>{' '}
+                                · <span className="uppercase font-semibold text-emerald-700">{b.status}</span>{' '}
+                                · <span className="uppercase font-semibold text-slate-700">{b.payment_status}</span>
+                                {b.mpesa_receipt_number && (
+                                  <span className="text-slate-500"> · {b.mpesa_receipt_number}</span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
                         )}
                       </td>
                       <td className="py-3 px-4 text-slate-700">
-                        {pt.assigned_practitioner_name || 'Unassigned'}
+                        {pt.assigned_practitioner_name || pt.linked_bookings?.[0]?.professional_name || 'Unassigned'}
                       </td>
                       <td className="py-3 px-4 text-[11px] font-mono">
                         {!canReadTriage ? (
@@ -850,6 +880,27 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                         {pt.intake_status.replace(/_/g, ' ')}
                       </td>
                       <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                        {confirmedPaidBooking && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                if (onCheckInAndStartConsultation) {
+                                  await onCheckInAndStartConsultation(confirmedPaidBooking.id);
+                                } else {
+                                  await api.updateConsultationStatus(confirmedPaidBooking.id, { status: 'in_progress' });
+                                }
+                                notify(`Checked in ${pt.full_name} (${confirmedPaidBooking.appointment_number}) and started consultation.`);
+                                await loadWorkspace();
+                              } catch (err: any) {
+                                setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
+                              }
+                            }}
+                            className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            Check-In → Start Consultation
+                          </button>
+                        )}
                         {(canViewClinicalNotes || canReadEncounters || canReadCounselling) && (
                           <button
                             type="button"
@@ -881,7 +932,8 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                         )}
                       </td>
                     </tr>
-                  ))}
+                  );
+                  })}
                 </tbody>
               </table>
             </div>

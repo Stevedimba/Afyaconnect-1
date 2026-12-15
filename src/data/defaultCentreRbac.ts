@@ -100,7 +100,7 @@ export const DEFAULT_CENTRE_ROLE_DEFINITIONS: CentreRoleDefinition[] = [
       perm('availability_update', ['CREATE', 'READ', 'UPDATE'], 'entire_facility'),
       perm('departments', ['CREATE', 'READ', 'UPDATE', 'DELETE'], 'entire_facility'),
       perm('appointments', ['READ', 'UPDATE'], 'entire_facility', false, 'Operational scheduling metadata only; clinical notes masked'),
-      perm('patient_registration', ['READ'], 'entire_facility'),
+      perm('patient_registration', ['CREATE', 'READ', 'UPDATE'], 'entire_facility'),
       perm('corporate_clients', ['CREATE', 'READ', 'UPDATE', 'DELETE', 'APPROVE'], 'entire_facility'),
       perm('employee_enrolment', ['CREATE', 'READ', 'UPDATE', 'DELETE', 'EXPORT'], 'entire_facility'),
       perm('corporate_wellness', ['CREATE', 'READ', 'UPDATE', 'DELETE', 'APPROVE', 'EXPORT'], 'entire_facility'),

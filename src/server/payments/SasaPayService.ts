@@ -38,18 +38,27 @@ export interface SasaPayPaymentResponse {
 }
 
 export interface SasaPayCallbackPayload {
-  ResultCode: number;
+  ResultCode: number | string;
   ResultDesc: string;
   CheckoutRequestID: string;
+  CheckoutID?: string;
   MerchantTransactionReference: string;
   TransactionAmount: number | string;
   BillRefNumber?: string;
   AccountReference?: string;
+  AccountNumber?: string;
+  SasaPayAccount?: string;
   ThirdPartyTransID?: string;
   SasaPayTransactionCode?: string;
+  MpesaReceiptNumber?: string;
+  TransactionCode?: string;
   TransactionDate?: string;
   CustomerMobile?: string;
+  PhoneNumber?: string;
+  MSISDN?: string;
   MerchantCode?: string;
+  BusinessShortCode?: string;
+  OrderReference?: string;
 }
 
 export interface SasaPayStatusResponse {
@@ -390,7 +399,9 @@ export class SasaPayService {
   }): Promise<SasaPayStatusResponse> {
     const merchantCode = params.merchantCode || this.config.merchant_code;
     const token = await this.getAccessToken();
-    const endpoint = `${this.config.api_base_url}/api/v2/waas/transactions/status/`;
+    const rawBaseUrl = (this.config.api_base_url || 'https://sandbox.sasapay.app').trim();
+    const baseUrl = rawBaseUrl.replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+    const endpoint = `${baseUrl}/api/v2/waas/transactions/status/`;
 
     const body = {
       MerchantCode: merchantCode,
@@ -400,7 +411,7 @@ export class SasaPayService {
 
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -418,22 +429,20 @@ export class SasaPayService {
       if (res.ok) {
         return await res.json();
       }
-    } catch (e) {
-      // In sandbox/offline fallback
+      console.warn(`[SasaPay] Status check returned HTTP ${res.status} for CheckoutRequestID=${params.checkoutRequestId}`);
+    } catch (e: any) {
+      console.warn('[SasaPay] Status check exception:', e?.message || e);
     }
 
-    // Default status response schema
+    // Never return fake Success when gateway status check fails or times out
     return {
-      status: true,
-      response_code: '0',
-      response_description: 'Transaction status retrieved',
+      status: false,
+      response_code: 'PENDING',
+      response_description: 'Transaction status unavailable or still pending confirmation from gateway.',
       data: {
-        TransactionStatus: 'Success',
-        ResultCode: 0,
-        ResultDesc: 'The service request is processed successfully.',
+        TransactionStatus: 'Pending',
         CheckoutRequestID: params.checkoutRequestId,
         MerchantTransactionReference: params.merchantTransactionReference,
-        TransactionCode: `SASA${Date.now().toString().slice(-7)}`,
       },
     };
   }

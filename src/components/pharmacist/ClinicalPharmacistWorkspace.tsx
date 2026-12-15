@@ -198,6 +198,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   const [orderIdDocInput, setOrderIdDocInput] = useState('');
   const [orderFeedback, setOrderFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [verifyingOrderPaymentId, setVerifyingOrderPaymentId] = useState<string | null>(null);
+  const [manualOrderMpesaCodes, setManualOrderMpesaCodes] = useState<Record<string, string>>({});
 
   const scheduleDeliveryForm = useCreateForm<
     'patient_id' | 'medication_summary' | 'delivery_address' | 'contact_phone' | 'tamper_seal_number'
@@ -415,12 +416,32 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
     }
   };
 
-  const handleVerifyManualOrderPayment = async (orderId: string, action: 'confirm' | 'reject') => {
+  const handleVerifyManualOrderPayment = async (
+    orderId: string,
+    action: 'confirm' | 'reject',
+    existingCode?: string
+  ) => {
     if (verifyingOrderPaymentId) return;
+    const rawCode = (manualOrderMpesaCodes[orderId] ?? existingCode ?? '').trim().toUpperCase();
+    if (action === 'confirm') {
+      if (
+        !rawCode ||
+        /^(TXN-SASA-|STK-|N\/A$|PENDING)/i.test(rawCode) ||
+        !/^[A-Z0-9]{8,14}$/.test(rawCode)
+      ) {
+        setOrderFeedback({
+          type: 'error',
+          message: 'Enter a valid M-Pesa transaction code (8–14 alphanumeric characters, e.g. ULF915NSKB) before confirming.',
+        });
+        setTimeout(() => setOrderFeedback(null), 5000);
+        return;
+      }
+    }
     setVerifyingOrderPaymentId(orderId);
     try {
       const res = await api.verifyManualOrderPayment(orderId, {
         action,
+        mpesa_code: action === 'confirm' ? rawCode : undefined,
         reason: action === 'reject' ? 'Wrong or unverified M-Pesa transaction code.' : undefined,
       });
       setCustomerOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
@@ -1293,25 +1314,53 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                             )}
 
                             {ord.payment_status !== 'paid' && ord.payment_status !== 'verified' && (
-                              <div className="flex flex-wrap items-center gap-2 pt-1">
-                                <button
-                                  type="button"
-                                  disabled={verifyingOrderPaymentId === ord.id}
-                                  onClick={() => handleVerifyManualOrderPayment(ord.id, 'confirm')}
-                                  className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg text-[11px] cursor-pointer flex items-center gap-1.5 shadow-2xs"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  <span>{verifyingOrderPaymentId === ord.id ? 'Processing...' : 'Confirm Payment'}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={verifyingOrderPaymentId === ord.id}
-                                  onClick={() => handleVerifyManualOrderPayment(ord.id, 'reject')}
-                                  className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold rounded-lg text-[11px] cursor-pointer flex items-center gap-1.5 shadow-2xs"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                  <span>Reject — Wrong Code</span>
-                                </button>
+                              <div className="space-y-2 pt-1">
+                                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                  <input
+                                    type="text"
+                                    value={
+                                      manualOrderMpesaCodes[ord.id] ??
+                                      (!/^(TXN-SASA-|STK-)/i.test(String(ord.mpesa_code || ord.provider_transaction_id || ''))
+                                        ? String(ord.mpesa_code || ord.provider_transaction_id || '')
+                                        : '')
+                                    }
+                                    onChange={(e) =>
+                                      setManualOrderMpesaCodes((prev) => ({
+                                        ...prev,
+                                        [ord.id]: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
+                                      }))
+                                    }
+                                    placeholder="M-Pesa Code (required, e.g. ULF915NSKB)"
+                                    maxLength={14}
+                                    className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-mono font-bold text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:border-emerald-600 sm:w-64"
+                                  />
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={verifyingOrderPaymentId === ord.id}
+                                      onClick={() =>
+                                        handleVerifyManualOrderPayment(
+                                          ord.id,
+                                          'confirm',
+                                          ord.mpesa_code || ord.provider_transaction_id || ord.payment_reference
+                                        )
+                                      }
+                                      className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg text-[11px] cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                                    >
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      <span>{verifyingOrderPaymentId === ord.id ? 'Processing...' : 'Confirm Payment'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={verifyingOrderPaymentId === ord.id}
+                                      onClick={() => handleVerifyManualOrderPayment(ord.id, 'reject')}
+                                      className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold rounded-lg text-[11px] cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                      <span>Reject — Wrong Code</span>
+                                    </button>
+                                  </div>
+                                </div>
                               </div>
                             )}
                           </div>

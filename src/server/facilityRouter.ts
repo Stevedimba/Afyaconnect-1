@@ -48,6 +48,7 @@ import {
 import { executeAtomicCorporateCharge } from './corporateRouter.ts';
 import { rpDigitalTelephonyService } from './telephony/RPDigitalTelephonyService.ts';
 import { recordGrowthLifecycleEvent } from './growthEngine.ts';
+import { sendTransactionalEmail, notificationRouter, getNotificationConfig } from './notifications/framework/index.ts';
 import {
   acceptFacilityDpa,
   assertFacilityHasActiveDPA,
@@ -70,6 +71,7 @@ import {
 } from '../data/defaultFacilityConfig.ts';
 import {
   centreRbacEngine,
+  ensurePatientRegistrationForBooking,
   isProfessionalCentreFacility,
   PHARMACY_ONLY_ROLES,
 } from './rbac/CentreRbacEngine.ts';
@@ -1816,6 +1818,41 @@ facilityRouter.post('/api/facilities/register', async (req: Request, res: Respon
       ).catch((smsErr) => console.error('[SasaSMS Facility Register Error]', smsErr));
     }
 
+    const regCfg = getNotificationConfig();
+    if (newAdmin.email) {
+      void sendTransactionalEmail({
+        event: 'facility_registration_received',
+        recipient: newAdmin.email,
+        profileType: 'facility',
+        facilityId: persistedFacilityId,
+        userId: newAdmin.id,
+        idempotencyKey: `fac_reg_recv:${persistedFacilityId}`,
+        payload: {
+          admin_name: newAdmin.name,
+          facility_name: trimmedName,
+          facility_code: facilityCode,
+          portal_url: regCfg.appBaseUrl,
+        },
+      }).catch(() => {});
+    }
+    for (const opsEmail of notificationRouter.getEmailSettings().ops_alert_recipients || []) {
+      void sendTransactionalEmail({
+        event: 'superadmin_onboarding_alert',
+        recipient: opsEmail,
+        profileType: 'global',
+        facilityId: persistedFacilityId,
+        idempotencyKey: `ops_fac_onboard:${persistedFacilityId}:${opsEmail}`,
+        skipRateLimit: true,
+        payload: {
+          facility_name: trimmedName,
+          facility_code: facilityCode,
+          entity_type: facType === 'professional_centre' ? 'Professional Centre' : 'Facility',
+          submitted_by: `${newAdmin.name} (${newAdmin.email || newAdmin.phone || 'N/A'})`,
+          portal_url: regCfg.appBaseUrl,
+        },
+      }).catch(() => {});
+    }
+
     ensureProviderDpasSynced();
     let providerDpaRecord: any = undefined;
     if (req.body?.dpa_accepted === true || partner_acceptance?.accepted === true) {
@@ -2499,6 +2536,23 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
   );
   storageManager.saveImmediate();
 
+  if (newProf.email) {
+    const portalUrl = getNotificationConfig().appBaseUrl;
+    void sendTransactionalEmail({
+      event: 'practitioner_registered',
+      recipient: newProf.email,
+      profileType: 'facility',
+      facilityId,
+      idempotencyKey: `prac_reg:${newProf.id}`,
+      payload: {
+        practitioner_name: newProf.full_name,
+        facility_name: facility?.name || newProf.facility_name,
+        registration_number: newProf.registration_number,
+        action_url: activationToken ? `${portalUrl}/activate-practitioner?token=${activationToken}` : portalUrl,
+      },
+    }).catch(() => {});
+  }
+
   res.status(201).json({
     success: true,
     professional: {
@@ -2928,6 +2982,24 @@ facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/operation
     `Company Admin ${user.name} executed operational ${action} on practitioner ${prof.full_name}.`
   );
   storageManager.saveImmediate();
+
+  if (prof.email) {
+    void sendTransactionalEmail({
+      event: action === 'approve' ? 'practitioner_approved' : 'practitioner_rejected',
+      recipient: prof.email,
+      profileType: 'facility',
+      facilityId,
+      idempotencyKey: `prac_op_rev:${prof.id}:${action}:${now}`,
+      payload: {
+        practitioner_name: prof.full_name,
+        facility_name: prof.facility_name,
+        registration_number: prof.registration_number,
+        reason: String(notes || '').trim(),
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
+
   res.json({ success: true, professional: prof });
 });
 
@@ -3647,6 +3719,13 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
   db.consultationSessions.unshift(newSession);
   db.consultationMessages.push(welcomeMsg);
 
+  if (
+    apptStatus === 'confirmed' ||
+    ['paid', 'partial_paid', 'corporate_billed'].includes(String(paymentStatus))
+  ) {
+    ensurePatientRegistrationForBooking(db, newAppointment, { actorId: user.id });
+  }
+
   db.customerNotifications.unshift({
     id: `notif-appt-${Date.now()}`,
     customer_id: resolvedCustomerId,
@@ -3775,6 +3854,45 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
   }
 
   storageManager.saveImmediate();
+
+  if (apptStatus === 'confirmed') {
+    const apptUrl = getNotificationConfig().appBaseUrl;
+    if (prof.email) {
+      void sendTransactionalEmail({
+        event: 'practitioner_new_consultation',
+        recipient: prof.email,
+        profileType: 'facility',
+        facilityId: facility.id,
+        idempotencyKey: `prac_new_appt:${apptId}`,
+        payload: {
+          practitioner_name: prof.full_name,
+          booking_ref: apptNumber,
+          mode: mode.toUpperCase(),
+          scheduled_time: `${scheduled_date} ${scheduled_time}`,
+          facility_name: facility.name,
+          portal_url: apptUrl,
+        },
+      }).catch(() => {});
+    }
+    if (newAppointment.customer_email) {
+      void sendTransactionalEmail({
+        event: 'consultation_confirmed',
+        recipient: newAppointment.customer_email,
+        profileType: 'patient',
+        facilityId: facility.id,
+        userId: user.id,
+        idempotencyKey: `cust_conf_appt:${apptId}`,
+        payload: {
+          first_name: resolvedCustomerName.split(' ')[0] || 'Patient',
+          booking_ref: apptNumber,
+          practitioner_name: prof.full_name,
+          scheduled_time: `${scheduled_date} ${scheduled_time}`,
+          facility_name: facility.name,
+          action_url: apptUrl,
+        },
+      }).catch(() => {});
+    }
+  }
 
   recordGrowthLifecycleEvent({
     event_key: `hcp-appt-${apptId}`,
@@ -4014,10 +4132,60 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', async (
   const appt = db.consultationAppointments.find((a) => a.id === sub.appointment_id);
   if (!appt) return res.status(404).json({ error: 'Linked appointment not found.' });
 
+  const isPlaceholderGatewayRef = (val: string) =>
+    !val ||
+    /^(TXN-SASA-|STK-|N\/A$|PENDING|AUTO)/i.test(val) ||
+    val.length < 6;
+
+  const isValidMpesaCode = (val: string) => {
+    const clean = String(val || '').trim().toUpperCase();
+    if (!clean || isPlaceholderGatewayRef(clean)) return false;
+    if (sub.payment_method === 'personal_dtb') {
+      return clean.length >= 6;
+    }
+    return /^[A-Z0-9]{8,14}$/.test(clean);
+  };
+
+  const submittedCode = String(
+    req.body?.mpesa_code || req.body?.mpesa_receipt_number || req.body?.transaction_reference || ''
+  )
+    .trim()
+    .toUpperCase();
+  const existingCode = String(sub.mpesa_receipt_number || sub.transaction_reference || '')
+    .trim()
+    .toUpperCase();
+  const verifiedCode = submittedCode || existingCode;
+
+  if (!isValidMpesaCode(verifiedCode)) {
+    return res.status(400).json({
+      error:
+        sub.payment_method === 'personal_dtb'
+          ? 'A valid DTB Bank transaction reference is required to confirm payment.'
+          : 'A valid M-Pesa transaction code (8–14 alphanumeric characters, e.g., ULF915NSKB) is required to manually confirm this payment.',
+      code: 'MPESA_CODE_REQUIRED',
+    });
+  }
+
+  const resolvedSasaPayAccount = String(
+    req.body?.sasapay_account ||
+      sub.sasapay_account ||
+      sub.paybill_account ||
+      appt.sasapay_account ||
+      appt.paybill_account ||
+      process.env.SASAPAY_MERCHANT_CODE ||
+      '500467'
+  ).trim();
+
   const now = new Date().toISOString();
   const receiptNumber = `RCT-AC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
   sub.status = 'VERIFIED';
+  sub.verification_mode = 'manual';
   sub.receipt_number = receiptNumber;
+  sub.mpesa_receipt_number = verifiedCode;
+  sub.transaction_reference = verifiedCode;
+  sub.normalized_reference = verifiedCode;
+  sub.sasapay_account = resolvedSasaPayAccount;
+  sub.paybill_account = resolvedSasaPayAccount;
   sub.reviewed_by_id = actor.id;
   sub.reviewed_by_name = actor.name;
   sub.reviewed_at = now;
@@ -4027,15 +4195,22 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', async (
     actor_id: actor.id,
     actor_name: actor.name,
     actor_role: actor.role,
-    details: `Verified payment ref ${sub.transaction_reference}. Receipt ${receiptNumber} issued.${req.body?.notes ? ` Note: ${req.body.notes}` : ''}`,
+    details: `Manually verified M-Pesa/Payment code ${verifiedCode} (SasaPay Acc: ${resolvedSasaPayAccount}). Receipt ${receiptNumber} issued.${req.body?.notes ? ` Note: ${req.body.notes}` : ''}`,
     timestamp: now,
   });
 
   appt.payment_status = appt.corporate_covered_kes > 0 ? 'partial_paid' : 'paid';
-  appt.status = 'confirmed';
+  appt.status = appt.status === 'in_progress' || appt.status === 'completed' ? appt.status : 'confirmed';
   appt.payment_receipt_number = receiptNumber;
+  appt.mpesa_receipt_number = verifiedCode;
+  appt.payment_reference = verifiedCode;
+  appt.sasapay_account = resolvedSasaPayAccount;
+  appt.paybill_account = resolvedSasaPayAccount;
   appt.reservation_expires_at = undefined;
   appt.updated_at = now;
+
+  // Auto-create/link Patient Directory record when booking payment is verified
+  ensurePatientRegistrationForBooking(db, appt, { actorId: actor.id });
 
   const session = db.consultationSessions.find((s) => s.appointment_id === appt.id);
   if (session) session.updated_at = now;
@@ -4162,6 +4337,59 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', async (
   }
 
   storageManager.saveImmediate();
+
+  const apptPayUrl = getNotificationConfig().appBaseUrl;
+  if (appt.customer_email) {
+    void sendTransactionalEmail({
+      event: 'patient_payment_confirmed',
+      recipient: appt.customer_email,
+      profileType: 'patient',
+      facilityId: appt.facility_id,
+      userId: appt.customer_id,
+      idempotencyKey: `cust_pay_appt:${appt.id}:${sub.id}`,
+      payload: {
+        first_name: appt.customer_name.split(' ')[0] || 'Patient',
+        reference_number: sub.transaction_reference || receiptNumber,
+        amount_kes: String(sub.amount_kes),
+        portal_url: apptPayUrl,
+      },
+    }).catch(() => {});
+    void sendTransactionalEmail({
+      event: 'consultation_confirmed',
+      recipient: appt.customer_email,
+      profileType: 'patient',
+      facilityId: appt.facility_id,
+      userId: appt.customer_id,
+      idempotencyKey: `cust_conf_appt:${appt.id}`,
+      payload: {
+        first_name: appt.customer_name.split(' ')[0] || 'Patient',
+        booking_ref: appt.appointment_number,
+        practitioner_name: appt.professional_name,
+        scheduled_time: `${appt.scheduled_date} ${appt.scheduled_time}`,
+        facility_name: appt.facility_name,
+        action_url: apptPayUrl,
+      },
+    }).catch(() => {});
+  }
+  const paidProf = db.professionals.find((p) => p.id === appt.professional_id);
+  if (paidProf?.email) {
+    void sendTransactionalEmail({
+      event: 'practitioner_new_consultation',
+      recipient: paidProf.email,
+      profileType: 'facility',
+      facilityId: appt.facility_id,
+      idempotencyKey: `prac_new_appt:${appt.id}`,
+      payload: {
+        practitioner_name: paidProf.full_name,
+        booking_ref: appt.appointment_number,
+        mode: appt.consultation_mode.toUpperCase(),
+        scheduled_time: `${appt.scheduled_date} ${appt.scheduled_time}`,
+        facility_name: appt.facility_name,
+        portal_url: apptPayUrl,
+      },
+    }).catch(() => {});
+  }
+
   res.json({
     success: true,
     submission: sub,
@@ -5170,6 +5398,38 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
       enable_escalation: false,
       actor: { id: user.id, name: user.name, role: user.role },
     });
+    const cancelUrl = getNotificationConfig().appBaseUrl;
+    if (appt.customer_email) {
+      void sendTransactionalEmail({
+        event: 'consultation_cancelled',
+        recipient: appt.customer_email,
+        profileType: 'patient',
+        facilityId: appt.facility_id,
+        userId: appt.customer_id,
+        idempotencyKey: `cust_cancel:${appt.id}:${status}`,
+        payload: {
+          first_name: appt.customer_name.split(' ')[0] || 'Patient',
+          booking_ref: appt.appointment_number,
+          scheduled_time: `${appt.scheduled_date} ${appt.scheduled_time}`,
+          action_url: cancelUrl,
+        },
+      }).catch(() => {});
+    }
+    if (statusProf?.email) {
+      void sendTransactionalEmail({
+        event: 'practitioner_appointment_cancelled',
+        recipient: statusProf.email,
+        profileType: 'facility',
+        facilityId: appt.facility_id,
+        idempotencyKey: `prac_cancel:${appt.id}:${status}`,
+        payload: {
+          practitioner_name: statusProf.full_name,
+          booking_ref: appt.appointment_number,
+          scheduled_time: `${appt.scheduled_date} ${appt.scheduled_time}`,
+          portal_url: cancelUrl,
+        },
+      }).catch(() => {});
+    }
   } else if (status === 'rescheduled') {
     dispatchNotification({
       event_key: `consult_resched:${appt.id}:${appt.scheduled_date}:${appt.scheduled_time}`,
@@ -5195,6 +5455,38 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
       enable_escalation: true,
       actor: { id: user.id, name: user.name, role: user.role },
     });
+    const reschedUrl = getNotificationConfig().appBaseUrl;
+    if (appt.customer_email) {
+      void sendTransactionalEmail({
+        event: 'consultation_rescheduled',
+        recipient: appt.customer_email,
+        profileType: 'patient',
+        facilityId: appt.facility_id,
+        userId: appt.customer_id,
+        idempotencyKey: `cust_resched:${appt.id}:${appt.scheduled_date}:${appt.scheduled_time}`,
+        payload: {
+          first_name: appt.customer_name.split(' ')[0] || 'Patient',
+          booking_ref: appt.appointment_number,
+          scheduled_time: `${appt.scheduled_date} ${appt.scheduled_time}`,
+          action_url: reschedUrl,
+        },
+      }).catch(() => {});
+    }
+    if (statusProf?.email) {
+      void sendTransactionalEmail({
+        event: 'practitioner_appointment_rescheduled',
+        recipient: statusProf.email,
+        profileType: 'facility',
+        facilityId: appt.facility_id,
+        idempotencyKey: `prac_resched:${appt.id}:${appt.scheduled_date}:${appt.scheduled_time}`,
+        payload: {
+          practitioner_name: statusProf.full_name,
+          booking_ref: appt.appointment_number,
+          scheduled_time: `${appt.scheduled_date} ${appt.scheduled_time}`,
+          portal_url: reschedUrl,
+        },
+      }).catch(() => {});
+    }
   } else if (status === 'no_show') {
     syncNotificationLifecycle({
       reference_id: appt.id,
@@ -5840,6 +6132,33 @@ facilityRouter.post('/api/superadmin/professionals/:profId/review', (req: Authed
     `SuperAdmin ${user.name} executed ${action} on practitioner ${prof.full_name} (${prof.registration_number}).`
   );
   storageManager.saveImmediate();
+
+  if (prof.email) {
+    const revEvent =
+      action === 'approve'
+        ? 'practitioner_approved'
+        : action === 'reactivate'
+        ? 'practitioner_reactivated'
+        : action === 'suspend'
+        ? 'practitioner_suspended'
+        : 'practitioner_rejected';
+    void sendTransactionalEmail({
+      event: revEvent,
+      recipient: prof.email,
+      profileType: 'facility',
+      facilityId: prof.facility_id,
+      category: action === 'suspend' ? 'security' : 'transactional',
+      priority: action === 'suspend' ? 'CRITICAL' : 'HIGH',
+      idempotencyKey: `prac_sa_rev:${prof.id}:${action}:${now}`,
+      payload: {
+        practitioner_name: prof.full_name,
+        facility_name: prof.facility_name,
+        registration_number: prof.registration_number,
+        reason: String(notes || '').trim() || actionLabel,
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
 
   res.json({ success: true, professional: prof });
 });

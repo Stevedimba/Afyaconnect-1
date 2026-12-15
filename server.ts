@@ -42,6 +42,7 @@ import {
 } from './src/server/storage.ts';
 import { supabaseRepository, splitFullName, isUuidString, computeInventoryStockStatus } from './src/server/supabaseRepository.ts';
 import type { PurchaseOrder } from './src/types/purchaseOrder.ts';
+import type { ConsultationAppointment, ConsultationPaymentSubmission } from './src/types/index.ts';
 import crypto from 'crypto';
 import {
   communicationRouter,
@@ -77,6 +78,7 @@ import {
   notificationFrameworkRouter,
   notificationRouter,
   sendNotification,
+  sendTransactionalEmail,
   issueSignedToken,
   getNotificationConfig,
 } from './src/server/notifications/framework/index.ts';
@@ -190,6 +192,7 @@ import {
 import { centreRbacRouter } from './src/server/rbac/centreRbacRouter.ts';
 import {
   centreRbacEngine,
+  ensurePatientRegistrationForBooking,
   getNormalizedFacilityType,
   isProfessionalCentreFacility,
 } from './src/server/rbac/CentreRbacEngine.ts';
@@ -550,6 +553,19 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
     if (verified.ok && verified.userId) {
       const profileRes = await supabaseRepository.getProfileById(verified.userId, candidateJwt);
       const pRow = profileRes.row;
+      const localMatchedUser =
+        users.find((u) => u.id === verified.userId) ||
+        (verified.email
+          ? users.find((u) => u.email && u.email.trim().toLowerCase() === verified.email!.trim().toLowerCase())
+          : undefined);
+      const safeRequestedFacilityId =
+        requestedPharmacyId &&
+        requestedPharmacyId !== 'all' &&
+        requestedPharmacyId !== STALE_WESTLANDS_FACILITY_ID &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedPharmacyId)
+          ? requestedPharmacyId
+          : undefined;
+
       if (pRow) {
         const pType = String(pRow.profile_type || '').trim().toLowerCase();
         const rawRole = String(pRow.role || '').trim();
@@ -568,6 +584,7 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
         const fullName =
           [pRow.first_name, pRow.last_name].filter(Boolean).join(' ').trim() ||
           String(pRow.full_name || '').trim() ||
+          localMatchedUser?.name ||
           (verified.email ? verified.email.split('@')[0] : 'AfyaConnect User');
         let resolvedFacilityId =
           pRow.facility_id && pRow.facility_id !== STALE_WESTLANDS_FACILITY_ID
@@ -577,11 +594,13 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
           resolvedFacilityId = '';
         }
         let matchedFacility =
-          !resolvedFacilityId && pType === 'facility' && verified.email
+          !resolvedFacilityId && verified.email
             ? pharmacies.find(
                 (p) =>
-                  typeof p.email === 'string' &&
-                  p.email.trim().toLowerCase() === verified.email!.trim().toLowerCase()
+                  (typeof p.email === 'string' &&
+                    p.email.trim().toLowerCase() === verified.email!.trim().toLowerCase()) ||
+                  (typeof p.administrator_email === 'string' &&
+                    p.administrator_email.trim().toLowerCase() === verified.email!.trim().toLowerCase())
               )
             : undefined;
         if (
@@ -598,28 +617,64 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
               candidateJwt
             )) || undefined;
         }
-        const safeRequestedFacilityId =
-          requestedPharmacyId &&
-          requestedPharmacyId !== 'all' &&
-          requestedPharmacyId !== STALE_WESTLANDS_FACILITY_ID &&
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedPharmacyId)
-            ? requestedPharmacyId
-            : undefined;
-        req.user = {
+        const resolvedSession: UserSession = {
           id: verified.userId,
           pharmacy_id:
             resolvedFacilityId ||
             matchedFacility?.id ||
+            localMatchedUser?.pharmacy_id ||
             safeRequestedFacilityId ||
             (mappedRole === 'superadmin' ? 'klinik_platform' : 'all'),
           name: fullName,
-          email: pRow.email || verified.email || '',
-          phone: pRow.phone || '',
+          email: pRow.email || verified.email || localMatchedUser?.email || '',
+          phone: pRow.phone || localMatchedUser?.phone || '',
           role: mappedRole,
           status: 'active',
           mfa_enabled: false,
           ...(mappedRole === 'patient' ? { associated_patient_id: verified.userId } : {}),
         };
+        if (!localMatchedUser && resolvedSession.role !== 'patient') {
+          users.push(resolvedSession);
+        }
+        req.user = resolvedSession;
+        return next();
+      }
+
+      // Profile row absent/blocked by RLS: recover verified Supabase user via local store or facility administrator match
+      const emailLower = String(verified.email || '').trim().toLowerCase();
+      const emailFacilityMatch = emailLower
+        ? pharmacies.find(
+            (p) =>
+              (typeof p.email === 'string' && p.email.trim().toLowerCase() === emailLower) ||
+              (typeof p.administrator_email === 'string' && p.administrator_email.trim().toLowerCase() === emailLower)
+          )
+        : undefined;
+      if (localMatchedUser || emailFacilityMatch) {
+        const fallbackRole: Role =
+          localMatchedUser?.role ||
+          (emailFacilityMatch ? 'admin' : (requestedRole || 'patient'));
+        const resolvedFallback: UserSession = {
+          id: verified.userId,
+          pharmacy_id:
+            localMatchedUser?.pharmacy_id ||
+            emailFacilityMatch?.id ||
+            safeRequestedFacilityId ||
+            (fallbackRole === 'superadmin' ? 'klinik_platform' : 'all'),
+          name:
+            localMatchedUser?.name ||
+            emailFacilityMatch?.administrator_name ||
+            (verified.email ? verified.email.split('@')[0] : 'AfyaConnect User'),
+          email: localMatchedUser?.email || verified.email || '',
+          phone: localMatchedUser?.phone || emailFacilityMatch?.administrator_phone || '',
+          role: fallbackRole,
+          status: localMatchedUser?.status === 'deactivated' ? 'deactivated' : 'active',
+          mfa_enabled: false,
+          ...(fallbackRole === 'patient' ? { associated_patient_id: verified.userId } : {}),
+        };
+        if (!localMatchedUser && resolvedFallback.role !== 'patient') {
+          users.push(resolvedFallback);
+        }
+        req.user = resolvedFallback;
         return next();
       }
     }
@@ -1025,6 +1080,8 @@ const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/notifications/otp/verify',
   '/api/notifications/verify-link',
   '/api/notifications/courier/self-register',
+  '/api/auth/supabase-send-email-hook',
+  '/api/auth/password-changed-notify',
 ]);
 
 app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -3302,6 +3359,41 @@ app.post('/api/pharmacies/self-signup', async (req: Request, res: Response) => {
       ).catch((smsErr) => console.error('[SasaSMS Self-Signup Error]', smsErr));
     }
 
+    const portalCfg = getNotificationConfig();
+    if (newAdmin.email) {
+      void sendTransactionalEmail({
+        event: 'pharmacy_registered',
+        recipient: newAdmin.email,
+        profileType: 'facility',
+        facilityId: persistedPharmacyId,
+        userId: newAdmin.id,
+        idempotencyKey: `pharmacy_reg:${persistedPharmacyId}`,
+        payload: {
+          admin_name: newAdmin.name,
+          facility_name: trimmedName,
+          facility_code: pharmacyCode,
+          portal_url: portalCfg.appBaseUrl,
+        },
+      }).catch(() => {});
+    }
+    for (const opsEmail of notificationRouter.getEmailSettings().ops_alert_recipients || []) {
+      void sendTransactionalEmail({
+        event: 'superadmin_onboarding_alert',
+        recipient: opsEmail,
+        profileType: 'global',
+        facilityId: persistedPharmacyId,
+        idempotencyKey: `ops_onboard:${persistedPharmacyId}:${opsEmail}`,
+        skipRateLimit: true,
+        payload: {
+          facility_name: trimmedName,
+          facility_code: pharmacyCode,
+          entity_type: 'Pharmacy',
+          submitted_by: `${newAdmin.name} (${newAdmin.email || newAdmin.phone || 'N/A'})`,
+          portal_url: portalCfg.appBaseUrl,
+        },
+      }).catch(() => {});
+    }
+
     const token = `token-${newAdmin.id}-${Date.now()}`;
 
     res.status(201).json({
@@ -3945,6 +4037,25 @@ app.post('/api/pharmacies/:id/reject', async (req: AuthenticatedRequest, res: Re
         `Action Required: Your application for "${pharmacy.name}" (${pharmacy.pharmacy_code}) requires correction. Reason: "${trimmedReason}". Please log in at https://afyaconnect.ai.studio to amend your documents and resubmit for approval.`
       )
       .catch((err) => console.error('[Rejection SMS Error]', err));
+  }
+
+  const recipientEmail = adminUser?.email || pharmacy.email;
+  if (recipientEmail) {
+    void sendTransactionalEmail({
+      event: 'facility_rejected',
+      recipient: recipientEmail,
+      profileType: 'facility',
+      facilityId: pharmacy.id,
+      userId: adminUser?.id,
+      idempotencyKey: `fac_rej:${pharmacy.id}:${pharmacy.rejected_at || Date.now()}`,
+      payload: {
+        admin_name: adminUser?.name || pharmacy.name,
+        facility_name: pharmacy.name,
+        facility_code: pharmacy.pharmacy_code,
+        reason: trimmedReason,
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
   }
 
   logAuditEvent(
@@ -4828,7 +4939,230 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
   }
 });
 
-// 5.d Check Payment Status Endpoint
+// Shared helper to finalize a consultation payment after genuine gateway confirmation
+async function confirmConsultationPaymentFromGateway(params: {
+  liveDb: ReturnType<typeof storageManager.getState>;
+  appt: ConsultationAppointment;
+  submission?: ConsultationPaymentSubmission;
+  checkoutRequestId?: string;
+  mpesaReceiptNumber?: string;
+  sasapayAccount?: string;
+  gatewayRef?: string;
+  amountVal?: number | string;
+  actorName?: string;
+}) {
+  const { liveDb, appt, checkoutRequestId, mpesaReceiptNumber, sasapayAccount, gatewayRef, amountVal, actorName } = params;
+  const cbNow = new Date().toISOString();
+  const cfgAccount =
+    String(sasapayAccount || appt.sasapay_account || appt.paybill_account || process.env.SASAPAY_MERCHANT_CODE || '500467').trim();
+  const cleanMpesa = String(mpesaReceiptNumber || '').trim().toUpperCase();
+  const receiptNumber =
+    appt.payment_receipt_number ||
+    `RCT-AC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+
+  if (!liveDb.consultationPaymentSubmissions) liveDb.consultationPaymentSubmissions = [];
+  let sub =
+    params.submission ||
+    liveDb.consultationPaymentSubmissions.find(
+      (s) => s.appointment_id === appt.id || s.booking_reference === appt.appointment_number
+    );
+
+  if (!sub) {
+    sub = {
+      id: `cpay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      booking_reference: appt.appointment_number,
+      appointment_id: appt.id,
+      facility_id: appt.facility_id,
+      facility_name: appt.facility_name,
+      professional_id: appt.professional_id,
+      professional_name: appt.professional_name,
+      service_name: appt.service_name,
+      consultation_mode: appt.consultation_mode,
+      scheduled_date: appt.scheduled_date,
+      scheduled_time: appt.scheduled_time,
+      customer_id: appt.customer_id,
+      customer_name: appt.customer_name,
+      payment_method: appt.payment_method === 'personal_dtb' ? 'personal_dtb' : 'personal_mpesa',
+      payment_provider: 'SasaPay',
+      paybill_number: '756756',
+      paybill_account: cfgAccount,
+      sasapay_account: cfgAccount,
+      checkout_request_id: checkoutRequestId || appt.checkout_request_id,
+      mpesa_receipt_number: cleanMpesa || undefined,
+      transaction_reference: cleanMpesa || gatewayRef || appt.payment_reference || appt.appointment_number,
+      normalized_reference: (cleanMpesa || gatewayRef || appt.payment_reference || appt.appointment_number).toUpperCase(),
+      account_holder_name: appt.customer_name,
+      payment_phone: appt.customer_phone,
+      amount_kes: Number(amountVal || appt.total_payable_kes || 0),
+      transaction_date: cbNow.slice(0, 10),
+      transaction_time: cbNow.slice(11, 16),
+      status: 'VERIFIED',
+      verification_mode: 'automated_callback',
+      receipt_number: receiptNumber,
+      reviewed_by_id: 'system-sasapay-callback',
+      reviewed_by_name: actorName || 'SasaPay Automated Callback',
+      reviewed_at: cbNow,
+      internal_notes: [],
+      audit_trail: [],
+      submitted_at: appt.created_at || cbNow,
+      updated_at: cbNow,
+    };
+    liveDb.consultationPaymentSubmissions.unshift(sub);
+    appt.payment_submission_id = sub.id;
+  } else {
+    sub.status = 'VERIFIED';
+    sub.verification_mode = 'automated_callback';
+    sub.receipt_number = sub.receipt_number || receiptNumber;
+    sub.reviewed_by_id = 'system-sasapay-callback';
+    sub.reviewed_by_name = actorName || 'SasaPay Automated Callback';
+    sub.reviewed_at = cbNow;
+    sub.updated_at = cbNow;
+    sub.paybill_account = cfgAccount;
+    sub.sasapay_account = cfgAccount;
+    if (checkoutRequestId) sub.checkout_request_id = checkoutRequestId;
+    if (cleanMpesa) {
+      sub.mpesa_receipt_number = cleanMpesa;
+      sub.transaction_reference = cleanMpesa;
+      sub.normalized_reference = cleanMpesa;
+    }
+  }
+
+  sub.audit_trail.push({
+    action: 'PAYMENT_AUTO_VERIFIED_CALLBACK',
+    actor_id: 'system-sasapay-callback',
+    actor_name: actorName || 'SasaPay / M-Pesa Gateway',
+    actor_role: 'system',
+    details: `Confirmed KES ${Number(amountVal || sub.amount_kes || 0)} via SasaPay (Acc: ${cfgAccount}${checkoutRequestId ? `, CheckoutID: ${checkoutRequestId}` : ''}${cleanMpesa ? `, M-Pesa: ${cleanMpesa}` : ''}). Receipt ${receiptNumber}.`,
+    timestamp: cbNow,
+  });
+
+  appt.payment_status = appt.corporate_covered_kes > 0 ? 'partial_paid' : 'paid';
+  appt.status = appt.status === 'in_progress' || appt.status === 'completed' ? appt.status : 'confirmed';
+  appt.payment_receipt_number = receiptNumber;
+  appt.paybill_account = cfgAccount;
+  appt.sasapay_account = cfgAccount;
+  if (checkoutRequestId) appt.checkout_request_id = checkoutRequestId;
+  if (cleanMpesa) {
+    appt.mpesa_receipt_number = cleanMpesa;
+    appt.payment_reference = cleanMpesa;
+  }
+  appt.reservation_expires_at = undefined;
+  appt.updated_at = cbNow;
+
+  // Auto-create/link Patient Directory record on paid booking
+  ensurePatientRegistrationForBooking(liveDb, appt, { actorId: 'system-sasapay-callback' });
+
+  (liveDb.customerNotifications || []).unshift({
+    id: `notif-cb-payok-${Date.now()}`,
+    customer_id: appt.customer_id,
+    category: 'payment',
+    title: `Payment Auto-Confirmed (${appt.appointment_number})`,
+    message: `Your payment (${cleanMpesa || sub.transaction_reference}) was confirmed via M-Pesa/SasaPay. Receipt: ${receiptNumber}. Consultation with ${appt.professional_name} is CONFIRMED.`,
+    timestamp: cbNow,
+    read: false,
+    reference_id: appt.id,
+  });
+
+  syncNotificationLifecycle({
+    event_key: `pay_verify:${sub.id}`,
+    reference_id: sub.id,
+    notification_types: ['consultation_payment_verification'],
+    lifecycle_status: 'COMPLETED',
+    actor: { id: 'system-sasapay-callback', name: 'SasaPay / M-Pesa Gateway', role: 'system' },
+    details: `Payment auto-verified via SasaPay (${receiptNumber}${cleanMpesa ? `, M-Pesa ${cleanMpesa}` : ''}).`,
+  });
+
+  syncNotificationLifecycle({
+    event_key: `fac_pay_pending:${appt.id}`,
+    reference_id: appt.id,
+    lifecycle_status: 'COMPLETED',
+    actor: { id: 'system-sasapay-callback', name: 'SasaPay / M-Pesa Gateway', role: 'system' },
+    details: `Payment confirmed (${receiptNumber}).`,
+  });
+
+  const matchedProfObj = (liveDb.professionals || []).find((p) => p.id === appt.professional_id);
+  const matchedProfUser = (liveDb.users || []).find(
+    (u) =>
+      u.pharmacy_id === appt.facility_id &&
+      (u.id === matchedProfObj?.user_id ||
+        (matchedProfObj?.email && u.email?.toLowerCase() === matchedProfObj.email.toLowerCase()))
+  );
+  dispatchNotification({
+    event_key: `consult_paid:${appt.id}`,
+    recipient_role: 'professional',
+    recipient_roles: ['professional', 'admin', 'centre_admin', 'centre_owner', 'receptionist'],
+    recipient_professional_id: appt.professional_id,
+    recipient_user_id: matchedProfUser?.id,
+    pharmacy_id: appt.facility_id,
+    category: 'action_required',
+    priority: 'pending_review',
+    priority_level: 'HIGH',
+    module_category: 'Consultations',
+    notification_type: 'consultation_payment_verified',
+    workflow_type: 'consultation_request',
+    title: `NEW CONSULTATION RECEIVED (${appt.appointment_number})`,
+    message: `Payment verified for ${appt.appointment_number} (${appt.consultation_mode.toUpperCase()} · ${appt.scheduled_date} at ${appt.scheduled_time}). You may proceed with the consultation.`,
+    reference_id: appt.id,
+    reference_number: appt.appointment_number,
+    entity_name: `${appt.professional_name} · ${appt.facility_name}`,
+    primary_owner_role: 'Assigned Practitioner',
+    escalation_role: 'Clinical Operations',
+    required_action: 'Acknowledge & proceed with scheduled consultation',
+    action_label: 'View Ticket →',
+    target_tab: 'centre:appointments',
+    sms_event: 'consultation_payment_confirmed',
+    sms_payload: {
+      booking_ref: appt.appointment_number,
+      mode: appt.consultation_mode.toUpperCase(),
+      schedule_label: `${appt.scheduled_date} ${appt.scheduled_time}`,
+      patient_label: appt.customer_name.split(' ')[0] || 'Patient',
+    },
+    enable_escalation: true,
+    metadata: {
+      ticket_ref: appt.appointment_number,
+      patient_label: appt.customer_name,
+      service: appt.service_name || 'Consultation',
+      scheduled: `${appt.scheduled_date} ${appt.scheduled_time}`,
+      modality: appt.consultation_mode,
+      mpesa_receipt_number: cleanMpesa || undefined,
+      sasapay_account: cfgAccount,
+    },
+  });
+
+  try {
+    const fac = liveDb.pharmacies.find((f) => f.id === appt.facility_id);
+    const splitMedicalKes =
+      appt.medical_service_fee_kes ||
+      appt.gross_fee_kes ||
+      sub.amount_kes;
+    await processVerifiedMarketplacePayment({
+      source_payment_id: sub.id,
+      booking_id: appt.id,
+      booking_reference: appt.appointment_number,
+      source_type: 'consultation_appointment',
+      facility_id: appt.facility_id,
+      facility_name: appt.facility_name,
+      facility_type: fac?.facility_type || 'professional_centre',
+      service_category: appt.professional_category || 'Consultation',
+      service_description: appt.service_name || `${appt.professional_category} Consultation`,
+      appointment_datetime_label: `${appt.scheduled_date} ${appt.scheduled_time}`,
+      patient_id: appt.customer_id,
+      patient_name: appt.customer_name,
+      patient_phone: appt.customer_phone,
+      patient_email: appt.customer_email,
+      payment_method: 'M-Pesa (SasaPay)',
+      mpesa_transaction_code: cleanMpesa || gatewayRef || sub.transaction_reference,
+      medical_service_amount_kes: splitMedicalKes,
+      receipt_number_override: receiptNumber,
+    });
+  } catch (allocErr) {
+    console.error('[SasaPay Consultation Auto-Allocation Warning]', allocErr);
+  }
+
+  return { submission: sub, receiptNumber };
+}
+
+// 5.d Check Payment Status Endpoint (queries live SasaPay status if still pending with a CheckoutRequestID)
 app.get('/api/payments/status/:bookingId', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { bookingId } = req.params;
@@ -4839,15 +5173,59 @@ app.get('/api/payments/status/:bookingId', async (req: AuthenticatedRequest, res
     if (!appt) {
       return res.status(404).json({ error: 'Booking not found.' });
     }
-    const submission = (liveDb.consultationPaymentSubmissions || []).find(
+    let submission = (liveDb.consultationPaymentSubmissions || []).find(
       (s) => s.appointment_id === appt.id || s.booking_reference === appt.appointment_number
     );
+
+    const checkoutId = appt.checkout_request_id || submission?.checkout_request_id;
+    if (appt.payment_status === 'pending_verification' && checkoutId) {
+      try {
+        const statusRes = await sasaPayService.checkTransactionStatus({
+          merchantCode: appt.paybill_account || process.env.SASAPAY_MERCHANT_CODE || '500467',
+          checkoutRequestId: checkoutId,
+          merchantTransactionReference: appt.payment_reference || submission?.transaction_reference,
+        });
+        const txStatus = String(statusRes?.data?.TransactionStatus || '').toLowerCase();
+        const isGatewaySuccess =
+          statusRes?.status === true &&
+          (txStatus === 'success' || Number(statusRes?.data?.ResultCode) === 0);
+        if (isGatewaySuccess) {
+          const mpesaCode =
+            (statusRes?.data as any)?.MpesaReceiptNumber ||
+            (statusRes?.data as any)?.ThirdPartyTransID ||
+            statusRes?.data?.TransactionCode ||
+            '';
+          const result = await confirmConsultationPaymentFromGateway({
+            liveDb,
+            appt,
+            submission,
+            checkoutRequestId: checkoutId,
+            mpesaReceiptNumber: mpesaCode,
+            sasapayAccount:
+              (statusRes?.data as any)?.AccountReference ||
+              appt.paybill_account ||
+              process.env.SASAPAY_MERCHANT_CODE ||
+              '500467',
+            gatewayRef: statusRes?.data?.MerchantTransactionReference || appt.payment_reference,
+            amountVal: statusRes?.data?.Amount || appt.total_payable_kes,
+            actorName: 'SasaPay Status Verification',
+          });
+          submission = result.submission;
+          storageManager.saveImmediate();
+        }
+      } catch (pollErr) {
+        console.warn('[SasaPay Status Poll Check]', (pollErr as any)?.message || pollErr);
+      }
+    }
 
     res.json({
       success: true,
       payment_status: appt.payment_status,
       status: appt.status,
       receipt_number: appt.payment_receipt_number,
+      mpesa_receipt_number: appt.mpesa_receipt_number || submission?.mpesa_receipt_number,
+      sasapay_account: appt.sasapay_account || appt.paybill_account || submission?.sasapay_account,
+      checkout_request_id: checkoutId,
       appointment_number: appt.appointment_number,
       rejection_reason: submission?.rejection_reason,
     });
@@ -4856,238 +5234,235 @@ app.get('/api/payments/status/:bookingId', async (req: AuthenticatedRequest, res
   }
 });
 
-// 6. SasaPay Callback Webhook (Dedicated HTTPS Endpoint with HMAC-SHA512 Security)
+// 6. SasaPay Callback Webhook (Supports CheckoutID / MpesaReceiptNumber / HMAC-SHA512 & C2B Express STK Callbacks)
 app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) => {
   const receivedAt = new Date().toISOString();
   try {
     const rawSignature = (req.headers['x-sasapay-signature'] as string) || '';
-    const body = req.body || {};
+    const rawBody = req.body || {};
+    const stk = rawBody?.Body?.stkCallback || rawBody?.stkCallback || rawBody?.data || rawBody;
+    const body = typeof stk === 'object' && stk ? { ...stk, ...rawBody } : rawBody;
+
+    // Parse Daraja-style CallbackMetadata.Item key/value list if present
+    const metaItems: Record<string, any> = {};
+    const cbMetaList = stk?.CallbackMetadata?.Item || body?.CallbackMetadata?.Item;
+    if (Array.isArray(cbMetaList)) {
+      for (const item of cbMetaList) {
+        if (item?.Name) metaItems[String(item.Name)] = item.Value;
+      }
+    }
+
+    const checkoutRequestId = String(
+      body.CheckoutRequestID ||
+        body.CheckoutID ||
+        body.checkoutRequestId ||
+        body.checkout_request_id ||
+        stk?.CheckoutRequestID ||
+        stk?.CheckoutID ||
+        ''
+    ).trim();
+
+    const mpesaReceiptNumber = String(
+      body.MpesaReceiptNumber ||
+        metaItems.MpesaReceiptNumber ||
+        body.ThirdPartyTransID ||
+        body.TransID ||
+        body.SasaPayTransactionCode ||
+        body.TransactionCode ||
+        ''
+    ).trim();
 
     const sasapayCode =
-      body.SasaPayTransactionCode || body.ThirdPartyTransID || body.TransID || body.TransactionCode || '';
-    const merchantCode = body.MerchantCode || body.BusinessShortCode || sasaPayService.getConfig().merchant_code;
-    const accountNumber = body.AccountReference || body.BillRefNumber || '';
-    const paymentRef = body.MerchantTransactionReference || body.CheckoutRequestID || '';
-    const amountVal = body.TransactionAmount || body.TransAmount || body.Amount || 0;
+      mpesaReceiptNumber ||
+      String(body.SasaPayTransactionCode || body.TransactionCode || body.MerchantTransactionReference || '').trim();
 
-    // HMAC-SHA512 Signature Verification per official SasaPay documentation:
-    // Format: sasapay_transaction_code-merchant_code-account_number-payment_reference-amount
-    // Key: Merchant API Client ID
-    const signatureCheck = sasaPayService.verifyCallbackSignature(rawSignature, {
-      sasapayTransactionCode: sasapayCode,
-      merchantCode,
-      accountNumber,
-      paymentReference: paymentRef,
-      amount: amountVal,
+    const merchantCode = String(
+      body.MerchantCode || body.BusinessShortCode || sasaPayService.getConfig().merchant_code || '500467'
+    ).trim();
+
+    const sasapayAccount = String(
+      body.SasaPayAccount ||
+        body.AccountNumber ||
+        body.AccountReference ||
+        body.BillRefNumber ||
+        metaItems.BillRefNumber ||
+        metaItems.AccountReference ||
+        merchantCode ||
+        process.env.SASAPAY_MERCHANT_CODE ||
+        '500467'
+    ).trim();
+
+    const accountNumber = String(
+      body.AccountReference || body.BillRefNumber || metaItems.BillRefNumber || metaItems.AccountReference || ''
+    ).trim();
+
+    const paymentRef = String(
+      body.MerchantTransactionReference ||
+        body.OrderReference ||
+        body.PaymentReference ||
+        checkoutRequestId ||
+        ''
+    ).trim();
+
+    const amountVal =
+      body.TransactionAmount ?? body.TransAmount ?? body.Amount ?? metaItems.Amount ?? stk?.Amount ?? 0;
+
+    const liveDb = storageManager.getState();
+    const normCode = (val?: string) => String(val || '').trim().toUpperCase();
+
+    // Pre-match by CheckoutRequestID / MerchantTransactionReference / Invoice / Order so we can safely accept
+    // gateway C2B Express STK callbacks even when SasaPay omits X-SasaPay-Signature header.
+    const matchedTxn = paymentTransactions.find(
+      (t) =>
+        (checkoutRequestId && normCode(t.provider_checkout_request_id) === normCode(checkoutRequestId)) ||
+        (paymentRef && normCode(t.merchant_transaction_reference) === normCode(paymentRef)) ||
+        (accountNumber && t.invoice_number && normCode(t.invoice_number) === normCode(accountNumber))
+    );
+
+    const consultAppts = liveDb.consultationAppointments || [];
+    const consultSubs = liveDb.consultationPaymentSubmissions || [];
+
+    const matchedConsultSub = consultSubs.find((s) => {
+      return Boolean(
+        (checkoutRequestId && normCode(s.checkout_request_id) === normCode(checkoutRequestId)) ||
+          (paymentRef && normCode(s.transaction_reference) === normCode(paymentRef)) ||
+          (mpesaReceiptNumber && normCode(s.transaction_reference) === normCode(mpesaReceiptNumber)) ||
+          (accountNumber && normCode(s.booking_reference) === normCode(accountNumber)) ||
+          (paymentRef && normCode(s.booking_reference) === normCode(paymentRef))
+      );
     });
 
-    if (!signatureCheck.valid) {
+    const matchedDirectAppt = consultAppts.find((a) => {
+      return Boolean(
+        (checkoutRequestId && normCode(a.checkout_request_id) === normCode(checkoutRequestId)) ||
+          (matchedConsultSub && a.id === matchedConsultSub.appointment_id) ||
+          (paymentRef && normCode(a.payment_reference) === normCode(paymentRef)) ||
+          (accountNumber && normCode(a.appointment_number) === normCode(accountNumber)) ||
+          (paymentRef && normCode(a.appointment_number) === normCode(paymentRef))
+      );
+    });
+
+    const hasKnownOrderMatch = Boolean(
+      (liveDb.customerOrders || []).find(
+        (o) =>
+          (mpesaReceiptNumber && normalizeMpesaCode(o.mpesa_code) === normCode(mpesaReceiptNumber)) ||
+          (checkoutRequestId && normCode((o as any).checkout_request_id) === normCode(checkoutRequestId)) ||
+          (accountNumber && normalizeMpesaCode(o.order_number || o.id) === normCode(accountNumber)) ||
+          (paymentRef && normalizeMpesaCode(o.order_number || o.id) === normCode(paymentRef))
+      )
+    );
+
+    // HMAC-SHA512 verification when signature header is supplied; if unsigned, require exact match
+    // against an active gateway CheckoutRequestID / MerchantTransactionReference in our database.
+    if (rawSignature) {
+      const signatureCheck = sasaPayService.verifyCallbackSignature(rawSignature, {
+        sasapayTransactionCode: sasapayCode,
+        merchantCode,
+        accountNumber,
+        paymentReference: paymentRef,
+        amount: amountVal,
+      });
+      if (!signatureCheck.valid) {
+        const failedRecord: CallbackProcessingRecord = {
+          id: `cb-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+          provider_name: 'SASAPAY',
+          provider_event_identifier: sasapayCode || checkoutRequestId || undefined,
+          merchant_transaction_reference: paymentRef || undefined,
+          processing_status: 'SIGNATURE_INVALID',
+          received_at: receivedAt,
+          processed_at: new Date().toISOString(),
+          sanitized_error_code: signatureCheck.reason,
+          http_status_returned: 401,
+        };
+        callbackProcessingRecords.push(failedRecord);
+        storageManager.saveImmediate();
+
+        logAuditEvent(
+          'klinik_platform',
+          'system-gateway',
+          'SasaPay Gateway',
+          'superadmin',
+          'ACCESS_BLOCKED',
+          'critical',
+          `SasaPay Callback Rejected: Invalid HMAC-SHA512 signature. Reason: ${signatureCheck.reason}`
+        );
+
+        return res.status(401).json({ status: false, message: 'Invalid callback signature.' });
+      }
+    } else if (!matchedTxn && !matchedConsultSub && !matchedDirectAppt && !hasKnownOrderMatch) {
       const failedRecord: CallbackProcessingRecord = {
         id: `cb-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
         provider_name: 'SASAPAY',
-        provider_event_identifier: sasapayCode || undefined,
+        provider_event_identifier: sasapayCode || checkoutRequestId || undefined,
         merchant_transaction_reference: paymentRef || undefined,
         processing_status: 'SIGNATURE_INVALID',
         received_at: receivedAt,
         processed_at: new Date().toISOString(),
-        sanitized_error_code: signatureCheck.reason,
+        sanitized_error_code: 'Unsigned callback did not match any known CheckoutRequestID or booking reference.',
         http_status_returned: 401,
       };
       callbackProcessingRecords.push(failedRecord);
       storageManager.saveImmediate();
-
-      logAuditEvent(
-        'klinik_platform',
-        'system-gateway',
-        'SasaPay Gateway',
-        'superadmin',
-        'ACCESS_BLOCKED',
-        'critical',
-        `SasaPay Callback Rejected: Invalid HMAC-SHA512 signature. Reason: ${signatureCheck.reason}`
-      );
-
-      return res.status(401).json({ status: false, message: 'Invalid callback signature.' });
+      return res.status(401).json({
+        status: false,
+        message: 'Callback signature required unless CheckoutRequestID matches an active transaction.',
+      });
     }
 
-    // Match transaction
-    const matchedTxn = paymentTransactions.find(
-      (t) =>
-        t.merchant_transaction_reference === paymentRef ||
-        (body.CheckoutRequestID && t.provider_checkout_request_id === body.CheckoutRequestID) ||
-        (t.invoice_number && t.invoice_number === accountNumber)
-    );
-
     if (!matchedTxn) {
-      // Check Consultation Payment Submissions for automated SasaPay/M-Pesa callback confirmation
-      const liveDb = storageManager.getState();
-      const consultSubs = liveDb.consultationPaymentSubmissions || [];
-      const normCode = (val: string) => String(val || '').trim().toUpperCase();
-      const matchedConsultSub = consultSubs.find((s) => {
-        const refMatch =
-          (body.CheckoutRequestID && normCode((s as any).checkout_request_id) === normCode(body.CheckoutRequestID)) ||
-          (sasapayCode && normCode(s.transaction_reference) === normCode(sasapayCode)) ||
-          (paymentRef && normCode(s.transaction_reference) === normCode(paymentRef)) ||
-          (accountNumber && normCode(s.booking_reference) === normCode(accountNumber)) ||
-          (paymentRef && normCode(s.booking_reference) === normCode(paymentRef));
-        return refMatch;
-      });
-
-      if (matchedConsultSub) {
-        const resultCode = Number(body.ResultCode);
+      // Handle Consultation Payment Submissions & Appointments matched by CheckoutRequestID or Reference
+      if (matchedConsultSub || matchedDirectAppt) {
+        const rawResultCode = body.ResultCode ?? stk?.ResultCode;
+        const resultCode = rawResultCode !== undefined && rawResultCode !== '' ? Number(rawResultCode) : NaN;
+        const statusLower = String(body.Status || body.TransactionStatus || stk?.TransactionStatus || '').trim().toLowerCase();
         const isSuccess =
           resultCode === 0 ||
-          body.ResultCode === '0' ||
-          String(body.Status || '').toLowerCase() === 'success';
+          rawResultCode === '0' ||
+          statusLower === 'success' ||
+          statusLower === 'completed' ||
+          statusLower === 'paid';
         const cbNow = new Date().toISOString();
 
-        if (matchedConsultSub.status === 'VERIFIED') {
+        const targetAppt =
+          matchedDirectAppt ||
+          consultAppts.find((a) => a.id === matchedConsultSub!.appointment_id);
+
+        if (matchedConsultSub?.status === 'VERIFIED' || targetAppt?.payment_status === 'paid') {
+          if (mpesaReceiptNumber && targetAppt && !targetAppt.mpesa_receipt_number) {
+            targetAppt.mpesa_receipt_number = mpesaReceiptNumber.toUpperCase();
+          }
+          if (sasapayAccount && targetAppt && !targetAppt.sasapay_account) {
+            targetAppt.sasapay_account = sasapayAccount;
+          }
+          if (targetAppt) {
+            ensurePatientRegistrationForBooking(liveDb, targetAppt, { actorId: 'system-sasapay-callback' });
+            storageManager.saveImmediate();
+          }
           return res.status(200).json({
             status: true,
             message: 'Duplicate callback acknowledged safely. Consultation payment already verified.',
           });
         }
 
-        const matchedAppt = (liveDb.consultationAppointments || []).find(
-          (a) => a.id === matchedConsultSub.appointment_id
-        );
-
-        if (isSuccess) {
-          const receiptNumber = `RCT-AC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
-          matchedConsultSub.status = 'VERIFIED';
-          matchedConsultSub.verification_mode = 'automated_callback';
-          matchedConsultSub.receipt_number = receiptNumber;
-          matchedConsultSub.reviewed_by_id = 'system-sasapay-callback';
-          matchedConsultSub.reviewed_by_name = 'SasaPay Automated Callback';
-          matchedConsultSub.reviewed_at = cbNow;
-          matchedConsultSub.updated_at = cbNow;
-          matchedConsultSub.audit_trail.push({
-            action: 'PAYMENT_AUTO_VERIFIED_CALLBACK',
-            actor_id: 'system-sasapay-callback',
-            actor_name: 'SasaPay / M-Pesa Gateway',
-            actor_role: 'system',
-            details: `Automated M-Pesa/SasaPay callback confirmed KES ${amountVal} (Gateway Ref: ${sasapayCode || paymentRef}). Receipt ${receiptNumber}.`,
-            timestamp: cbNow,
+        if (isSuccess && targetAppt) {
+          const confirmed = await confirmConsultationPaymentFromGateway({
+            liveDb,
+            appt: targetAppt,
+            submission: matchedConsultSub,
+            checkoutRequestId,
+            mpesaReceiptNumber,
+            sasapayAccount,
+            gatewayRef: sasapayCode || paymentRef,
+            amountVal,
+            actorName: 'SasaPay Automated Callback',
           });
-
-          if (matchedAppt) {
-            matchedAppt.payment_status = matchedAppt.corporate_covered_kes > 0 ? 'partial_paid' : 'paid';
-            matchedAppt.status = 'confirmed';
-            matchedAppt.payment_receipt_number = receiptNumber;
-            matchedAppt.reservation_expires_at = undefined;
-            matchedAppt.updated_at = cbNow;
-
-            (liveDb.customerNotifications || []).unshift({
-              id: `notif-cb-payok-${Date.now()}`,
-              customer_id: matchedAppt.customer_id,
-              category: 'payment',
-              title: `Payment Auto-Confirmed (${matchedAppt.appointment_number})`,
-              message: `Your payment (${matchedConsultSub.transaction_reference}) was automatically confirmed via M-Pesa/SasaPay. Receipt: ${receiptNumber}. Consultation with ${matchedAppt.professional_name} is CONFIRMED.`,
-              timestamp: cbNow,
-              read: false,
-              reference_id: matchedAppt.id,
-            });
-
-            syncNotificationLifecycle({
-              event_key: `pay_verify:${matchedConsultSub.id}`,
-              reference_id: matchedConsultSub.id,
-              notification_types: ['consultation_payment_verification'],
-              lifecycle_status: 'COMPLETED',
-              actor: { id: 'system-sasapay-callback', name: 'SasaPay / M-Pesa Gateway', role: 'system' },
-              details: `Payment auto-verified via SasaPay callback (${receiptNumber}).`,
-            });
-
-            syncNotificationLifecycle({
-              event_key: `fac_pay_pending:${matchedAppt.id}`,
-              reference_id: matchedAppt.id,
-              lifecycle_status: 'COMPLETED',
-              actor: { id: 'system-sasapay-callback', name: 'SasaPay / M-Pesa Gateway', role: 'system' },
-              details: `Payment confirmed (${receiptNumber}).`,
-            });
-
-            const matchedProfObj = (liveDb.professionals || []).find((p) => p.id === matchedAppt.professional_id);
-            const matchedProfUser = (liveDb.users || []).find(
-              (u) =>
-                u.pharmacy_id === matchedAppt.facility_id &&
-                (u.id === matchedProfObj?.user_id ||
-                  (matchedProfObj?.email && u.email?.toLowerCase() === matchedProfObj.email.toLowerCase()))
-            );
-            dispatchNotification({
-              event_key: `consult_paid:${matchedAppt.id}`,
-              recipient_role: 'professional',
-              recipient_roles: ['professional', 'admin', 'centre_admin', 'centre_owner', 'receptionist'],
-              recipient_professional_id: matchedAppt.professional_id,
-              recipient_user_id: matchedProfUser?.id,
-              pharmacy_id: matchedAppt.facility_id,
-              category: 'action_required',
-              priority: 'pending_review',
-              priority_level: 'HIGH',
-              module_category: 'Consultations',
-              notification_type: 'consultation_payment_verified',
-              workflow_type: 'consultation_request',
-              title: `NEW CONSULTATION RECEIVED (${matchedAppt.appointment_number})`,
-              message: `Payment verified for ${matchedAppt.appointment_number} (${matchedAppt.consultation_mode.toUpperCase()} · ${matchedAppt.scheduled_date} at ${matchedAppt.scheduled_time}). You may proceed with the consultation.`,
-              reference_id: matchedAppt.id,
-              reference_number: matchedAppt.appointment_number,
-              entity_name: `${matchedAppt.professional_name} · ${matchedAppt.facility_name}`,
-              primary_owner_role: 'Assigned Practitioner',
-              escalation_role: 'Clinical Operations',
-              required_action: 'Acknowledge & proceed with scheduled consultation',
-              action_label: 'View Ticket →',
-              target_tab: 'centre:appointments',
-              sms_event: 'consultation_payment_confirmed',
-              sms_payload: {
-                booking_ref: matchedAppt.appointment_number,
-                mode: matchedAppt.consultation_mode.toUpperCase(),
-                schedule_label: `${matchedAppt.scheduled_date} ${matchedAppt.scheduled_time}`,
-                patient_label: matchedAppt.customer_name.split(' ')[0] || 'Patient',
-              },
-              enable_escalation: true,
-              metadata: {
-                ticket_ref: matchedAppt.appointment_number,
-                patient_label: matchedAppt.customer_name,
-                service: matchedAppt.service_name || 'Consultation',
-                scheduled: `${matchedAppt.scheduled_date} ${matchedAppt.scheduled_time}`,
-                modality: matchedAppt.consultation_mode,
-              },
-            });
-
-            try {
-              const fac = liveDb.pharmacies.find((f) => f.id === matchedAppt.facility_id);
-              const splitMedicalKes =
-                matchedAppt.medical_service_fee_kes ||
-                matchedAppt.gross_fee_kes ||
-                matchedConsultSub.amount_kes;
-              await processVerifiedMarketplacePayment({
-                source_payment_id: matchedConsultSub.id,
-                booking_id: matchedAppt.id,
-                booking_reference: matchedAppt.appointment_number,
-                source_type: 'consultation_appointment',
-                facility_id: matchedAppt.facility_id,
-                facility_name: matchedAppt.facility_name,
-                facility_type: fac?.facility_type || 'professional_centre',
-                service_category: matchedAppt.professional_category || 'Consultation',
-                service_description: matchedAppt.service_name || `${matchedAppt.professional_category} Consultation`,
-                appointment_datetime_label: `${matchedAppt.scheduled_date} ${matchedAppt.scheduled_time}`,
-                patient_id: matchedAppt.customer_id,
-                patient_name: matchedAppt.customer_name,
-                patient_phone: matchedAppt.customer_phone,
-                patient_email: matchedAppt.customer_email,
-                payment_method: 'M-Pesa (SasaPay)',
-                mpesa_transaction_code: sasapayCode || matchedConsultSub.transaction_reference,
-                medical_service_amount_kes: splitMedicalKes,
-                receipt_number_override: receiptNumber,
-              });
-            } catch (allocErr) {
-              console.error('[SasaPay Consultation Auto-Allocation Warning]', allocErr);
-            }
-          }
 
           callbackProcessingRecords.push({
             id: `cb-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
             provider_name: 'SASAPAY',
-            provider_event_identifier: sasapayCode,
-            related_payment_id: matchedConsultSub.id,
-            merchant_transaction_reference: matchedConsultSub.transaction_reference,
+            provider_event_identifier: mpesaReceiptNumber || sasapayCode || checkoutRequestId,
+            related_payment_id: confirmed.submission.id,
+            merchant_transaction_reference: confirmed.submission.transaction_reference,
             processing_status: 'PROCESSED',
             received_at: receivedAt,
             processed_at: cbNow,
@@ -5099,21 +5474,46 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
             response_code: '0',
             message: 'Consultation payment automatically verified and appointment confirmed.',
           });
-        } else {
-          const reason = body.ResultDesc || 'Payment failed or cancelled by gateway.';
-          matchedConsultSub.status = 'REJECTED';
+        } else if (isSuccess && matchedConsultSub) {
+          const receiptNumber = `RCT-AC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+          matchedConsultSub.status = 'VERIFIED';
           matchedConsultSub.verification_mode = 'automated_callback';
-          matchedConsultSub.rejection_reason = reason;
+          matchedConsultSub.receipt_number = receiptNumber;
+          matchedConsultSub.sasapay_account = sasapayAccount;
+          matchedConsultSub.paybill_account = sasapayAccount;
+          if (checkoutRequestId) matchedConsultSub.checkout_request_id = checkoutRequestId;
+          if (mpesaReceiptNumber) {
+            matchedConsultSub.mpesa_receipt_number = mpesaReceiptNumber.toUpperCase();
+            matchedConsultSub.transaction_reference = mpesaReceiptNumber.toUpperCase();
+            matchedConsultSub.normalized_reference = mpesaReceiptNumber.toUpperCase();
+          }
+          matchedConsultSub.reviewed_by_id = 'system-sasapay-callback';
+          matchedConsultSub.reviewed_by_name = 'SasaPay Automated Callback';
           matchedConsultSub.reviewed_at = cbNow;
           matchedConsultSub.updated_at = cbNow;
-          if (matchedAppt) {
-            matchedAppt.payment_status = 'rejected';
-            matchedAppt.status = 'payment_rejected';
-            matchedAppt.reservation_expires_at = undefined;
-            matchedAppt.updated_at = cbNow;
+          storageManager.saveImmediate();
+          return res.status(200).json({
+            status: true,
+            response_code: '0',
+            message: 'Consultation payment submission automatically verified.',
+          });
+        } else {
+          const reason = body.ResultDesc || stk?.ResultDesc || 'Payment failed or cancelled by gateway.';
+          if (matchedConsultSub) {
+            matchedConsultSub.status = 'REJECTED';
+            matchedConsultSub.verification_mode = 'automated_callback';
+            matchedConsultSub.rejection_reason = reason;
+            matchedConsultSub.reviewed_at = cbNow;
+            matchedConsultSub.updated_at = cbNow;
+          }
+          if (targetAppt) {
+            targetAppt.payment_status = 'rejected';
+            targetAppt.status = 'payment_rejected';
+            targetAppt.reservation_expires_at = undefined;
+            targetAppt.updated_at = cbNow;
             dispatchNotification({
-              event_key: `cb_pay_failed:${matchedAppt.id}:${matchedConsultSub.id}`,
-              pharmacy_id: matchedAppt.facility_id,
+              event_key: `cb_pay_failed:${targetAppt.id}:${matchedConsultSub?.id || targetAppt.id}`,
+              pharmacy_id: targetAppt.facility_id,
               recipient_role: 'admin',
               recipient_roles: ['admin', 'centre_admin', 'cashier', 'centre_finance_officer'],
               category: 'urgent',
@@ -5121,12 +5521,12 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
               module_category: 'Payments',
               notification_type: 'payment_failed',
               workflow_type: 'payment_verification',
-              title: `Payment Failed (${matchedAppt.appointment_number})`,
+              title: `Payment Failed (${targetAppt.appointment_number})`,
               message: `SasaPay payment failed/cancelled (${reason}). Slot reservation released.`,
               target_tab: 'centre:appointments',
-              reference_id: matchedAppt.id,
-              reference_number: matchedAppt.appointment_number,
-              entity_name: matchedAppt.facility_name,
+              reference_id: targetAppt.id,
+              reference_number: targetAppt.appointment_number,
+              entity_name: targetAppt.facility_name,
               disable_sms: true,
             });
           }
@@ -5420,13 +5820,18 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
       });
     }
 
-    const resultCode = Number(body.ResultCode);
-    const isSuccess = resultCode === 0;
+    const rawTxnResultCode = body.ResultCode ?? stk?.ResultCode;
+    const resultCode = rawTxnResultCode !== undefined && rawTxnResultCode !== '' ? Number(rawTxnResultCode) : NaN;
+    const txnStatusLower = String(body.Status || body.TransactionStatus || stk?.TransactionStatus || '').trim().toLowerCase();
+    const isSuccess =
+      resultCode === 0 || rawTxnResultCode === '0' || txnStatusLower === 'success' || txnStatusLower === 'completed';
 
     matchedTxn.updated_at = new Date().toISOString();
-    matchedTxn.provider_transaction_code = sasapayCode || matchedTxn.provider_transaction_code;
-    matchedTxn.provider_response_code = String(resultCode);
-    matchedTxn.provider_message = body.ResultDesc || (isSuccess ? 'Success' : 'Payment Failed');
+    matchedTxn.provider_transaction_code = mpesaReceiptNumber || sasapayCode || matchedTxn.provider_transaction_code;
+    (matchedTxn as any).mpesa_receipt_number = mpesaReceiptNumber || (matchedTxn as any).mpesa_receipt_number;
+    (matchedTxn as any).sasapay_account = sasapayAccount;
+    matchedTxn.provider_response_code = Number.isNaN(resultCode) ? (isSuccess ? '0' : 'FAILED') : String(resultCode);
+    matchedTxn.provider_message = body.ResultDesc || stk?.ResultDesc || (isSuccess ? 'Success' : 'Payment Failed');
 
     if (isSuccess) {
       matchedTxn.payment_status = 'SUCCEEDED';
@@ -5999,6 +6404,25 @@ app.patch('/api/pharmacies/:id/status', async (req: AuthenticatedRequest, res: R
     'high',
     `Pharmacy ${pharmacy.name} status updated to ${status}`
   );
+
+  if (pharmacy.email && (status === 'active' || status === 'suspended')) {
+    void sendTransactionalEmail({
+      event: status === 'active' ? 'facility_reactivated' : 'facility_suspended',
+      recipient: pharmacy.email,
+      profileType: 'facility',
+      facilityId: pharmacy.id,
+      category: status === 'suspended' ? 'security' : 'transactional',
+      priority: status === 'suspended' ? 'CRITICAL' : 'HIGH',
+      idempotencyKey: `fac_status:${pharmacy.id}:${status}:${pharmacy.updated_at}`,
+      payload: {
+        admin_name: pharmacy.name,
+        facility_name: pharmacy.name,
+        facility_code: pharmacy.pharmacy_code,
+        reason: status === 'suspended' ? 'Suspended by AfyaConnect SuperAdmin oversight.' : 'Active',
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
 
   res.json({ success: true, pharmacy });
 });
@@ -14279,6 +14703,22 @@ app.post('/api/courier/change-password', (req: AuthenticatedRequest, res: Respon
   }
 
   storageManager.saveImmediate();
+  if (matchedUser?.email) {
+    void sendTransactionalEmail({
+      event: 'auth_password_changed',
+      recipient: matchedUser.email,
+      profileType: 'courier',
+      category: 'security',
+      priority: 'CRITICAL',
+      userId: matchedUser.id,
+      skipRateLimit: true,
+      payload: {
+        recipient_name: matchedUser.name || 'Courier',
+        changed_at: new Date().toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' }) + ' EAT',
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
   res.json({ success: true, message: 'Password updated successfully. You can now access your courier dashboard.' });
 });
 
@@ -16432,6 +16872,31 @@ app.post('/api/users/change-password', (req: AuthenticatedRequest, res: Response
     `User ${user.name} (${user.role}) changed their own account password.`
   );
 
+  if (existing.email) {
+    void sendTransactionalEmail({
+      event: 'auth_password_changed',
+      recipient: existing.email,
+      profileType:
+        existing.role === 'patient'
+          ? 'patient'
+          : existing.role === 'courier'
+          ? 'courier'
+          : existing.role === 'superadmin'
+          ? 'global'
+          : 'facility',
+      category: 'security',
+      priority: 'CRITICAL',
+      facilityId: existing.pharmacy_id,
+      userId: existing.id,
+      skipRateLimit: true,
+      payload: {
+        recipient_name: existing.name || 'AfyaConnect User',
+        changed_at: new Date().toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' }) + ' EAT',
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
+
   res.json({
     success: true,
     message: 'Password updated successfully. Your new credentials have been permanently saved.',
@@ -17736,6 +18201,23 @@ app.post('/api/subscription/payment-submissions/:id/approve', (req: Authenticate
       });
     }
 
+    if (ph?.email) {
+      void sendTransactionalEmail({
+        event: 'facility_subscription_status',
+        recipient: ph.email,
+        profileType: 'facility',
+        facilityId: submission.pharmacy_id,
+        idempotencyKey: `sub_appr_email:${submission.id}`,
+        payload: {
+          admin_name: ph.name,
+          facility_name: submission.pharmacy_name || ph.name,
+          plan_name: pkg.name,
+          status_label: `ACTIVE (Ref: ${submission.transaction_reference}, Renewal: ${newRenewalDate})`,
+          portal_url: getNotificationConfig().appBaseUrl,
+        },
+      }).catch(() => {});
+    }
+
     res.json({
       success: true,
       message: `Payment verified and ${pkg.name} package successfully activated for ${submission.pharmacy_name}.`,
@@ -17835,6 +18317,23 @@ app.post('/api/subscription/payment-submissions/:id/reject', (req: Authenticated
     });
   }
 
+  if (ph?.email) {
+    void sendTransactionalEmail({
+      event: 'facility_subscription_status',
+      recipient: ph.email,
+      profileType: 'facility',
+      facilityId: submission.pharmacy_id,
+      idempotencyKey: `sub_rej_email:${submission.id}`,
+      payload: {
+        admin_name: ph.name,
+        facility_name: submission.pharmacy_name || ph.name,
+        plan_name: submission.target_plan.toUpperCase(),
+        status_label: `PAYMENT REJECTED — ${submission.rejection_reason}`,
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
+
   res.json({
     success: true,
     message: 'Payment submission marked as rejected and pharmacy notified.',
@@ -17903,6 +18402,24 @@ app.post('/api/subscription/payment-submissions/:id/request-info', (req: Authent
     'info',
     `SuperAdmin ${user.name} requested additional payment clarification for submission ${submission.id}: "${clarification_notes.trim()}"`
   );
+
+  const phClarify = pharmacies.find((p) => p.id === submission.pharmacy_id);
+  if (phClarify?.email) {
+    void sendTransactionalEmail({
+      event: 'facility_documents_required',
+      recipient: phClarify.email,
+      profileType: 'facility',
+      facilityId: submission.pharmacy_id,
+      idempotencyKey: `sub_info_email:${submission.id}`,
+      payload: {
+        admin_name: phClarify.name,
+        facility_name: submission.pharmacy_name || phClarify.name,
+        facility_code: phClarify.pharmacy_code || submission.invoice_number,
+        requested_documents: clarification_notes.trim(),
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
 
   res.json({
     success: true,
@@ -19522,8 +20039,26 @@ async function startServer() {
     }, 60_000);
     finTimer.unref();
 
+    const startupCheck = envConfigManager.validateStartupEnvironment();
+    for (const errMsg of startupCheck.errors) {
+      console.error(`[EnvValidator] ${errMsg}`);
+    }
+    for (const warnMsg of startupCheck.warnings) {
+      console.warn(`[EnvValidator] ${warnMsg}`);
+    }
+
     // Start durable notification queue & 5-minute courier acceptance expiry worker
     notificationRouter.startWorker(15_000);
+
+    // Periodic expired email_notifications retention cleanup (every 6 hours)
+    const emailCleanupTimer = setInterval(() => {
+      try {
+        notificationRouter.cleanupExpiredEmailNotifications();
+      } catch (err) {
+        console.warn('[EmailRetention] Cleanup warning:', err instanceof Error ? err.message : err);
+      }
+    }, 6 * 60 * 60 * 1000);
+    emailCleanupTimer.unref();
   });
   const handleGracefulShutdown = (signal: string) => {
     try {

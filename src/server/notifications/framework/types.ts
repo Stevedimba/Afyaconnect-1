@@ -25,28 +25,75 @@ export type DeliveryStatus =
   | 'SIMULATED_TEST';
 
 export type EmailEventKey =
-  // Profile A: Facility (8 events)
+  // Profile A: Facility
   | 'facility_registered'
+  | 'facility_registration_received'
+  | 'facility_awaiting_verification'
   | 'facility_verified'
+  | 'facility_rejected'
+  | 'facility_documents_required'
+  | 'facility_activated'
+  | 'facility_suspended'
+  | 'facility_reactivated'
+  | 'facility_subscription_status'
   | 'staff_invited'
   | 'staff_onboarded'
   | 'low_stock_alert'
   | 'pos_sale_receipt'
   | 'compliance_report_ready'
   | 'corporate_client_whitelisted'
-  // Profile B: Patient (11 events)
+  // Doctors & Practitioners
+  | 'practitioner_registered'
+  | 'practitioner_verification_pending'
+  | 'practitioner_approved'
+  | 'practitioner_rejected'
+  | 'practitioner_activated'
+  | 'practitioner_suspended'
+  | 'practitioner_reactivated'
+  | 'practitioner_new_consultation'
+  | 'practitioner_appointment_cancelled'
+  | 'practitioner_appointment_rescheduled'
+  | 'practitioner_appointment_reminder'
+  // Pharmacy & Prescriptions
+  | 'pharmacy_registered'
+  | 'pharmacy_approved'
+  | 'pharmacy_activated'
+  | 'pharmacy_prescription_received'
+  | 'prescription_accepted'
+  | 'prescription_rejected'
+  | 'prescription_ready'
+  | 'order_dispatched'
+  | 'order_cancelled'
+  | 'payment_confirmed'
+  | 'refund_confirmed'
+  // Profile B: Patient
   | 'patient_registered_verify'
   | 'patient_verified_welcome'
+  | 'patient_welcome'
   | 'prescription_uploaded'
   | 'prescription_approved'
   | 'otc_order_placed'
   | 'otc_order_confirmed'
   | 'consultation_booked'
+  | 'consultation_confirmed'
+  | 'consultation_cancelled'
+  | 'consultation_rescheduled'
   | 'consultation_reminder'
+  | 'patient_payment_confirmed'
+  | 'patient_refund_confirmed'
+  | 'patient_prescription_status'
+  | 'patient_account_security_alert'
   | 'order_out_for_delivery'
   | 'order_delivered'
   | 'password_reset'
-  // Profile C: Courier (7 events)
+  // Auth Events (Supabase Auth & Security)
+  | 'auth_signup_confirm'
+  | 'auth_password_reset'
+  | 'auth_password_changed'
+  | 'auth_email_change_confirm'
+  | 'auth_user_invite'
+  | 'auth_security_alert'
+  // Profile C: Courier
   | 'rider_invited'
   | 'rider_clearance_approved'
   | 'rider_clearance_rejected'
@@ -54,8 +101,17 @@ export type EmailEventKey =
   | 'delivery_accepted'
   | 'delivery_completed'
   | 'payout_ready'
-  // Global (1 event)
-  | 'klinik_staff_signin_otp';
+  // Global & Platform Operations
+  | 'klinik_staff_signin_otp'
+  | 'superadmin_onboarding_alert'
+  | 'platform_maintenance_notice'
+  | 'platform_service_interruption'
+  | 'platform_service_restored'
+  | 'platform_policy_update'
+  | 'platform_subscription_renewal'
+  | 'platform_billing_notice'
+  | 'platform_integration_failure'
+  | 'platform_announcement';
 
 export type SmsEventKey =
   | 'patient_verify_otp'
@@ -221,7 +277,7 @@ export interface NotificationQueueJob {
 }
 
 export interface ProviderHealthSnapshot {
-  provider: 'resend' | 'mobilesasa' | 'whatsapp';
+  provider: 'truehost_smtp' | 'resend' | 'mobilesasa' | 'whatsapp';
   label: string;
   channel: NotificationChannelType;
   status: ProviderConnectionStatus;
@@ -230,6 +286,58 @@ export interface ProviderHealthSnapshot {
   last_success_at: string | null;
   last_error: string | null;
   details: Record<string, unknown>;
+}
+
+export type EmailDeliveryStatus =
+  | 'Queued'
+  | 'Processing'
+  | 'Sent'
+  | 'Failed'
+  | 'Retrying'
+  | 'Permanently Failed';
+
+export interface EmailNotificationRecord {
+  id: string;
+  event_type: string;
+  recipient_email: string;
+  recipient_masked: string;
+  recipient_user_id?: string | null;
+  facility_id?: string | null;
+  subject: string;
+  template_name: string;
+  provider: 'truehost_smtp' | 'resend' | string;
+  status: EmailDeliveryStatus;
+  provider_message_id?: string | null;
+  attempt_count: number;
+  queued_at: string;
+  sent_at?: string | null;
+  failed_at?: string | null;
+  last_error_code?: string | null;
+  last_error_message?: string | null;
+  idempotency_key?: string | null;
+  is_test?: boolean;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmailNotificationSettingsRecord {
+  scope_key: string;
+  facility_id?: string | null;
+  critical_auth_security_locked: true;
+  transactional_facility_enabled: boolean;
+  transactional_practitioner_enabled: boolean;
+  transactional_pharmacy_enabled: boolean;
+  transactional_patient_enabled: boolean;
+  appointment_reminders_enabled: boolean;
+  billing_notices_enabled: boolean;
+  platform_announcements_enabled: boolean;
+  marketing_campaigns_enabled: boolean;
+  ops_alert_recipients: string[];
+  announcement_audience_roles: string[];
+  retention_days: number;
+  updated_by_id?: string | null;
+  updated_at: string;
 }
 
 export interface CommunicationPreferencesRecord {

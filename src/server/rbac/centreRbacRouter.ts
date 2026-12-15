@@ -23,8 +23,10 @@ import { storageManager } from '../storage.ts';
 import { supabaseRepository } from '../supabaseRepository.ts';
 import {
   centreRbacEngine,
+  ensurePatientRegistrationForBooking,
   getNormalizedFacilityType,
   isProfessionalCentreFacility,
+  normalizeKenyanPhoneDigits,
   PHARMACY_ONLY_ROLES,
 } from './CentreRbacEngine.ts';
 import { dispatchNotification } from '../notifications/notificationEngine.ts';
@@ -49,6 +51,78 @@ function resolveReqUser(req: AuthedReq): UserSession | undefined {
   const uid = req.headers['x-user-id'] as string | undefined;
   if (uid) return db.users.find((x) => x.id === uid);
   return undefined;
+}
+
+async function resolveReqUserAsync(req: AuthedReq): Promise<UserSession | undefined> {
+  const immediate = resolveReqUser(req);
+  if (immediate) return immediate;
+
+  const supaToken = (req.headers['x-supabase-token'] as string | undefined)?.trim();
+  const auth = req.headers['authorization'] as string | undefined;
+  const candidateJwt =
+    supaToken || (auth && auth.startsWith('Bearer ') && auth.length > 40 ? auth.slice(7).trim() : undefined);
+
+  if (!candidateJwt || !supabaseRepository.isConfigured()) {
+    return undefined;
+  }
+
+  try {
+    const verified = await supabaseRepository.verifyAccessToken(candidateJwt);
+    if (!verified.ok || !verified.userId) return undefined;
+
+    const db = centreRbacEngine.ensureRbacCollections();
+    const existing =
+      db.users.find((u) => u.id === verified.userId) ||
+      (verified.email
+        ? db.users.find((u) => u.email && u.email.trim().toLowerCase() === verified.email!.trim().toLowerCase())
+        : undefined);
+    if (existing) {
+      req.user = existing;
+      return existing;
+    }
+
+    const profileRes = await supabaseRepository.getProfileById(verified.userId, candidateJwt);
+    const pRow = profileRes.row;
+    const reqFacId = (req.params?.facilityId || req.headers['x-pharmacy-id'] || '') as string;
+    const emailLower = String(pRow?.email || verified.email || '').trim().toLowerCase();
+    const facMatch =
+      (reqFacId ? db.pharmacies.find((p) => p.id === reqFacId) : undefined) ||
+      (emailLower
+        ? db.pharmacies.find(
+            (p) =>
+              (p.email && p.email.trim().toLowerCase() === emailLower) ||
+              (p.administrator_email && p.administrator_email.trim().toLowerCase() === emailLower)
+          )
+        : undefined);
+
+    const rawRole = String(pRow?.role || '').trim().toLowerCase();
+    const resolvedRole: Role =
+      rawRole === 'pharmacy_admin' || rawRole === 'facility' || rawRole === 'facility_admin' || rawRole === 'owner'
+        ? 'admin'
+        : ((pRow?.role as Role) || (facMatch ? 'admin' : ((req.headers['x-user-role'] as Role) || 'centre_admin')));
+
+    const hydrated: UserSession = {
+      id: verified.userId,
+      pharmacy_id: String(pRow?.facility_id || facMatch?.id || reqFacId || 'all').trim(),
+      name:
+        [pRow?.first_name, pRow?.last_name].filter(Boolean).join(' ').trim() ||
+        String(pRow?.full_name || '').trim() ||
+        facMatch?.administrator_name ||
+        (emailLower ? emailLower.split('@')[0] : 'Facility User'),
+      email: emailLower,
+      phone: String(pRow?.phone || facMatch?.administrator_phone || '').trim(),
+      role: resolvedRole,
+      status: 'active',
+      mfa_enabled: false,
+    };
+    if (hydrated.role !== 'patient') {
+      db.users.push(hydrated);
+    }
+    req.user = hydrated;
+    return hydrated;
+  } catch {
+    return undefined;
+  }
 }
 
 function getClientMeta(req: Request) {
@@ -207,8 +281,8 @@ centreRbacRouter.post('/api/auth/switch-facility', async (req: AuthedReq, res: R
   });
 });
 
-centreRbacRouter.get('/api/centre/:facilityId/rbac/my-permissions', (req: AuthedReq, res: Response) => {
-  const user = resolveReqUser(req);
+centreRbacRouter.get('/api/centre/:facilityId/rbac/my-permissions', async (req: AuthedReq, res: Response) => {
+  const user = await resolveReqUserAsync(req);
   const { facilityId } = req.params;
   const resolved = centreRbacEngine.resolveUserFacilityContext(user, facilityId);
   if (!resolved.ok) {
@@ -966,10 +1040,10 @@ centreRbacRouter.post('/api/centre/:facilityId/departments', (req: AuthedReq, re
 // 4. PATIENT REGISTRATION & INTAKE / TRIAGE
 // ==========================================
 
-centreRbacRouter.get('/api/centre/:facilityId/patients', (req: AuthedReq, res: Response) => {
-  const user = resolveReqUser(req);
+centreRbacRouter.get('/api/centre/:facilityId/patients', async (req: AuthedReq, res: Response) => {
+  const user = await resolveReqUserAsync(req);
   const { facilityId } = req.params;
-  const auth = centreRbacEngine.authorize({
+  let auth = centreRbacEngine.authorize({
     user,
     facilityId,
     category: 'patient_registration',
@@ -977,10 +1051,41 @@ centreRbacRouter.get('/api/centre/:facilityId/patients', (req: AuthedReq, res: R
     ...getClientMeta(req),
   });
   if (!auth.allowed) {
+    auth = centreRbacEngine.authorize({
+      user,
+      facilityId,
+      category: 'patient_records',
+      action: 'READ',
+      ...getClientMeta(req),
+    });
+  }
+  if (!auth.allowed) {
     return res.status(auth.status).json({ error: auth.error, code: auth.code });
   }
 
   const db = centreRbacEngine.ensureRbacCollections();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const facilityBookings = (db.consultationAppointments || []).filter(
+    (a) => a.facility_id === facilityId && a.status !== 'cancelled' && a.status !== 'payment_rejected'
+  );
+
+  let syncedNewCount = 0;
+  for (const appt of facilityBookings) {
+    const isPaidOrActive =
+      appt.payment_status === 'paid' ||
+      appt.payment_status === 'partial_paid' ||
+      appt.payment_status === 'corporate_billed' ||
+      ['confirmed', 'in_progress', 'completed'].includes(appt.status) ||
+      appt.scheduled_date === todayIso;
+    if (isPaidOrActive) {
+      const synced = ensurePatientRegistrationForBooking(db, appt, { actorId: user!.id });
+      if (synced.created) syncedNewCount++;
+    }
+  }
+  if (syncedNewCount > 0) {
+    storageManager.saveImmediate();
+  }
+
   let rows = db.centrePatientRegistrations.filter((p) => p.facility_id === facilityId);
   const myProf = db.professionals.find((p) => p.user_id === user!.id && p.facility_id === facilityId);
 
@@ -990,20 +1095,61 @@ centreRbacRouter.get('/api/centre/:facilityId/patients', (req: AuthedReq, res: R
       (r) =>
         r.assigned_practitioner_id === user!.id ||
         (myProf && r.assigned_practitioner_id === myProf.id) ||
-        auth.context.active_break_glass_grants.some((g) => g.patient_id === r.id)
+        auth.context.active_break_glass_grants.some((g) => g.patient_id === r.id) ||
+        facilityBookings.some(
+          (b) =>
+            (b.patient_id === r.id ||
+              (r.customer_id && b.customer_id === r.customer_id) ||
+              (r.phone && normalizeKenyanPhoneDigits(r.phone) === normalizeKenyanPhoneDigits(b.customer_phone))) &&
+            (b.professional_id === myProf?.id || b.professional_id === user!.id)
+        )
     );
   }
 
-  // Mask triage/vitals clinical fields if user lacks patient_records READ
+  // Mask triage/vitals clinical fields if user lacks patient_records READ and patient_registration UPDATE
   const canReadVitals = auth.context.permissions.some(
-    (p) => p.category === 'patient_records' && p.actions.includes('READ')
+    (p) =>
+      (p.category === 'patient_records' && p.actions.includes('READ')) ||
+      (p.category === 'patient_registration' && p.actions.includes('UPDATE'))
   );
-  const sanitized = rows.map((r) => (canReadVitals ? r : { ...r, intake_vitals: undefined }));
-  res.json({ patients: sanitized });
+
+  const enriched = rows.map((r) => {
+    const rPhoneKey = normalizeKenyanPhoneDigits(r.phone);
+    const matchingBookings = facilityBookings
+      .filter(
+        (b) =>
+          b.patient_id === r.id ||
+          (r.customer_id && r.customer_id !== 'guest' && b.customer_id === r.customer_id) ||
+          (rPhoneKey && normalizeKenyanPhoneDigits(b.customer_phone) === rPhoneKey)
+      )
+      .sort((a, b) => `${b.scheduled_date} ${b.scheduled_time}`.localeCompare(`${a.scheduled_date} ${a.scheduled_time}`))
+      .map((b) => ({
+        id: b.id,
+        appointment_number: b.appointment_number,
+        scheduled_date: b.scheduled_date,
+        scheduled_time: b.scheduled_time,
+        status: b.status,
+        payment_status: b.payment_status,
+        consultation_mode: b.consultation_mode,
+        professional_id: b.professional_id,
+        professional_name: b.professional_name,
+        service_name: b.service_name,
+        fee_kes: b.total_payable_kes || b.fee_kes,
+        mpesa_receipt_number: b.mpesa_receipt_number || b.payment_reference,
+        payment_reference: b.payment_reference,
+      }));
+    const base = canReadVitals ? r : { ...r, intake_vitals: undefined };
+    return {
+      ...base,
+      linked_bookings: matchingBookings,
+    };
+  });
+
+  res.json({ patients: enriched });
 });
 
-centreRbacRouter.post('/api/centre/:facilityId/patients', (req: AuthedReq, res: Response) => {
-  const user = resolveReqUser(req);
+centreRbacRouter.post('/api/centre/:facilityId/patients', async (req: AuthedReq, res: Response) => {
+  const user = await resolveReqUserAsync(req);
   const { facilityId } = req.params;
   const auth = centreRbacEngine.authorize({
     user,
@@ -1109,10 +1255,10 @@ centreRbacRouter.post('/api/centre/:facilityId/patients', (req: AuthedReq, res: 
   res.status(201).json({ success: true, patient: reg });
 });
 
-centreRbacRouter.patch('/api/centre/:facilityId/patients/:patientId/triage', (req: AuthedReq, res: Response) => {
-  const user = resolveReqUser(req);
+centreRbacRouter.patch('/api/centre/:facilityId/patients/:patientId/triage', async (req: AuthedReq, res: Response) => {
+  const user = await resolveReqUserAsync(req);
   const { facilityId, patientId } = req.params;
-  const auth = centreRbacEngine.authorize({
+  let auth = centreRbacEngine.authorize({
     user,
     facilityId,
     category: 'patient_records',
@@ -1120,6 +1266,16 @@ centreRbacRouter.patch('/api/centre/:facilityId/patients/:patientId/triage', (re
     target: { patient_id: patientId },
     ...getClientMeta(req),
   });
+  if (!auth.allowed && auth.status === 403) {
+    auth = centreRbacEngine.authorize({
+      user,
+      facilityId,
+      category: 'patient_registration',
+      action: 'UPDATE',
+      target: { patient_id: patientId },
+      ...getClientMeta(req),
+    });
+  }
   if (!auth.allowed) {
     return res.status(auth.status).json({ error: auth.error, code: auth.code });
   }

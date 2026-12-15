@@ -3,6 +3,9 @@ import type {
   CommunicationPreferencesRecord,
   ConsentAuditRecord,
   DeliveryStatus,
+  EmailDeliveryStatus,
+  EmailNotificationRecord,
+  EmailNotificationSettingsRecord,
   NotificationChannelType,
   NotificationLogEntry,
   NotificationPriority,
@@ -34,9 +37,15 @@ import {
   checkWhatsAppHealth,
   dispatchViaMobileSasa,
   dispatchViaResend,
+  dispatchViaTruehostSmtp,
   dispatchViaWhatsAppCloud,
+  getCentralEmailIdentity,
+  getTruehostSmtpConfig,
+  stripHeaderInjection,
+  verifyTruehostSmtpConnection,
   type ProviderDispatchResponse,
 } from './providers';
+import type { SmtpVerificationDetail } from './emailSmtpService';
 import { supabaseRepository } from '../../supabaseRepository';
 
 export interface DeliveryAssignmentWindow {
@@ -54,6 +63,27 @@ export interface DeliveryAssignmentWindow {
 class CentralNotificationRouter {
   private templates = new Map<string, TemplateDefinition>();
   private logs: NotificationLogEntry[] = [];
+  private emailNotifications: EmailNotificationRecord[] = [];
+  private emailRetryPayloads = new Map<string, SendNotificationParams>();
+  private emailSettings: EmailNotificationSettingsRecord = {
+    scope_key: 'platform_default',
+    facility_id: null,
+    critical_auth_security_locked: true,
+    transactional_facility_enabled: true,
+    transactional_practitioner_enabled: true,
+    transactional_pharmacy_enabled: true,
+    transactional_patient_enabled: true,
+    appointment_reminders_enabled: true,
+    billing_notices_enabled: true,
+    platform_announcements_enabled: true,
+    marketing_campaigns_enabled: false,
+    ops_alert_recipients: [
+      stripHeaderInjection(process.env.SUPERADMIN_ALERT_EMAIL || 'support@klinik.co.ke') || 'support@klinik.co.ke',
+    ],
+    announcement_audience_roles: ['admin', 'centre_admin', 'centre_owner', 'clinical_director'],
+    retention_days: Math.max(30, Number(process.env.EMAIL_RETENTION_DAYS || 365) || 365),
+    updated_at: new Date().toISOString(),
+  };
   private queue: NotificationQueueJob[] = [];
   private deadLetterQueue: NotificationQueueJob[] = [];
   private idempotencyResults = new Map<string, SendNotificationResult>();
@@ -63,7 +93,8 @@ class CentralNotificationRouter {
   private workerTimer: ReturnType<typeof setInterval> | null = null;
   private isProcessingWorker = false;
   private workerTickHooks: Array<() => Promise<void> | void> = [];
-  private lastProviderHealth: Record<'resend' | 'mobilesasa' | 'whatsapp', ProviderHealthSnapshot> | null = null;
+  private lastProviderHealth: Record<'truehost_smtp' | 'resend' | 'mobilesasa' | 'whatsapp', ProviderHealthSnapshot> | null = null;
+  private lastSmtpVerification: SmtpVerificationDetail | null = null;
 
   constructor() {
     for (const tpl of buildDefaultTemplateDefinitions()) {
@@ -117,6 +148,41 @@ class CentralNotificationRouter {
       );
     } catch (err: any) {
       console.warn('[NotificationRouter] Supabase log sync skipped:', err?.message || err);
+    }
+  }
+
+  private async syncEmailRecordToSupabase(entry: EmailNotificationRecord): Promise<void> {
+    if (!supabaseRepository.isConfigured()) return;
+    const client = supabaseRepository.getAdminClient();
+    if (!client) return;
+    try {
+      await client.from('email_notifications').upsert(
+        {
+          id: entry.id,
+          event_type: entry.event_type,
+          recipient_email: entry.recipient_email,
+          recipient_user_id: entry.recipient_user_id || null,
+          facility_id: entry.facility_id || null,
+          subject: entry.subject,
+          template_name: entry.template_name,
+          provider: entry.provider,
+          status: entry.status,
+          provider_message_id: entry.provider_message_id || null,
+          attempt_count: entry.attempt_count,
+          queued_at: entry.queued_at,
+          sent_at: entry.sent_at || null,
+          failed_at: entry.failed_at || null,
+          last_error_code: entry.last_error_code || null,
+          last_error_message: entry.last_error_message || null,
+          idempotency_key: entry.idempotency_key || null,
+          metadata: entry.metadata || {},
+          created_at: entry.created_at,
+          updated_at: entry.updated_at,
+        },
+        { onConflict: 'id' }
+      );
+    } catch (err: any) {
+      console.warn('[NotificationRouter] Supabase email_notifications sync skipped:', err?.message || err);
     }
   }
 
@@ -585,6 +651,31 @@ class CentralNotificationRouter {
       };
       this.queue.push(job);
       this.queue.sort((a, b) => this.getPriorityOrder(a.priority) - this.getPriorityOrder(b.priority));
+      if (params.channel === 'email') {
+        const previewSubject = this.safeResolveSubject(params.event, params.payload || {});
+        const queuedEmail: EmailNotificationRecord = {
+          id: job.id,
+          event_type: params.event,
+          recipient_email: stripHeaderInjection(params.recipient),
+          recipient_masked: maskRecipient('email', params.recipient),
+          recipient_user_id: params.userId ?? null,
+          facility_id: params.facilityId ?? null,
+          subject: previewSubject,
+          template_name: template?.name || params.event,
+          provider: getTruehostSmtpConfig().emailProvider,
+          status: 'Queued',
+          attempt_count: 0,
+          queued_at: nowIso,
+          idempotency_key: params.idempotencyKey ?? null,
+          is_test: Boolean(params.testMode),
+          metadata: redactSensitiveMetadata(params.payload || {}),
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        this.emailNotifications.unshift(queuedEmail);
+        this.emailRetryPayloads.set(job.id, { ...params, queueMode: 'immediate' });
+        void this.syncEmailRecordToSupabase(queuedEmail);
+      }
       return {
         ok: true,
         jobId: job.id,
@@ -592,6 +683,21 @@ class CentralNotificationRouter {
         channel: params.channel,
         event: params.event,
       };
+    }
+
+    // Check non-critical email category toggles (critical auth/security alerts are ALWAYS locked ON)
+    if (
+      params.channel === 'email' &&
+      !params.testMode &&
+      resolvedCategory !== 'security' &&
+      !this.isEmailCategoryEnabled(params.event, params.profileType)
+    ) {
+      return this.recordTerminalLog(params, resolvedCategory, resolvedPriority, {
+        status: 'BLOCKED',
+        provider: 'email_policy_guard',
+        errorCode: 'EMAIL_CATEGORY_DISABLED',
+        errorMessage: `Non-critical email category for "${params.event}" is currently disabled in notification settings.`,
+      });
     }
 
     // 10. Render template + dispatch to real provider (or safe testMode simulation)
@@ -640,14 +746,16 @@ class CentralNotificationRouter {
     this.logs.unshift(logEntry);
     await this.syncLogToSupabase(logEntry);
 
-    let queuedJobId: string | undefined;
-    // Automatically enqueue exponential backoff retry if operational dispatch failed and queueRetryOnFailure is enabled
-    if (
+    const shouldQueueRetry =
       !dispatchOutcome.ok &&
+      !dispatchOutcome.permanentFailure &&
       params.queueRetryOnFailure &&
       !params.testMode &&
-      (params.attemptNumber ?? 1) === 1
-    ) {
+      (params.attemptNumber ?? 1) === 1;
+
+    let queuedJobId: string | undefined;
+    // Automatically enqueue exponential backoff retry for transient failures only
+    if (shouldQueueRetry) {
       const retryJob: NotificationQueueJob = {
         id: crypto.randomUUID(),
         idempotency_key: params.idempotencyKey ? `${params.idempotencyKey}:retry` : null,
@@ -663,6 +771,54 @@ class CentralNotificationRouter {
       };
       this.queue.push(retryJob);
       queuedJobId = retryJob.id;
+    }
+
+    if (params.channel === 'email') {
+      const emailStatus: EmailDeliveryStatus = dispatchOutcome.ok
+        ? 'Sent'
+        : dispatchOutcome.permanentFailure
+        ? 'Permanently Failed'
+        : shouldQueueRetry
+        ? 'Retrying'
+        : 'Failed';
+      const emailRec: EmailNotificationRecord = {
+        id: logId,
+        event_type: params.event,
+        recipient_email: stripHeaderInjection(params.recipient),
+        recipient_masked: maskRecipient('email', params.recipient),
+        recipient_user_id: params.userId ?? null,
+        facility_id: params.facilityId ?? null,
+        subject: this.safeResolveSubject(params.event, params.payload || {}),
+        template_name: template?.name || params.event,
+        provider: dispatchOutcome.provider,
+        status: emailStatus,
+        provider_message_id: dispatchOutcome.providerMessageId || null,
+        attempt_count: params.attemptNumber ?? 1,
+        queued_at: nowIso,
+        sent_at: dispatchOutcome.ok ? nowIso : null,
+        failed_at: dispatchOutcome.ok ? null : nowIso,
+        last_error_code: dispatchOutcome.errorCode || null,
+        last_error_message: dispatchOutcome.errorMessage || null,
+        idempotency_key: params.idempotencyKey ?? null,
+        is_test: Boolean(params.testMode),
+        metadata: {
+          ...redactSensitiveMetadata(params.payload || {}),
+          email_record_id: logId,
+          permanent_failure: Boolean(dispatchOutcome.permanentFailure),
+        },
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      this.emailNotifications.unshift(emailRec);
+      if (!dispatchOutcome.ok && !dispatchOutcome.permanentFailure) {
+        this.emailRetryPayloads.set(logId, {
+          ...params,
+          queueMode: 'immediate',
+          queueRetryOnFailure: false,
+          idempotencyKey: undefined,
+        });
+      }
+      void this.syncEmailRecordToSupabase(emailRec);
     }
 
     let result: SendNotificationResult = {
@@ -739,19 +895,27 @@ class CentralNotificationRouter {
           unsubscribeUrl = `${cfg.appBaseUrl}/unsubscribe/${issued.token}`;
         }
         const rendered = renderEmailTemplate(params.event, params.payload || {}, { unsubscribeUrl });
+        const smtpCfg = getTruehostSmtpConfig();
         if (params.testMode) {
           return {
             ok: true,
-            provider: 'resend',
+            provider: smtpCfg.emailProvider,
             status: 'SENT',
             deliveryOutcome: 'CONFIRMED_SENT',
             providerMessageId: `TEST-SIM-EMAIL-${Date.now()}`,
           };
         }
-        return await dispatchViaResend(params.recipient, rendered, [
-          { name: 'profile', value: params.profileType },
-          { name: 'event', value: params.event },
-        ]);
+        if (smtpCfg.emailProvider === 'resend') {
+          return await dispatchViaResend(params.recipient, rendered, [
+            { name: 'profile', value: params.profileType },
+            { name: 'event', value: params.event },
+          ]);
+        }
+        return await dispatchViaTruehostSmtp(params.recipient, rendered, {
+          eventKey: params.event,
+          facilityId: params.facilityId,
+          idempotencyKey: params.idempotencyKey,
+        });
       }
 
       if (params.channel === 'sms') {
@@ -972,6 +1136,11 @@ class CentralNotificationRouter {
   }
 
   public async retryLogEntry(logId: string): Promise<SendNotificationResult> {
+    const emailRec = this.emailNotifications.find((e) => e.id === logId);
+    if (emailRec) {
+      return this.retryEmailNotification(logId);
+    }
+
     const entry = this.logs.find((l) => l.id === logId);
     if (!entry) {
       return {
@@ -995,6 +1164,332 @@ class CentralNotificationRouter {
         'Manual retry cannot replay sensitive recipient addresses because raw PII recipients are not stored in redacted logs; trigger a fresh dispatch from the operational workflow.',
       code: 'RETRY_REQUIRES_SOURCE_TRIGGER',
     };
+  }
+
+  public async retryEmailNotification(emailId: string): Promise<SendNotificationResult> {
+    const rec = this.emailNotifications.find((e) => e.id === emailId);
+    if (!rec) {
+      return {
+        ok: false,
+        status: 'FAILED',
+        channel: 'email',
+        event: 'unknown',
+        error: 'Email notification record not found.',
+        code: 'EMAIL_LOG_NOT_FOUND',
+      };
+    }
+    if (rec.status === 'Permanently Failed') {
+      return {
+        ok: false,
+        id: rec.id,
+        status: 'FAILED',
+        channel: 'email',
+        event: rec.event_type,
+        error: 'Permanently failed email cannot be retried (invalid recipient or 5xx SMTP rejection).',
+        code: 'PERMANENT_FAILURE_NO_RETRY',
+      };
+    }
+    const storedParams = this.emailRetryPayloads.get(emailId);
+    if (!storedParams) {
+      return {
+        ok: false,
+        id: rec.id,
+        status: 'FAILED',
+        channel: 'email',
+        event: rec.event_type,
+        error:
+          'Original email payload is no longer buffered in memory for retry; trigger a fresh event or send a test notification.',
+        code: 'RETRY_PAYLOAD_EXPIRED',
+      };
+    }
+
+    rec.status = 'Processing';
+    rec.attempt_count += 1;
+    rec.updated_at = new Date().toISOString();
+    void this.syncEmailRecordToSupabase(rec);
+
+    const result = await this.sendNotification({
+      ...storedParams,
+      attemptNumber: rec.attempt_count,
+      queueMode: 'immediate',
+      queueRetryOnFailure: false,
+      skipRateLimit: true,
+    });
+
+    const nowIso = new Date().toISOString();
+    if (result.ok) {
+      rec.status = 'Sent';
+      rec.sent_at = nowIso;
+      rec.provider_message_id = result.providerMessageId || rec.provider_message_id || null;
+      rec.last_error_code = null;
+      rec.last_error_message = null;
+      this.emailRetryPayloads.delete(emailId);
+    } else {
+      rec.status = result.code === 'INVALID_RECIPIENT_EMAIL' ? 'Permanently Failed' : 'Failed';
+      rec.failed_at = nowIso;
+      rec.last_error_code = result.code || 'RETRY_FAILED';
+      rec.last_error_message = result.error || 'Retry dispatch failed.';
+    }
+    rec.updated_at = nowIso;
+    void this.syncEmailRecordToSupabase(rec);
+    return result;
+  }
+
+  private safeResolveSubject(eventKey: string, payload: Record<string, unknown>): string {
+    try {
+      const rendered = renderEmailTemplate(eventKey, payload);
+      return rendered.subject;
+    } catch {
+      return `AfyaConnect Notification (${eventKey})`;
+    }
+  }
+
+  private isEmailCategoryEnabled(eventKey: string, profileType: string): boolean {
+    const s = this.emailSettings;
+    if (eventKey.startsWith('auth_') || eventKey === 'password_reset' || eventKey === 'klinik_staff_signin_otp') {
+      return true;
+    }
+    if (eventKey.includes('reminder')) return s.appointment_reminders_enabled;
+    if (eventKey.includes('billing') || eventKey.includes('subscription') || eventKey.includes('invoice')) {
+      return s.billing_notices_enabled;
+    }
+    if (eventKey === 'platform_announcement' || eventKey.startsWith('platform_')) {
+      return s.platform_announcements_enabled;
+    }
+    if (eventKey.startsWith('practitioner_')) return s.transactional_practitioner_enabled;
+    if (eventKey.startsWith('pharmacy_') || eventKey.startsWith('prescription_') || eventKey.startsWith('order_')) {
+      return s.transactional_pharmacy_enabled;
+    }
+    if (profileType === 'facility') return s.transactional_facility_enabled;
+    if (profileType === 'patient') return s.transactional_patient_enabled;
+    return true;
+  }
+
+  public getEmailNotifications(filters?: {
+    status?: string;
+    event_type?: string;
+    facility_id?: string;
+    recipient?: string;
+    date_from?: string;
+    date_to?: string;
+    search?: string;
+  }): EmailNotificationRecord[] {
+    let items = [...this.emailNotifications];
+    if (filters?.status && filters.status !== 'all') {
+      items = items.filter((e) => e.status.toLowerCase() === filters.status!.toLowerCase());
+    }
+    if (filters?.event_type && filters.event_type !== 'all') {
+      items = items.filter((e) => e.event_type === filters.event_type);
+    }
+    if (filters?.facility_id) {
+      items = items.filter((e) => e.facility_id === filters.facility_id);
+    }
+    if (filters?.recipient) {
+      const r = filters.recipient.toLowerCase();
+      items = items.filter(
+        (e) => e.recipient_email.toLowerCase().includes(r) || e.recipient_masked.toLowerCase().includes(r)
+      );
+    }
+    if (filters?.date_from) {
+      const fromTs = new Date(filters.date_from).getTime();
+      if (Number.isFinite(fromTs)) {
+        items = items.filter((e) => new Date(e.created_at).getTime() >= fromTs);
+      }
+    }
+    if (filters?.date_to) {
+      const toTs = new Date(filters.date_to).getTime() + 86_400_000;
+      if (Number.isFinite(toTs)) {
+        items = items.filter((e) => new Date(e.created_at).getTime() <= toTs);
+      }
+    }
+    if (filters?.search) {
+      const q = filters.search.toLowerCase();
+      items = items.filter(
+        (e) =>
+          e.event_type.toLowerCase().includes(q) ||
+          e.subject.toLowerCase().includes(q) ||
+          e.recipient_masked.toLowerCase().includes(q) ||
+          e.recipient_email.toLowerCase().includes(q) ||
+          (e.last_error_message || '').toLowerCase().includes(q) ||
+          (e.provider_message_id || '').toLowerCase().includes(q)
+      );
+    }
+    return items;
+  }
+
+  public getEmailDeliveryStats(): {
+    queued: number;
+    processing: number;
+    sent: number;
+    failed: number;
+    retrying: number;
+    permanently_failed: number;
+    total: number;
+    success_rate_pct: number;
+    daily_count: number;
+    monthly_count: number;
+    last_successful_email: { id: string; event_type: string; sent_at: string; recipient_masked: string } | null;
+    last_failed_email: {
+      id: string;
+      event_type: string;
+      failed_at: string;
+      recipient_masked: string;
+      error_code: string | null;
+      error_message: string | null;
+    } | null;
+  } {
+    const now = Date.now();
+    const dayAgo = now - 24 * 60 * 60_000;
+    const monthAgo = now - 30 * 24 * 60 * 60_000;
+
+    let queued = 0;
+    let processing = 0;
+    let sent = 0;
+    let failed = 0;
+    let retrying = 0;
+    let permanentlyFailed = 0;
+    let dailyCount = 0;
+    let monthlyCount = 0;
+
+    for (const e of this.emailNotifications) {
+      const ts = new Date(e.created_at).getTime();
+      if (ts >= dayAgo) dailyCount += 1;
+      if (ts >= monthAgo) monthlyCount += 1;
+      if (e.status === 'Queued') queued += 1;
+      else if (e.status === 'Processing') processing += 1;
+      else if (e.status === 'Sent') sent += 1;
+      else if (e.status === 'Retrying') retrying += 1;
+      else if (e.status === 'Permanently Failed') permanentlyFailed += 1;
+      else failed += 1;
+    }
+
+    const totalCompletedOrFailed = sent + failed + retrying + permanentlyFailed;
+    const successRatePct =
+      totalCompletedOrFailed > 0 ? Math.round((sent / totalCompletedOrFailed) * 1000) / 10 : 0;
+
+    const lastSuccess = this.emailNotifications.find((e) => e.status === 'Sent' && e.sent_at);
+    const lastFail = this.emailNotifications.find(
+      (e) => e.status === 'Failed' || e.status === 'Retrying' || e.status === 'Permanently Failed'
+    );
+
+    return {
+      queued,
+      processing,
+      sent,
+      failed,
+      retrying,
+      permanently_failed: permanentlyFailed,
+      total: this.emailNotifications.length,
+      success_rate_pct: successRatePct,
+      daily_count: dailyCount,
+      monthly_count: monthlyCount,
+      last_successful_email: lastSuccess
+        ? {
+            id: lastSuccess.id,
+            event_type: lastSuccess.event_type,
+            sent_at: lastSuccess.sent_at || lastSuccess.created_at,
+            recipient_masked: lastSuccess.recipient_masked,
+          }
+        : null,
+      last_failed_email: lastFail
+        ? {
+            id: lastFail.id,
+            event_type: lastFail.event_type,
+            failed_at: lastFail.failed_at || lastFail.created_at,
+            recipient_masked: lastFail.recipient_masked,
+            error_code: lastFail.last_error_code || null,
+            error_message: lastFail.last_error_message || null,
+          }
+        : null,
+    };
+  }
+
+  public getEmailSettings(): EmailNotificationSettingsRecord {
+    return { ...this.emailSettings, critical_auth_security_locked: true };
+  }
+
+  public async updateEmailSettings(
+    patch: Partial<EmailNotificationSettingsRecord>,
+    actorId?: string
+  ): Promise<EmailNotificationSettingsRecord> {
+    const nextOpsRecipients = Array.isArray(patch.ops_alert_recipients)
+      ? patch.ops_alert_recipients.map((e) => stripHeaderInjection(e)).filter(Boolean)
+      : this.emailSettings.ops_alert_recipients;
+
+    this.emailSettings = {
+      ...this.emailSettings,
+      ...(typeof patch.transactional_facility_enabled === 'boolean'
+        ? { transactional_facility_enabled: patch.transactional_facility_enabled }
+        : {}),
+      ...(typeof patch.transactional_practitioner_enabled === 'boolean'
+        ? { transactional_practitioner_enabled: patch.transactional_practitioner_enabled }
+        : {}),
+      ...(typeof patch.transactional_pharmacy_enabled === 'boolean'
+        ? { transactional_pharmacy_enabled: patch.transactional_pharmacy_enabled }
+        : {}),
+      ...(typeof patch.transactional_patient_enabled === 'boolean'
+        ? { transactional_patient_enabled: patch.transactional_patient_enabled }
+        : {}),
+      ...(typeof patch.appointment_reminders_enabled === 'boolean'
+        ? { appointment_reminders_enabled: patch.appointment_reminders_enabled }
+        : {}),
+      ...(typeof patch.billing_notices_enabled === 'boolean'
+        ? { billing_notices_enabled: patch.billing_notices_enabled }
+        : {}),
+      ...(typeof patch.platform_announcements_enabled === 'boolean'
+        ? { platform_announcements_enabled: patch.platform_announcements_enabled }
+        : {}),
+      ...(typeof patch.marketing_campaigns_enabled === 'boolean'
+        ? { marketing_campaigns_enabled: patch.marketing_campaigns_enabled }
+        : {}),
+      ops_alert_recipients: nextOpsRecipients.length > 0 ? nextOpsRecipients : ['support@klinik.co.ke'],
+      ...(Array.isArray(patch.announcement_audience_roles)
+        ? { announcement_audience_roles: patch.announcement_audience_roles.map(String) }
+        : {}),
+      ...(typeof patch.retention_days === 'number' && Number.isFinite(patch.retention_days)
+        ? { retention_days: Math.max(30, Math.round(patch.retention_days)) }
+        : {}),
+      critical_auth_security_locked: true, // Always locked ON
+      updated_by_id: actorId || null,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (supabaseRepository.isConfigured()) {
+      const client = supabaseRepository.getAdminClient();
+      if (client) {
+        try {
+          await client.from('email_notification_settings').upsert(this.emailSettings, { onConflict: 'scope_key' });
+        } catch (err: any) {
+          console.warn('[NotificationRouter] Supabase email settings sync skipped:', err?.message || err);
+        }
+      }
+    }
+    return this.getEmailSettings();
+  }
+
+  public async verifySmtpHealth(activeVerify = false): Promise<SmtpVerificationDetail> {
+    const { snapshot, verification } = await verifyTruehostSmtpConnection(activeVerify);
+    this.lastSmtpVerification = verification;
+    if (this.lastProviderHealth) {
+      this.lastProviderHealth.truehost_smtp = snapshot;
+    }
+    return verification;
+  }
+
+  public getLastSmtpVerification(): SmtpVerificationDetail | null {
+    return this.lastSmtpVerification;
+  }
+
+  public cleanupExpiredEmailNotifications(retentionDays?: number): number {
+    const days = Math.max(30, retentionDays ?? this.emailSettings.retention_days ?? 365);
+    const cutoff = Date.now() - days * 86_400_000;
+    const before = this.emailNotifications.length;
+    this.emailNotifications = this.emailNotifications.filter((e) => {
+      const keep = new Date(e.created_at).getTime() >= cutoff;
+      if (!keep) this.emailRetryPayloads.delete(e.id);
+      return keep;
+    });
+    return before - this.emailNotifications.length;
   }
 
   public getLogs(filters?: {
@@ -1127,13 +1622,20 @@ class CentralNotificationRouter {
   }
 
   public async getProviderHealth(activeVerify = false): Promise<ProviderHealthSnapshot[]> {
-    const [resend, mobilesasa, whatsapp] = await Promise.all([
-      checkResendHealth(activeVerify),
+    const [smtpCheck, resend, mobilesasa, whatsapp] = await Promise.all([
+      verifyTruehostSmtpConnection(activeVerify),
+      checkResendHealth(false),
       checkMobileSasaHealth(activeVerify),
       checkWhatsAppHealth(activeVerify),
     ]);
-    this.lastProviderHealth = { resend, mobilesasa, whatsapp };
-    return [resend, mobilesasa, whatsapp];
+    this.lastSmtpVerification = smtpCheck.verification;
+    this.lastProviderHealth = {
+      truehost_smtp: smtpCheck.snapshot,
+      resend,
+      mobilesasa,
+      whatsapp,
+    };
+    return [smtpCheck.snapshot, mobilesasa, whatsapp, resend];
   }
 
   public getCachedProviderHealth(): ProviderHealthSnapshot[] | null {
@@ -1144,14 +1646,33 @@ class CentralNotificationRouter {
     return [...this.deadLetterQueue];
   }
 
+  public getSenderIdentitySummary() {
+    const identity = getCentralEmailIdentity();
+    const smtp = getTruehostSmtpConfig();
+    return {
+      email_provider: smtp.emailProvider,
+      from_email: identity.fromEmail,
+      from_name: identity.fromName,
+      reply_to: identity.replyTo,
+      from_header: identity.fromHeader,
+      smtp_configured: smtp.configured,
+      smtp_host: smtp.host || null,
+      smtp_port: smtp.port,
+      smtp_encryption: smtp.encryption,
+    };
+  }
+
   public resetStateForTests(): void {
     this.logs = [];
+    this.emailNotifications = [];
+    this.emailRetryPayloads.clear();
     this.queue = [];
     this.deadLetterQueue = [];
     this.idempotencyResults.clear();
     this.preferences.clear();
     this.consentLogs = [];
     this.deliveryWindows.clear();
+    this.lastSmtpVerification = null;
     for (const tpl of buildDefaultTemplateDefinitions()) {
       this.templates.set(`${tpl.channel}:${tpl.event_key}`, tpl);
     }
@@ -1162,4 +1683,63 @@ export const notificationRouter = new CentralNotificationRouter();
 
 export async function sendNotification(params: SendNotificationParams): Promise<SendNotificationResult> {
   return notificationRouter.sendNotification(params);
+}
+
+/**
+ * Non-blocking centralised transactional email dispatcher.
+ * Enforces central AfyaConnect | Klinik <info@klinik.co.ke> identity & Reply-To: support@klinik.co.ke,
+ * supports idempotency + exponential-backoff queue retries, and guarantees business transactions
+ * never fail if email transport is unavailable or unconfigured.
+ */
+export function sendTransactionalEmail(params: {
+  event: string;
+  recipient: string;
+  profileType?: SendNotificationParams['profileType'];
+  category?: SendNotificationParams['category'];
+  priority?: NotificationPriority;
+  userId?: string;
+  facilityId?: string | null;
+  idempotencyKey?: string;
+  payload: Record<string, unknown>;
+  skipRateLimit?: boolean;
+  queueMode?: 'immediate' | 'async';
+}): Promise<SendNotificationResult> {
+  const cleanRecipient = stripHeaderInjection(params.recipient);
+  if (!cleanRecipient) {
+    return Promise.resolve({
+      ok: false,
+      status: 'FAILED',
+      channel: 'email',
+      event: params.event,
+      code: 'MISSING_RECIPIENT',
+      error: 'No recipient email supplied.',
+    });
+  }
+  return notificationRouter
+    .sendNotification({
+      channel: 'email',
+      event: params.event,
+      recipient: cleanRecipient,
+      profileType: params.profileType || 'global',
+      category: params.category,
+      priority: params.priority || 'HIGH',
+      userId: params.userId,
+      facilityId: params.facilityId ?? null,
+      idempotencyKey: params.idempotencyKey,
+      payload: params.payload,
+      skipRateLimit: params.skipRateLimit,
+      queueMode: params.queueMode,
+      queueRetryOnFailure: true,
+    })
+    .catch((err: any) => {
+      console.error('[TransactionalEmail Non-Blocking Catch]', params.event, err?.message || err);
+      return {
+        ok: false,
+        status: 'FAILED',
+        channel: 'email',
+        event: params.event,
+        code: 'DISPATCH_EXCEPTION',
+        error: err?.message || 'Unexpected email dispatch error',
+      };
+    });
 }

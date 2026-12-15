@@ -102,6 +102,11 @@ const UserNotificationCentre = lazy(() =>
     default: m.UserNotificationCentre,
   }))
 );
+const ResetPasswordPage = lazy(() =>
+  import('./components/auth/ResetPasswordPage').then((m) => ({
+    default: m.ResetPasswordPage,
+  }))
+);
 
 export default function App() {
   const initialSession = getSession();
@@ -168,6 +173,19 @@ export default function App() {
     const p = typeof window !== 'undefined' ? window.location.pathname : '';
     return resolveUnsubscribeTokenFromPath(p);
   });
+  const resolveRecoveryRoute = (): boolean => {
+    if (typeof window === 'undefined') return false;
+    const path = window.location.pathname.replace(/\/+$/, '');
+    const search = window.location.search || '';
+    const hash = window.location.hash || '';
+    return (
+      path === '/reset-password' ||
+      path === '/auth/recovery' ||
+      /type=recovery/i.test(search) ||
+      /type=recovery/i.test(hash)
+    );
+  };
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(() => resolveRecoveryRoute());
   const [pendingReconsentPolicies, setPendingReconsentPolicies] = useState<
     Array<{ slug: LegalDocumentSlug; policy_type: string; title: string; required_version: string; change_summary: string }>
   >([]);
@@ -177,9 +195,22 @@ export default function App() {
     const syncPath = () => {
       setPublicLegalSlug(resolvePublicLegalSlugFromPath(window.location.pathname));
       setUnsubscribeToken(resolveUnsubscribeTokenFromPath(window.location.pathname));
+      if (resolveRecoveryRoute()) {
+        setPasswordRecoveryMode(true);
+      }
     };
     window.addEventListener('popstate', syncPath);
     return () => window.removeEventListener('popstate', syncPath);
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+    const { data: listener } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryMode(true);
+      }
+    });
+    return () => listener.subscription.unsubscribe();
   }, []);
 
   const navigatePublicLegal = (slug: LegalDocumentSlug | null) => {
@@ -568,6 +599,20 @@ export default function App() {
           onReturnHome={() => {
             window.history.pushState({}, '', '/');
             setUnsubscribeToken(null);
+          }}
+        />
+      </Suspense>
+    );
+  }
+
+  if (passwordRecoveryMode) {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-slate-50 p-6"><SkeletonPage /></div>}>
+        <ResetPasswordPage
+          onComplete={() => {
+            window.history.pushState({}, '', '/');
+            setPasswordRecoveryMode(false);
+            setIsLoggedOut(true);
           }}
         />
       </Suspense>

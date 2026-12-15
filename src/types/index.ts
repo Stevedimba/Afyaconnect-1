@@ -4509,8 +4509,12 @@ export interface ConsultationAppointment {
   payment_provider?: string;
   paybill_number?: string;
   paybill_account?: string;
+  sasapay_account?: string;
+  checkout_request_id?: string;
+  mpesa_receipt_number?: string;
   payment_submission_id?: string;
   payment_receipt_number?: string;
+  patient_id?: string;
   reservation_expires_at?: string;
   status: AppointmentStatus;
   reason_notes?: string;
@@ -4608,6 +4612,9 @@ export interface ConsultationPaymentSubmission {
   payment_provider?: string;
   paybill_number?: string;
   paybill_account?: string;
+  sasapay_account?: string;
+  checkout_request_id?: string;
+  mpesa_receipt_number?: string;
   transaction_reference: string;
   normalized_reference: string;
   account_holder_name: string;
@@ -5927,6 +5934,23 @@ export interface CentrePatientRegistration {
   facility_id: string;
   patient_number: string;
   customer_id?: string;
+  linked_appointment_id?: string;
+  linked_appointment_number?: string;
+  linked_bookings?: Array<{
+    id: string;
+    appointment_number: string;
+    scheduled_date: string;
+    scheduled_time: string;
+    status: string;
+    payment_status: string;
+    consultation_mode: string;
+    professional_id?: string;
+    professional_name: string;
+    service_name?: string;
+    fee_kes: number;
+    mpesa_receipt_number?: string;
+    payment_reference?: string;
+  }>;
   full_name: string;
   phone: string;
   email?: string;

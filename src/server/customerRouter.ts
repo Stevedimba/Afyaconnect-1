@@ -38,7 +38,7 @@ import { validateAndNormalizePhoneNumber } from '../utils/phoneValidation.ts';
 import { recordGrowthLifecycleEvent } from './growthEngine.ts';
 import { syncLinkedRecords, validateTicketCompletionPrerequisites } from './lifecycleSync.ts';
 import { dispatchNotification, syncNotificationLifecycle } from './notifications/notificationEngine.ts';
-import { sendNotification } from './notifications/framework/index.ts';
+import { sendNotification, sendTransactionalEmail, getNotificationConfig } from './notifications/framework/index.ts';
 import { supabaseRepository, splitFullName, isUuidString } from './supabaseRepository.ts';
 import {
   botAuthDefenseMiddleware,
@@ -1685,90 +1685,73 @@ customerRouter.post('/api/customer/auth/recover-password', botAuthDefenseMiddlew
   user.must_change_password = false;
   storageManager.saveImmediate();
 
+  if (user.email) {
+    void sendTransactionalEmail({
+      event: 'auth_password_changed',
+      recipient: user.email,
+      profileType: 'patient',
+      category: 'security',
+      priority: 'CRITICAL',
+      userId: user.id,
+      skipRateLimit: true,
+      payload: {
+        recipient_name: user.name || 'Patient',
+        changed_at: new Date().toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' }) + ' EAT',
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
+
   res.json({ success: true, message: 'Password updated successfully. You can now log in.', user });
 });
 
 /**
- * Facility Staff Password Reset Request & Confirmation
+ * Facility Staff Password Reset Request (delegated to Supabase Auth resetPasswordForEmail)
+ * Never reveals whether an email exists and never generates or returns plaintext reset tokens.
  */
-customerRouter.post('/api/facility/auth/forgot-password', botAuthDefenseMiddleware, (req: Request, res: Response) => {
+customerRouter.post('/api/facility/auth/forgot-password', botAuthDefenseMiddleware, async (req: Request, res: Response) => {
   const { email } = req.body;
-  if (!email || !email.trim()) {
-    return res.status(400).json({ error: 'Registered facility email address is required.' });
+  if (!email || !String(email).trim()) {
+    return res.status(400).json({ error: 'Registered email address is required.' });
   }
-  const cleanEmail = email.trim().toLowerCase();
+  const cleanEmail = String(email).trim().toLowerCase();
   const { users } = getCustomerCollections();
   const user = users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
 
-  // Protection against account enumeration: return consistent response
-  if (!user || user.role === 'patient') {
-    return res.json({
-      success: true,
-      message: `If an authorized facility staff account exists for ${cleanEmail}, instructions have been dispatched.`,
-    });
+  const authClient = supabaseRepository.getAuthClient();
+  const redirectTo = `${getNotificationConfig().appBaseUrl}/reset-password`;
+
+  if (authClient) {
+    try {
+      await authClient.auth.resetPasswordForEmail(cleanEmail, { redirectTo });
+    } catch (err) {
+      console.warn('[PasswordReset] Supabase resetPasswordForEmail dispatch warning:', err instanceof Error ? err.message : 'error');
+    }
   }
 
-  // Generate secure reset token
-  const resetToken = `RST-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
-  (user as any).reset_token = resetToken;
-  (user as any).reset_token_expires = Date.now() + 3600000; // 1 hour
-  recordAuthAuditLog(
-    user.pharmacy_id || 'klinik_platform',
-    user.id,
-    user.name,
-    user.role,
-    'PASSWORD_RESET_REQUESTED',
-    'medium',
-    `Password reset token generated for ${user.role} account (${cleanEmail}).`,
-    req.ip || '127.0.0.1'
-  );
-  storageManager.saveImmediate();
+  if (user && user.role !== 'patient') {
+    recordAuthAuditLog(
+      user.pharmacy_id || 'klinik_platform',
+      user.id,
+      user.name,
+      user.role,
+      'PASSWORD_RESET_REQUESTED',
+      'medium',
+      `Password reset link requested via Supabase Auth for ${user.role} account.`,
+      req.ip || '127.0.0.1'
+    );
+    storageManager.saveImmediate();
+  }
 
   return res.json({
     success: true,
-    message: `If an authorised account exists for ${cleanEmail}, password reset instructions have been dispatched.`,
-    devToken: resetToken,
+    message: 'If an account with that email address exists, password recovery instructions have been sent.',
   });
 });
 
-customerRouter.post('/api/facility/auth/reset-password', botAuthDefenseMiddleware, (req: Request, res: Response) => {
-  const { email, reset_token, new_password } = req.body;
-  if (!email || !reset_token || !new_password) {
-    return res.status(400).json({ error: 'Email, reset token, and new password are required.' });
-  }
-  if (new_password.length < 6) {
-    return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
-  }
-
-  const cleanEmail = email.trim().toLowerCase();
-  const { users } = getCustomerCollections();
-  const user = users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
-
-  if (!user || (user as any).reset_token !== reset_token.trim() || Date.now() > ((user as any).reset_token_expires || 0)) {
-    return res.status(400).json({ error: 'Invalid or expired password reset token.' });
-  }
-
-  (user as any).password = new_password;
-  user.temp_password = new_password;
-  user.must_change_password = false;
-  delete (user as any).reset_token;
-  delete (user as any).reset_token_expires;
-  recordAuthAuditLog(
-    user.pharmacy_id || 'klinik_platform',
-    user.id,
-    user.name,
-    user.role,
-    'PASSWORD_RESET_COMPLETED',
-    'medium',
-    `Password successfully updated via token verification for ${user.role} account (${cleanEmail}).`,
-    req.ip || '127.0.0.1'
-  );
-  storageManager.saveImmediate();
-
-  return res.json({
-    success: true,
-    message: 'Password has been successfully reset. You can now sign in.',
-    user,
+customerRouter.post('/api/facility/auth/reset-password', botAuthDefenseMiddleware, (_req: Request, res: Response) => {
+  return res.status(410).json({
+    error: 'Direct token password resets are disabled. Please open the secure recovery link sent to your email address.',
   });
 });
 
@@ -2375,6 +2358,21 @@ customerRouter.post('/api/customer/prescriptions/upload', async (req: Request, r
   });
 
   storageManager.saveImmediate();
+
+  if (ph?.email) {
+    void sendTransactionalEmail({
+      event: 'pharmacy_prescription_received',
+      recipient: ph.email,
+      profileType: 'facility',
+      facilityId: ph.id,
+      idempotencyKey: `rx_recv:${rxId}`,
+      payload: {
+        facility_name: pharmacyName,
+        ticket_ref: rxId,
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
 
   res.status(201).json({
     success: true,
@@ -3745,6 +3743,28 @@ customerRouter.post('/api/tickets/:id/reject', (req: Request, res: Response) => 
   syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, actorId: user_id, actorName: user_name, actorRole: user_role });
   storageManager.saveImmediate();
 
+  const { users: allUsersRej } = getCustomerCollections();
+  const rejCustomer = allUsersRej.find(
+    (u) => u.id === ticket.customer_id || u.associated_patient_id === ticket.customer_id
+  );
+  if (rejCustomer?.email) {
+    void sendTransactionalEmail({
+      event: 'prescription_rejected',
+      recipient: rejCustomer.email,
+      profileType: 'patient',
+      facilityId: ticket.pharmacy_id,
+      userId: rejCustomer.id,
+      idempotencyKey: `rx_rej:${ticket.id}`,
+      payload: {
+        first_name: (ticket.customer_name || rejCustomer.name || 'Patient').split(' ')[0],
+        ticket_ref: ticket.ticket_number || ticket.id,
+        pharmacy_name: ticket.pharmacy_name,
+        reason: reason.trim(),
+        action_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
+
   res.json({ success: true, message: 'Ticket has been marked as rejected.', ticket });
 });
 
@@ -3974,6 +3994,78 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
   ticket.updated_at = now;
   syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, actorId: user_id, actorName: user_name, actorRole: effectiveRole || user_role });
   storageManager.saveImmediate();
+
+  const { users: statusUsers } = getCustomerCollections();
+  const ticketCust = statusUsers.find(
+    (u) => u.id === ticket.customer_id || u.associated_patient_id === ticket.customer_id
+  );
+  if (ticketCust?.email) {
+    const portalBase = getNotificationConfig().appBaseUrl;
+    const firstName = (ticket.customer_name || ticketCust.name || 'Patient').split(' ')[0];
+    const ticketRef = ticket.ticket_number || ticket.id;
+    if (status === 'PROCESSING') {
+      void sendTransactionalEmail({
+        event: 'prescription_accepted',
+        recipient: ticketCust.email,
+        profileType: 'patient',
+        facilityId: ticket.pharmacy_id,
+        userId: ticketCust.id,
+        idempotencyKey: `rx_acc:${ticket.id}`,
+        payload: {
+          first_name: firstName,
+          ticket_ref: ticketRef,
+          pharmacy_name: ticket.pharmacy_name,
+          action_url: portalBase,
+        },
+      }).catch(() => {});
+    } else if (status === 'READY FOR COLLECTION') {
+      void sendTransactionalEmail({
+        event: 'prescription_ready',
+        recipient: ticketCust.email,
+        profileType: 'patient',
+        facilityId: ticket.pharmacy_id,
+        userId: ticketCust.id,
+        idempotencyKey: `rx_ready:${ticket.id}`,
+        payload: {
+          first_name: firstName,
+          ticket_ref: ticketRef,
+          pharmacy_name: ticket.pharmacy_name,
+          action_url: portalBase,
+        },
+      }).catch(() => {});
+    } else if (status === 'OUT FOR DELIVERY') {
+      void sendTransactionalEmail({
+        event: 'order_dispatched',
+        recipient: ticketCust.email,
+        profileType: 'patient',
+        facilityId: ticket.pharmacy_id,
+        userId: ticketCust.id,
+        idempotencyKey: `rx_disp:${ticket.id}`,
+        payload: {
+          first_name: firstName,
+          order_id: ticketRef,
+          pharmacy_name: ticket.pharmacy_name,
+          action_url: portalBase,
+        },
+      }).catch(() => {});
+    } else if (status === 'PAID') {
+      void sendTransactionalEmail({
+        event: 'payment_confirmed',
+        recipient: ticketCust.email,
+        profileType: 'patient',
+        facilityId: ticket.pharmacy_id,
+        userId: ticketCust.id,
+        idempotencyKey: `rx_paid:${ticket.id}`,
+        payload: {
+          recipient_name: ticket.customer_name || ticketCust.name || 'Patient',
+          reference_number: ticket.payment_reference || ticketRef,
+          amount_kes: String(ticket.quotation?.grand_total_kes || 0),
+          payment_method: ticket.payment_method || 'M-Pesa',
+          portal_url: portalBase,
+        },
+      }).catch(() => {});
+    }
+  }
 
   res.json({ success: true, message: `Ticket status progressed to ${status}.`, ticket });
 });
@@ -5794,6 +5886,43 @@ export function confirmVerifiedOrderPayment(params: {
     metadata: { pharmacy_id: order.pharmacy_id, amount_kes: paidTotal, mpesa_code: resolvedReceipt },
   }).catch(() => {});
 
+  const { users: payUsers, pharmacies: payPharmacies } = getCustomerCollections();
+  const payCust = payUsers.find(
+    (u) => u.id === order.customer_id || u.associated_patient_id === order.customer_id
+  );
+  if (payCust?.email) {
+    void sendTransactionalEmail({
+      event: 'payment_confirmed',
+      recipient: payCust.email,
+      profileType: 'patient',
+      facilityId: order.pharmacy_id,
+      userId: payCust.id,
+      idempotencyKey: `ord_paid:${order.id}:${resolvedReceipt}`,
+      payload: {
+        recipient_name: order.customer_name || payCust.name || 'Customer',
+        reference_number: resolvedReceipt,
+        amount_kes: String(paidTotal),
+        payment_method: order.payment_method || 'M-Pesa',
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
+  const payPharm = payPharmacies.find((p) => p.id === order.pharmacy_id);
+  if (payPharm?.email) {
+    void sendTransactionalEmail({
+      event: 'pharmacy_prescription_received',
+      recipient: payPharm.email,
+      profileType: 'facility',
+      facilityId: payPharm.id,
+      idempotencyKey: `pharm_ord_paid:${order.id}`,
+      payload: {
+        facility_name: payPharm.name,
+        ticket_ref: order.order_number || order.id,
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
+
   return order;
 }
 
@@ -6093,20 +6222,43 @@ customerRouter.post('/api/customer/orders/:id/verify-manual-payment', async (req
   const prescriptionId = order.prescription_id || order.id;
 
   if (action === 'confirm') {
-    if (order.mpesa_code) {
-      const dup = findDuplicateMpesaCodeUsage(order.mpesa_code, order.id);
-      if (dup.duplicate) {
-        return res.status(409).json({
-          error: 'This code was already used on another order and cannot be confirmed.',
-        });
-      }
+    const bodyCode = String(req.body?.mpesa_code || req.body?.mpesa_receipt_number || '').trim().toUpperCase();
+    const resolvedMpesaCode = (
+      bodyCode ||
+      order.mpesa_code ||
+      order.provider_transaction_id ||
+      order.payment_reference ||
+      ''
+    )
+      .trim()
+      .toUpperCase();
+
+    if (
+      !resolvedMpesaCode ||
+      /^(TXN-SASA-|STK-|N\/A$|PENDING)/i.test(resolvedMpesaCode) ||
+      !/^[A-Z0-9]{8,14}$/.test(resolvedMpesaCode)
+    ) {
+      return res.status(400).json({
+        error: 'A valid M-Pesa transaction code (8–14 alphanumeric characters) is required before confirming payment.',
+        code: 'MPESA_CODE_REQUIRED',
+      });
+    }
+
+    order.mpesa_code = resolvedMpesaCode;
+    order.payment_reference = resolvedMpesaCode;
+
+    const dup = findDuplicateMpesaCodeUsage(resolvedMpesaCode, order.id);
+    if (dup.duplicate) {
+      return res.status(409).json({
+        error: 'This code was already used on another order and cannot be confirmed.',
+      });
     }
 
     if (supabaseRepository.isConfigured()) {
       const supaVerify = await supabaseRepository.verifyManualPaymentInSupabase(
         {
           prescriptionId,
-          mpesaCode: order.mpesa_code || order.provider_transaction_id || order.payment_reference,
+          mpesaCode: resolvedMpesaCode,
           action: 'confirm',
           actorId: actor.id,
           actorName: actor.name,
@@ -6126,7 +6278,7 @@ customerRouter.post('/api/customer/orders/:id/verify-manual-payment', async (req
       actorId: actor.id,
       actorName: actor.name,
       actorRole: actor.role,
-      receiptCode: order.mpesa_code || order.provider_transaction_id || order.payment_reference,
+      receiptCode: resolvedMpesaCode,
       amountReceived: order.mpesa_amount_received ?? order.total_amount ?? (order as any).total_kes,
       notes: reason
         ? `Confirmed by ${actor.name}: ${String(reason).trim()}`
@@ -6494,6 +6646,43 @@ customerRouter.post('/api/customer/orders/:id/pay', async (req: Request, res: Re
     source_record_id: order.id,
     metadata: { pharmacy_id: order.pharmacy_id, amount_kes: paidTotal },
   }).catch(() => {});
+
+  const { users: directPayUsers, pharmacies: directPayPharmacies } = getCustomerCollections();
+  const directPayCust = directPayUsers.find(
+    (u) => u.id === order.customer_id || u.associated_patient_id === order.customer_id
+  );
+  if (directPayCust?.email) {
+    void sendTransactionalEmail({
+      event: 'payment_confirmed',
+      recipient: directPayCust.email,
+      profileType: 'patient',
+      facilityId: order.pharmacy_id,
+      userId: directPayCust.id,
+      idempotencyKey: `ord_paid:${order.id}`,
+      payload: {
+        recipient_name: order.customer_name || directPayCust.name || 'Customer',
+        reference_number: order.payment_reference || order.order_number || order.id,
+        amount_kes: String(paidTotal),
+        payment_method: order.payment_method || 'M-Pesa',
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
+  const directPayPharm = directPayPharmacies.find((p) => p.id === order.pharmacy_id);
+  if (directPayPharm?.email) {
+    void sendTransactionalEmail({
+      event: 'pharmacy_prescription_received',
+      recipient: directPayPharm.email,
+      profileType: 'facility',
+      facilityId: directPayPharm.id,
+      idempotencyKey: `pharm_ord_paid:${order.id}`,
+      payload: {
+        facility_name: directPayPharm.name,
+        ticket_ref: order.order_number || order.id,
+        portal_url: getNotificationConfig().appBaseUrl,
+      },
+    }).catch(() => {});
+  }
 
   res.json({ success: true, order });
 });

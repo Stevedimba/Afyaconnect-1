@@ -152,13 +152,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   // Facility / Courier Password Reset Modal state
   const [resetModalPortal, setResetModalPortal] = useState<'facility' | 'courier' | null>(null);
   const [resetEmail, setResetEmail] = useState('');
-  const [resetToken, setResetToken] = useState('');
-  const [resetNewPassword, setResetNewPassword] = useState('');
-  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
-  const [resetStep, setResetStep] = useState<'request' | 'confirm' | 'done'>('request');
+  const [resetStep, setResetStep] = useState<'request' | 'done'>('request');
   const [resetError, setResetError] = useState<string | null>(null);
   const [resetSuccessMsg, setResetSuccessMsg] = useState<string | null>(null);
-  const [resetDevToken, setResetDevToken] = useState<string | null>(null);
 
   // Klinik Internal Staff Invitation Activation & MFA State
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -166,8 +162,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [inviteDetails, setInviteDetails] = useState<any>(null);
   const [invitePassword, setInvitePassword] = useState('');
   const [inviteConfirmPassword, setInviteConfirmPassword] = useState('');
-  const [showResetPassword, setShowResetPassword] = useState(false);
-  const [showResetConfirmPassword, setShowResetConfirmPassword] = useState(false);
   const [showInvitePassword, setShowInvitePassword] = useState(false);
   const [showInviteConfirmPassword, setShowInviteConfirmPassword] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -185,7 +179,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const facilityForm = useCreateForm<'email' | 'password'>();
   const courierForm = useCreateForm<'courierInput' | 'courierPassword'>();
   const resetReqForm = useCreateForm<'resetEmail'>();
-  const resetConfForm = useCreateForm<'resetToken' | 'resetNewPassword' | 'resetConfirmPassword'>();
   const inviteVerifyForm = useCreateForm<'inviteToken'>();
   const inviteAcceptForm = useCreateForm<'invitePassword' | 'inviteConfirmPassword'>();
   const mfaForm = useCreateForm<'mfaOtpInput'>();
@@ -197,15 +190,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const openPasswordResetModal = (portal: 'facility' | 'courier') => {
     setResetModalPortal(portal);
     setResetEmail(portal === 'facility' ? emailInput : courierInput);
-    setResetToken('');
-    setResetNewPassword('');
-    setResetConfirmPassword('');
     setResetStep('request');
     setResetError(null);
     setResetSuccessMsg(null);
-    setResetDevToken(null);
     resetReqForm.resetFormState();
-    resetConfForm.resetFormState();
   };
 
   const handleRequestPasswordReset = async (e: React.FormEvent) => {
@@ -218,50 +206,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
     await resetReqForm.runSubmit(
       async () => {
+        const cleanEmail = resetEmail.trim().toLowerCase();
+        const sbStatus = await hydrateSupabaseFromServerConfig();
         const bot_defense = await botDefense.consumeAndRefreshPayload();
-        const res = await api.requestFacilityPasswordReset(resetEmail.trim(), bot_defense);
-        setResetSuccessMsg(res.message);
-        setResetDevToken(res.devToken || null);
-        setResetStep('confirm');
-        emitAppToast('Verification token sent to your email', 'success');
-      },
-      {
-        showErrorToast: true,
-        onError: (mapped) => {
-          botDefense.handleAuthError({ message: mapped.message });
-          setResetError(mapped.message);
-        },
-      }
-    );
-  };
 
-  const handleConfirmPasswordReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setResetError(null);
-    const valid = resetConfForm.validateFields([
-      { field: 'resetToken', value: resetToken, required: true },
-      { field: 'resetNewPassword', value: resetNewPassword, required: true, type: 'password', minLength: 6 },
-      {
-        field: 'resetConfirmPassword',
-        value: resetConfirmPassword,
-        required: true,
-        custom: (val) => (val !== resetNewPassword ? 'Passwords do not match' : null),
-      },
-    ]);
-    if (!valid) return;
+        if (sbStatus.configured && supabase) {
+          const redirectTo = `${window.location.origin}/reset-password`;
+          const { error: sbErr } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo });
+          if (sbErr && /rate limit|too many/i.test(sbErr.message || '')) {
+            throw new Error(sanitizeFriendlyErrorMessage(sbErr.message));
+          }
+        } else {
+          await api.requestFacilityPasswordReset(cleanEmail, bot_defense);
+        }
 
-    await resetConfForm.runSubmit(
-      async () => {
-        const bot_defense = await botDefense.consumeAndRefreshPayload();
-        const res = await api.resetFacilityPassword({
-          email: resetEmail.trim(),
-          reset_token: resetToken.trim(),
-          new_password: resetNewPassword,
-          bot_defense,
-        });
-        setResetSuccessMsg(res.message);
+        setResetSuccessMsg(
+          'If an account with that email address exists, we have sent password recovery instructions. Please check your inbox and spam folder.'
+        );
         setResetStep('done');
-        emitAppToast('Password updated successfully', 'success');
+        emitAppToast('Password reset instructions sent if the account exists', 'success');
       },
       {
         showErrorToast: true,
@@ -1690,14 +1653,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {resetSuccessMsg && (
                 <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <p>{resetSuccessMsg}</p>
-                    {resetDevToken && (
-                      <p className="font-mono text-[11px] bg-white px-2 py-1 rounded border border-emerald-200">
-                        Verification Token: <strong>{resetDevToken}</strong>
-                      </p>
-                    )}
-                  </div>
+                  <p>{resetSuccessMsg}</p>
                 </div>
               )}
 
@@ -1733,111 +1689,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       isSubmitting={resetReqForm.isSubmitting}
                       isSlow={resetReqForm.isSlow}
                       disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
-                      label="Request Reset Token"
-                      loadingLabel="Sending Reset Token..."
-                      className={`w-full min-h-[44px] py-2.5 px-4 text-white font-semibold rounded-lg text-sm ${resetModalPortal === 'facility' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
-                    />
-                  </div>
-                </form>
-              )}
-
-              {resetStep === 'confirm' && (
-                <form ref={resetConfForm.formRef} noValidate onSubmit={handleConfirmPasswordReset} className="space-y-3.5">
-                  <div>
-                    <label htmlFor="reset-token-input" className="block font-semibold text-slate-700 mb-1">
-                      Reset Verification Token *
-                    </label>
-                    <input
-                      id="reset-token-input"
-                      name="resetToken"
-                      type="text"
-                      value={resetToken}
-                      onChange={(e) => {
-                        setResetToken(e.target.value);
-                        resetConfForm.clearFieldError('resetToken');
-                        setResetError(null);
-                      }}
-                      placeholder="RST-..."
-                      className={getInputErrorClass(
-                        resetConfForm.fieldErrors.resetToken,
-                        'w-full min-h-[42px] px-3 py-2 border rounded-lg font-mono text-xs focus:outline-none focus:ring-2',
-                        'border-slate-300 focus:ring-slate-400'
-                      )}
-                    />
-                    <FormFieldError message={resetConfForm.fieldErrors.resetToken} />
-                  </div>
-                  <div>
-                    <label htmlFor="reset-new-password" className="block font-semibold text-slate-700 mb-1">
-                      New Password (min 6 characters) *
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="reset-new-password"
-                        name="resetNewPassword"
-                        type={showResetPassword ? 'text' : 'password'}
-                        value={resetNewPassword}
-                        onChange={(e) => {
-                          setResetNewPassword(e.target.value);
-                          resetConfForm.clearFieldError('resetNewPassword');
-                          setResetError(null);
-                        }}
-                        placeholder="••••••••"
-                        className={getInputErrorClass(
-                          resetConfForm.fieldErrors.resetNewPassword,
-                          'w-full min-h-[42px] pl-3 pr-10 py-2 border rounded-lg text-xs focus:outline-none focus:ring-2',
-                          'border-slate-300 focus:ring-slate-400'
-                        )}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowResetPassword((prev) => !prev)}
-                        aria-label={showResetPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
-                      >
-                        {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                    <FormFieldError message={resetConfForm.fieldErrors.resetNewPassword} />
-                  </div>
-                  <div>
-                    <label htmlFor="reset-confirm-password" className="block font-semibold text-slate-700 mb-1">
-                      Confirm New Password *
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="reset-confirm-password"
-                        name="resetConfirmPassword"
-                        type={showResetConfirmPassword ? 'text' : 'password'}
-                        value={resetConfirmPassword}
-                        onChange={(e) => {
-                          setResetConfirmPassword(e.target.value);
-                          resetConfForm.clearFieldError('resetConfirmPassword');
-                          setResetError(null);
-                        }}
-                        placeholder="••••••••"
-                        className={getInputErrorClass(
-                          resetConfForm.fieldErrors.resetConfirmPassword,
-                          'w-full min-h-[42px] pl-3 pr-10 py-2 border rounded-lg text-xs focus:outline-none focus:ring-2',
-                          'border-slate-300 focus:ring-slate-400'
-                        )}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowResetConfirmPassword((prev) => !prev)}
-                        aria-label={showResetConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
-                      >
-                        {showResetConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                    <FormFieldError message={resetConfForm.fieldErrors.resetConfirmPassword} />
-                  </div>
-                  <div className="w-full [&>div]:items-stretch">
-                    <FormSubmitButton
-                      isSubmitting={resetConfForm.isSubmitting}
-                      isSlow={resetConfForm.isSlow}
-                      label="Confirm Password Reset"
-                      loadingLabel="Updating Password..."
+                      label="Send Password Reset Link"
+                      loadingLabel="Sending Reset Link..."
                       className={`w-full min-h-[44px] py-2.5 px-4 text-white font-semibold rounded-lg text-sm ${resetModalPortal === 'facility' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
                     />
                   </div>

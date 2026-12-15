@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import {
   CentreDepartment,
+  CentrePatientRegistration,
   CentrePermissionCategory,
   CentrePermissionEntry,
   CentreRbacAuditLog,
@@ -185,6 +186,17 @@ class CentreRbacEngine {
         if (defaultPerm && !hasPerm) {
           storedRole.default_permissions.push({ ...defaultPerm, actions: [...defaultPerm.actions] });
           created += 1;
+        }
+      }
+      if (storedRole.role_code === 'centre_owner') {
+        const patPerm = storedRole.default_permissions.find((p) => p.category === 'patient_registration');
+        if (patPerm) {
+          for (const act of ['CREATE', 'READ', 'UPDATE'] as const) {
+            if (!patPerm.actions.includes(act)) {
+              patPerm.actions.push(act);
+              created += 1;
+            }
+          }
         }
       }
       if (storedRole.role_code === 'professional') {
@@ -400,9 +412,17 @@ class CentreRbacEngine {
       (a) => a.user_id === user.id && a.facility_id === facilityId
     );
 
-    // Fallback check ONLY if user has legacy primary pharmacy_id matching AND no explicit assignments exist at all
+    const userEmailLower = String(user.email || '').trim().toLowerCase();
+    const isFacilityAdminEmailMatch = Boolean(
+      userEmailLower &&
+        ((facility.administrator_email && facility.administrator_email.trim().toLowerCase() === userEmailLower) ||
+          (facility.email && facility.email.trim().toLowerCase() === userEmailLower))
+    );
+
+    // Fallback check ONLY if user has matching primary pharmacy_id without conflicting explicit assignments,
+    // or matches the facility's registered administrator/owner email
     const anyAssignmentsForUser = db.facilityUserAssignments.some((a) => a.user_id === user.id);
-    if (!assignment) {
+    if (!assignment && !isFacilityAdminEmailMatch) {
       if (anyAssignmentsForUser || user.pharmacy_id !== facilityId) {
         return {
           ok: false,
@@ -1010,3 +1030,100 @@ class CentreRbacEngine {
 }
 
 export const centreRbacEngine = new CentreRbacEngine();
+
+export function normalizeKenyanPhoneDigits(raw?: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('254') && digits.length >= 12) return digits.slice(-9);
+  if (digits.startsWith('0') && digits.length >= 10) return digits.slice(1, 10);
+  if (digits.length >= 9) return digits.slice(-9);
+  return digits;
+}
+
+/**
+ * Ensures every paid/confirmed/active consultation booking has a corresponding
+ * CentrePatientRegistration record in the facility's Patient Directory and sets
+ * appt.patient_id = patient.id. Idempotent across multiple bookings for the same patient.
+ */
+export function ensurePatientRegistrationForBooking(
+  dbInput: DatabaseState,
+  appt: ConsultationAppointment,
+  options?: { actorId?: string }
+): { patient: CentrePatientRegistration; created: boolean } {
+  if (!dbInput.centrePatientRegistrations) dbInput.centrePatientRegistrations = [];
+  const regs = dbInput.centrePatientRegistrations;
+  const facRegs = regs.filter((r) => r.facility_id === appt.facility_id);
+
+  const apptPhoneKey = normalizeKenyanPhoneDigits(appt.customer_phone);
+  const apptEmailLower = String(appt.customer_email || '').trim().toLowerCase();
+
+  let existing =
+    (appt.patient_id ? facRegs.find((r) => r.id === appt.patient_id) : undefined) ||
+    (appt.customer_id && appt.customer_id !== 'guest'
+      ? facRegs.find((r) => r.customer_id === appt.customer_id)
+      : undefined) ||
+    (apptPhoneKey
+      ? facRegs.find((r) => normalizeKenyanPhoneDigits(r.phone) === apptPhoneKey)
+      : undefined) ||
+    (apptEmailLower
+      ? facRegs.find((r) => String(r.email || '').trim().toLowerCase() === apptEmailLower)
+      : undefined);
+
+  const now = new Date().toISOString();
+  if (existing) {
+    let changed = false;
+    if (!appt.patient_id || appt.patient_id !== existing.id) {
+      appt.patient_id = existing.id;
+    }
+    if (!existing.customer_id && appt.customer_id) {
+      existing.customer_id = appt.customer_id;
+      changed = true;
+    }
+    if (!existing.linked_appointment_id) {
+      existing.linked_appointment_id = appt.id;
+      existing.linked_appointment_number = appt.appointment_number;
+      changed = true;
+    }
+    if (!existing.assigned_practitioner_id && appt.professional_id) {
+      existing.assigned_practitioner_id = appt.professional_id;
+      existing.assigned_practitioner_name = appt.professional_name;
+      changed = true;
+    }
+    if (!existing.corporate_client_id && appt.corporate_client_id) {
+      existing.corporate_client_id = appt.corporate_client_id;
+      existing.corporate_client_name = appt.corporate_client_name;
+      changed = true;
+    }
+    if (appt.status === 'in_progress' && existing.intake_status === 'registered') {
+      existing.intake_status = 'in_care';
+      changed = true;
+    }
+    if (changed) existing.updated_at = now;
+    return { patient: existing, created: false };
+  }
+
+  const nextNum = 101 + facRegs.length;
+  const reg: CentrePatientRegistration = {
+    id: `cpat-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    facility_id: appt.facility_id,
+    patient_number: `AC-PT-${String(nextNum).padStart(4, '0')}`,
+    customer_id: appt.customer_id,
+    linked_appointment_id: appt.id,
+    linked_appointment_number: appt.appointment_number,
+    full_name: String(appt.customer_name || 'Patient').trim(),
+    phone: String(appt.customer_phone || '').trim() || '+254700000000',
+    email: apptEmailLower || undefined,
+    corporate_client_id: appt.corporate_client_id,
+    corporate_client_name: appt.corporate_client_name,
+    assigned_practitioner_id: appt.professional_id,
+    assigned_practitioner_name: appt.professional_name,
+    intake_status: appt.status === 'in_progress' ? 'in_care' : 'registered',
+    created_by_id: options?.actorId || appt.customer_id || 'system-booking-sync',
+    created_at: appt.created_at || now,
+    updated_at: now,
+  };
+
+  regs.unshift(reg);
+  appt.patient_id = reg.id;
+  return { patient: reg, created: true };
+}

@@ -185,6 +185,7 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
   const [consultPayRejectTarget, setConsultPayRejectTarget] = useState<ConsultationPaymentSubmission | null>(null);
   const [consultPayRejectReason, setConsultPayRejectReason] = useState('');
   const [consultPayApproveNotes, setConsultPayApproveNotes] = useState<Record<string, string>>({});
+  const [consultPayMpesaCodes, setConsultPayMpesaCodes] = useState<Record<string, string>>({});
   const [consultPayInternalNote, setConsultPayInternalNote] = useState('');
   const [consultPayPreviewDoc, setConsultPayPreviewDoc] = useState<{
     title: string;
@@ -194,6 +195,14 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
     submission?: ConsultationPaymentSubmission;
   } | null>(null);
   const [consultPaySubmitting, setConsultPaySubmitting] = useState(false);
+
+  const isRealMpesaCode = (raw?: string, method?: string) => {
+    const clean = String(raw || '').trim().toUpperCase();
+    if (!clean || /^(TXN-SASA-|STK-|N\/A$|PENDING|AUTO)/i.test(clean) || clean.length < 6) {
+      return false;
+    }
+    return method === 'personal_dtb' ? clean.length >= 6 : /^[A-Z0-9]{8,14}$/.test(clean);
+  };
 
   const billingFormHook = useCreateForm<'corporate_commission_pct'>();
   const manualInvFormHook = useCreateForm<'facility_id' | 'custom_amount_kes'>();
@@ -289,11 +298,29 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
   };
 
   const handleApproveConsultationPayment = async (sub: ConsultationPaymentSubmission) => {
+    const typedCode = String(consultPayMpesaCodes[sub.id] || '').trim().toUpperCase();
+    const existingCode = String(sub.mpesa_receipt_number || sub.transaction_reference || '').trim().toUpperCase();
+    const finalMpesaCode = typedCode || (isRealMpesaCode(existingCode, sub.payment_method) ? existingCode : '');
+
+    if (!isRealMpesaCode(finalMpesaCode, sub.payment_method)) {
+      const errTxt =
+        sub.payment_method === 'personal_dtb'
+          ? 'Enter a valid DTB Bank transaction reference before confirming payment.'
+          : 'M-Pesa transaction code (8–14 characters, e.g. ULF915NSKB) is required to manually confirm this payment.';
+      setErrorMsg(errTxt);
+      emitAppToast(errTxt, 'error');
+      return;
+    }
+
     setConsultPaySubmitting(true);
     setErrorMsg(null);
     try {
-      const res = await api.approveConsultationPayment(sub.id, consultPayApproveNotes[sub.id] || 'Verified by SuperAdmin');
-      notify(`Consultation payment ${sub.transaction_reference} approved. Receipt ${res.receipt_number} issued and booking confirmed.`);
+      const res = await api.approveConsultationPayment(sub.id, {
+        notes: consultPayApproveNotes[sub.id] || 'Verified by SuperAdmin',
+        mpesa_code: finalMpesaCode,
+        sasapay_account: sub.sasapay_account || sub.paybill_account || '500467',
+      });
+      notify(`Consultation payment ${finalMpesaCode} approved. Receipt ${res.receipt_number} issued and booking confirmed.`);
       await refreshConsultationPayments();
       if (consultPayDetailTarget?.id === sub.id) {
         setConsultPayDetailTarget(res.submission);
@@ -2104,7 +2131,14 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                   consultPaymentsData.submissions
                     .filter((s) => consultPayStatusFilter === 'ALL' || s.status === consultPayStatusFilter)
                     .map((sub) => {
-                      const canAct = isConsultSubmissionActionable(sub.status) && !isLiveSasaPay;
+                      const canAct = isConsultSubmissionActionable(sub.status);
+                      const hasExistingMpesa = isRealMpesaCode(
+                        sub.mpesa_receipt_number || sub.transaction_reference,
+                        sub.payment_method
+                      );
+                      const rowMpesaInput =
+                        consultPayMpesaCodes[sub.id] ??
+                        (hasExistingMpesa ? (sub.mpesa_receipt_number || sub.transaction_reference) : '');
                       return (
                         <tr
                           key={sub.id}
@@ -2136,11 +2170,21 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                           </td>
                           <td className="py-3 px-3 align-top">
                             <p className="font-mono font-bold text-slate-900 whitespace-nowrap">
-                              {sub.transaction_reference}
+                              {sub.mpesa_receipt_number || sub.transaction_reference}
                             </p>
                             <p className="text-slate-600 mt-0.5 whitespace-nowrap">
                               {sub.payment_method.replace(/_/g, ' ')}
+                              {(sub.sasapay_account || sub.paybill_account) && (
+                                <span className="ml-1 font-mono text-[10px] text-slate-500">
+                                  · Acc {sub.sasapay_account || sub.paybill_account}
+                                </span>
+                              )}
                             </p>
+                            {sub.checkout_request_id && (
+                              <p className="font-mono text-[10px] text-slate-400 truncate max-w-[170px]" title={sub.checkout_request_id}>
+                                Checkout: {sub.checkout_request_id}
+                              </p>
+                            )}
                           </td>
                           <td className="py-3 px-3 align-top">
                             <p className="font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
@@ -2169,26 +2213,52 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                           >
                             <div className="flex flex-col items-end gap-1.5">
                               {canAct && (
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={consultPaySubmitting}
-                                    onClick={() => handleApproveConsultationPayment(sub)}
-                                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
-                                  >
-                                    Confirm Payment
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={consultPaySubmitting}
-                                    onClick={() => {
-                                      setConsultPayRejectTarget(sub);
-                                      setConsultPayRejectReason('');
-                                    }}
-                                    className="px-3 py-1.5 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-md font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
-                                  >
-                                    Reject
-                                  </button>
+                                <div className="flex flex-col items-end gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={rowMpesaInput}
+                                    onChange={(e) =>
+                                      setConsultPayMpesaCodes((p) => ({
+                                        ...p,
+                                        [sub.id]: e.target.value.toUpperCase(),
+                                      }))
+                                    }
+                                    placeholder={
+                                      sub.payment_method === 'personal_dtb'
+                                        ? 'DTB Ref (required)'
+                                        : 'M-Pesa Code e.g. ULF915NSKB'
+                                    }
+                                    className="w-44 px-2 py-1 border border-slate-300 rounded font-mono text-[11px] uppercase bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                                  />
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        consultPaySubmitting ||
+                                        !isRealMpesaCode(rowMpesaInput, sub.payment_method)
+                                      }
+                                      onClick={() => handleApproveConsultationPayment(sub)}
+                                      title={
+                                        !isRealMpesaCode(rowMpesaInput, sub.payment_method)
+                                          ? 'Enter M-Pesa transaction code to confirm'
+                                          : 'Confirm Payment'
+                                      }
+                                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                      Confirm Payment
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={consultPaySubmitting}
+                                      onClick={() => {
+                                        setConsultPayRejectTarget(sub);
+                                        setConsultPayRejectReason('');
+                                      }}
+                                      className="px-3 py-1.5 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-md font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                                    >
+                                      Reject
+                                    </button>
+                                  </div>
                                 </div>
                               )}
                               <div className="inline-flex items-center gap-1.5">
@@ -2412,35 +2482,65 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
             )}
 
             {isConsultSubmissionActionable(consultPayDetailTarget.status) && (
-              <div className="border-t border-slate-200 pt-3 flex flex-col sm:flex-row sm:items-center gap-2">
-                <input
-                  type="text"
-                  value={consultPayApproveNotes[consultPayDetailTarget.id] || ''}
-                  onChange={(e) =>
-                    setConsultPayApproveNotes((p) => ({ ...p, [consultPayDetailTarget.id]: e.target.value }))
-                  }
-                  placeholder="Optional approval verification note..."
-                  className="flex-1 px-3 py-2 border border-slate-300 rounded-lg"
-                />
-                <button
-                  type="button"
-                  disabled={consultPaySubmitting}
-                  onClick={() => handleApproveConsultationPayment(consultPayDetailTarget)}
-                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
-                >
-                  Confirm &amp; Approve Payment
-                </button>
-                <button
-                  type="button"
-                  disabled={consultPaySubmitting}
-                  onClick={() => {
-                    setConsultPayRejectTarget(consultPayDetailTarget);
-                    setConsultPayRejectReason('');
-                  }}
-                  className="px-3.5 py-2 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
-                >
-                  Reject Payment
-                </button>
+              <div className="border-t border-slate-200 pt-3 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <input
+                    type="text"
+                    value={
+                      consultPayMpesaCodes[consultPayDetailTarget.id] ??
+                      (isRealMpesaCode(
+                        consultPayDetailTarget.mpesa_receipt_number || consultPayDetailTarget.transaction_reference,
+                        consultPayDetailTarget.payment_method
+                      )
+                        ? consultPayDetailTarget.mpesa_receipt_number || consultPayDetailTarget.transaction_reference
+                        : '')
+                    }
+                    onChange={(e) =>
+                      setConsultPayMpesaCodes((p) => ({
+                        ...p,
+                        [consultPayDetailTarget.id]: e.target.value.toUpperCase(),
+                      }))
+                    }
+                    placeholder="M-Pesa Code (required, e.g. ULF915NSKB)"
+                    className="sm:w-56 px-3 py-2 border border-slate-300 rounded-lg font-mono uppercase"
+                  />
+                  <input
+                    type="text"
+                    value={consultPayApproveNotes[consultPayDetailTarget.id] || ''}
+                    onChange={(e) =>
+                      setConsultPayApproveNotes((p) => ({ ...p, [consultPayDetailTarget.id]: e.target.value }))
+                    }
+                    placeholder="Optional approval verification note..."
+                    className="flex-1 px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    disabled={
+                      consultPaySubmitting ||
+                      !isRealMpesaCode(
+                        consultPayMpesaCodes[consultPayDetailTarget.id] ??
+                          consultPayDetailTarget.mpesa_receipt_number ??
+                          consultPayDetailTarget.transaction_reference,
+                        consultPayDetailTarget.payment_method
+                      )
+                    }
+                    onClick={() => handleApproveConsultationPayment(consultPayDetailTarget)}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Confirm &amp; Approve Payment
+                  </button>
+                  <button
+                    type="button"
+                    disabled={consultPaySubmitting}
+                    onClick={() => {
+                      setConsultPayRejectTarget(consultPayDetailTarget);
+                      setConsultPayRejectReason('');
+                    }}
+                    className="px-3.5 py-2 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  >
+                    Reject Payment
+                  </button>
+                </div>
               </div>
             )}
 

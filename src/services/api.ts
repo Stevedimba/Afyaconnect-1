@@ -826,6 +826,14 @@ async function ensureFreshSupabaseToken(): Promise<string | null> {
   return currentSupabaseToken;
 }
 
+async function getFreshAuthHeaders(overrideHeaders?: Record<string, string>): Promise<Record<string, string>> {
+  const freshToken = await ensureFreshSupabaseToken();
+  return getHeaders({
+    ...(freshToken ? { 'x-supabase-token': freshToken } : {}),
+    ...(overrideHeaders || {}),
+  });
+}
+
 async function resolveSupabaseMemberFacilityId(session: UserSession): Promise<string> {
   if (!supabase) return '';
   const { data: authData } = await supabase.auth
@@ -1265,7 +1273,7 @@ export const api = {
 
   async verifyManualOrderPayment(
     id: string,
-    payload: { action: 'confirm' | 'reject'; reason?: string }
+    payload: { action: 'confirm' | 'reject'; reason?: string; mpesa_code?: string }
   ): Promise<{ success: boolean; message: string; order: CustomerOrder }> {
     const freshToken = await ensureFreshSupabaseToken();
     const res = await fetch(`/api/customer/orders/${id}/verify-manual-payment`, {
@@ -4581,7 +4589,7 @@ export const api = {
   async requestFacilityPasswordReset(
     email: string,
     bot_defense?: BotDefensePayload
-  ): Promise<{ success: boolean; message: string; devToken?: string }> {
+  ): Promise<{ success: boolean; message: string }> {
     const res = await fetch('/api/facility/auth/forgot-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -7039,7 +7047,9 @@ export const api = {
     stats: any;
     rbac_context?: any;
   }> {
-    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/dashboard`, { headers: getHeaders() });
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/dashboard`, {
+      headers: await getFreshAuthHeaders(),
+    });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
     return res.json();
   },
@@ -7243,7 +7253,7 @@ export const api = {
   ): Promise<{ success: boolean; appointment: ConsultationAppointment; session?: ConsultationSessionRecord }> {
     const res = await fetch(`/api/consultations/appointments/${encodeURIComponent(apptId)}/status`, {
       method: 'PATCH',
-      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      headers: await getFreshAuthHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
@@ -8430,7 +8440,7 @@ export const api = {
     role_definitions: CentreRoleDefinition[];
   }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/rbac/my-permissions`, {
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
@@ -8453,7 +8463,7 @@ export const api = {
     role_definitions: CentreRoleDefinition[];
   }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/staff`, {
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
@@ -8575,7 +8585,7 @@ export const api = {
 
   async getCentreDepartments(facilityId: string): Promise<{ departments: CentreDepartment[] }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/departments`, {
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
@@ -8600,7 +8610,7 @@ export const api = {
 
   async getCentrePatients(facilityId: string): Promise<{ patients: CentrePatientRegistration[] }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/patients`, {
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
@@ -8642,7 +8652,7 @@ export const api = {
       `/api/centre/${encodeURIComponent(facilityId)}/patients/${encodeURIComponent(patientId)}/triage`,
       {
         method: 'PATCH',
-        headers: getHeaders(),
+        headers: await getFreshAuthHeaders(),
         body: JSON.stringify(vitals),
       }
     );
@@ -8657,7 +8667,7 @@ export const api = {
   ): Promise<{ records: CentreClinicalRecord[]; via_break_glass?: boolean }> {
     const qs = patientId ? `?patient_id=${encodeURIComponent(patientId)}` : '';
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/records${qs}`, {
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
@@ -8689,7 +8699,7 @@ export const api = {
   ): Promise<{ success: boolean; record: CentreClinicalRecord }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/records`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
@@ -8703,7 +8713,7 @@ export const api = {
   ): Promise<{ prescriptions: CentrePrescriptionRecord[] }> {
     const qs = patientId ? `?patient_id=${encodeURIComponent(patientId)}` : '';
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/prescriptions${qs}`, {
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
@@ -8721,7 +8731,7 @@ export const api = {
   ): Promise<{ success: boolean; prescription: CentrePrescriptionRecord }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/prescriptions`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
@@ -8735,7 +8745,7 @@ export const api = {
   ): Promise<{ lab_requests: CentreLabRequestRecord[] }> {
     const qs = patientId ? `?patient_id=${encodeURIComponent(patientId)}` : '';
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/lab-requests${qs}`, {
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
@@ -8754,7 +8764,7 @@ export const api = {
   ): Promise<{ success: boolean; lab_request: CentreLabRequestRecord }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/lab-requests`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
@@ -8768,7 +8778,7 @@ export const api = {
   ): Promise<{ counselling_records: CentreCounsellingRecord[] }> {
     const qs = patientId ? `?patient_id=${encodeURIComponent(patientId)}` : '';
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/counselling${qs}`, {
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
@@ -8797,7 +8807,7 @@ export const api = {
   ): Promise<{ success: boolean; counselling_record: CentreCounsellingRecord }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/counselling`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
@@ -8807,7 +8817,7 @@ export const api = {
 
   async getCentreBreakGlassGrants(facilityId: string): Promise<{ grants: ClinicalBreakGlassGrant[] }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/break-glass`, {
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
@@ -9806,7 +9816,9 @@ export const api = {
     if (params?.status) qs.set('status', params.status);
     if (params?.flagged_only) qs.set('flagged_only', 'true');
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    const res = await fetch(`/api/superadmin/consultation-payments${suffix}`, { headers: getHeaders() });
+    const res = await fetch(`/api/superadmin/consultation-payments${suffix}`, {
+      headers: await getFreshAuthHeaders(),
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;
@@ -9814,19 +9826,20 @@ export const api = {
 
   async approveConsultationPayment(
     submissionId: string,
-    notes?: string
+    payload?: string | { notes?: string; mpesa_code?: string; sasapay_account?: string }
   ): Promise<{
     success: boolean;
     submission: ConsultationPaymentSubmission;
     appointment: ConsultationAppointment;
     receipt_number: string;
   }> {
+    const body = typeof payload === 'string' ? { notes: payload } : payload || {};
     const res = await fetch(
       `/api/superadmin/consultation-payments/${encodeURIComponent(submissionId)}/approve`,
       {
         method: 'POST',
-        headers: getHeaders(),
-        body: JSON.stringify({ notes }),
+        headers: await getFreshAuthHeaders(),
+        body: JSON.stringify(body),
       }
     );
     const data = await res.json().catch(() => ({}));
@@ -10872,13 +10885,13 @@ export const api = {
   async verifyCounsellingBookingPayment(
     facilityId: string,
     bookingId: string,
-    payload: { decision: 'paid' | 'rejected'; notes?: string }
+    payload: { decision: 'paid' | 'rejected'; notes?: string; mpesa_code?: string; payment_reference?: string }
   ): Promise<{ success: boolean; booking: CounsellingBookingCase }> {
     const res = await fetch(
       `/api/counselling/facilities/${encodeURIComponent(facilityId)}/bookings/${encodeURIComponent(bookingId)}/verify-payment`,
       {
         method: 'POST',
-        headers: getHeaders(),
+        headers: await getFreshAuthHeaders(),
         body: JSON.stringify(payload),
       }
     );
@@ -13173,6 +13186,114 @@ export const api = {
   ) {
     const res = await fetch(`/api/superadmin/notifications/templates/${encodeURIComponent(id)}`, {
       method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminEmailOverview(verify = false) {
+    const res = await fetch(`/api/superadmin/email/overview?verify=${verify ? 'true' : 'false'}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async verifySuperAdminSmtp() {
+    const res = await fetch('/api/superadmin/email/verify-smtp', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok && !data.verification) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminEmailLogs(params?: {
+    status?: string;
+    event_type?: string;
+    recipient?: string;
+    date_from?: string;
+    date_to?: string;
+    search?: string;
+  }) {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== 'all') qs.set('status', params.status);
+    if (params?.event_type && params.event_type !== 'all') qs.set('event_type', params.event_type);
+    if (params?.recipient) qs.set('recipient', params.recipient);
+    if (params?.date_from) qs.set('date_from', params.date_from);
+    if (params?.date_to) qs.set('date_to', params.date_to);
+    if (params?.search) qs.set('search', params.search);
+    const res = await fetch(`/api/superadmin/email/logs?${qs.toString()}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async retrySuperAdminEmail(id: string) {
+    const res = await fetch(`/api/superadmin/email/logs/${encodeURIComponent(id)}/retry`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok && !data.result) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async sendSuperAdminTestEmail(payload: {
+    recipient: string;
+    event?: string;
+    payload?: Record<string, unknown>;
+    testMode?: boolean;
+  }) {
+    const res = await fetch('/api/superadmin/email/test-send', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok && !data.result) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminEmailConfig() {
+    const res = await fetch('/api/superadmin/email/config', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateSuperAdminEmailConfig(patch: {
+    non_critical_categories?: Record<string, boolean>;
+    ops_alert_recipients?: string[];
+    retention_days?: number;
+    announcement_audience_roles?: string[];
+  }) {
+    const res = await fetch('/api/superadmin/email/config', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(patch),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async sendSuperAdminAnnouncement(body: {
+    title: string;
+    message_body: string;
+    event_key?: string;
+    recipient_emails?: string[];
+    target_roles?: string[];
+  }) {
+    const res = await fetch('/api/superadmin/email/announcements', {
+      method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify(body),
     });

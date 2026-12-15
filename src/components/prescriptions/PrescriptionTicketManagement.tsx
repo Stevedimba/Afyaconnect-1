@@ -82,6 +82,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
   const [tickets, setTickets] = useState<PrescriptionTicket[]>([]);
   const [customerOrders, setCustomerOrders] = useState<CustomerOrder[]>([]);
   const [verifyingManualPaymentId, setVerifyingManualPaymentId] = useState<string | null>(null);
+  const [manualMpesaCodes, setManualMpesaCodes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedTicket, setSelectedTicket] = useState<PrescriptionTicket | null>(null);
   const [activeTab, setActiveTab] = useState<'active' | 'all' | 'new' | 'quoted' | 'clarification' | 'paid' | 'dispatch' | 'pickup' | 'completed' | 'rejected'>(() => {
@@ -1515,27 +1516,70 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                             </div>
                           </div>
                           {!isVerifiedOrPaid && (
-                            <div className="flex flex-wrap gap-2 pt-1">
-                              <button
-                                type="button"
-                                disabled={verifyingManualPaymentId === linkedOrd.id}
-                                onClick={async () => {
-                                  setVerifyingManualPaymentId(linkedOrd.id);
-                                  setErrorMessage(null);
-                                  try {
-                                    const res = await api.verifyManualOrderPayment(linkedOrd.id, { action: 'confirm' });
-                                    setStatusMessage(res.message);
-                                    await loadTickets(true);
-                                  } catch (err: any) {
-                                    setErrorMessage(err?.message || 'Failed to confirm payment.');
-                                  } finally {
-                                    setVerifyingManualPaymentId(null);
-                                  }
-                                }}
-                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold rounded text-[11px] cursor-pointer"
-                              >
-                                {verifyingManualPaymentId === linkedOrd.id ? 'Processing...' : 'Confirm Payment'}
-                              </button>
+                            <div className="space-y-2 pt-1">
+                              <input
+                                type="text"
+                                value={
+                                  manualMpesaCodes[linkedOrd.id] ??
+                                  (!/^(TXN-SASA-|STK-)/i.test(
+                                    String(linkedOrd.mpesa_code || linkedOrd.provider_transaction_id || '')
+                                  )
+                                    ? String(linkedOrd.mpesa_code || linkedOrd.provider_transaction_id || '')
+                                    : '')
+                                }
+                                onChange={(e) =>
+                                  setManualMpesaCodes((prev) => ({
+                                    ...prev,
+                                    [linkedOrd.id]: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
+                                  }))
+                                }
+                                placeholder="Enter M-Pesa Transaction Code (e.g. ULF915NSKB)"
+                                maxLength={14}
+                                className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded text-[11px] font-mono font-bold text-white placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
+                              />
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  disabled={verifyingManualPaymentId === linkedOrd.id}
+                                  onClick={async () => {
+                                    const code = (
+                                      manualMpesaCodes[linkedOrd.id] ??
+                                      linkedOrd.mpesa_code ??
+                                      linkedOrd.provider_transaction_id ??
+                                      linkedOrd.payment_reference ??
+                                      ''
+                                    )
+                                      .trim()
+                                      .toUpperCase();
+                                    if (
+                                      !code ||
+                                      /^(TXN-SASA-|STK-|N\/A$|PENDING)/i.test(code) ||
+                                      !/^[A-Z0-9]{8,14}$/.test(code)
+                                    ) {
+                                      setErrorMessage(
+                                        'A valid M-Pesa transaction code (8–14 alphanumeric characters) is required before confirming payment.'
+                                      );
+                                      return;
+                                    }
+                                    setVerifyingManualPaymentId(linkedOrd.id);
+                                    setErrorMessage(null);
+                                    try {
+                                      const res = await api.verifyManualOrderPayment(linkedOrd.id, {
+                                        action: 'confirm',
+                                        mpesa_code: code,
+                                      });
+                                      setStatusMessage(res.message);
+                                      await loadTickets(true);
+                                    } catch (err: any) {
+                                      setErrorMessage(err?.message || 'Failed to confirm payment.');
+                                    } finally {
+                                      setVerifyingManualPaymentId(null);
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold rounded text-[11px] cursor-pointer"
+                                >
+                                  {verifyingManualPaymentId === linkedOrd.id ? 'Processing...' : 'Confirm Payment'}
+                                </button>
                               <button
                                 type="button"
                                 disabled={verifyingManualPaymentId === linkedOrd.id}
@@ -1559,6 +1603,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                               >
                                 Reject — Wrong Code
                               </button>
+                              </div>
                             </div>
                           )}
                         </div>

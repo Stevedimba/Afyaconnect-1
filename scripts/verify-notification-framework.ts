@@ -68,14 +68,14 @@ async function main() {
   notificationRouter.resetStateForTests();
   resetSecurityStoresForTests();
 
-  // 1. Full template inventory check (27 Email, 13 SMS, 13 WhatsApp)
-  await runScenario(1, 'Template catalog includes 27 email, 13 SMS, 13 WhatsApp events', () => {
+  // 1. Full template inventory check (Expanded Email catalog, 27 SMS, 13 WhatsApp)
+  await runScenario(1, 'Template catalog includes expanded email catalog, 27 SMS, 13 WhatsApp events', () => {
     const counts = getAllCatalogCounts();
-    assert.equal(counts.email, 27);
-    assert.equal(counts.sms, 13);
+    assert.ok(counts.email >= 50, `Expected expanded email catalog >= 50, got ${counts.email}`);
+    assert.equal(counts.sms, 27);
     assert.equal(counts.whatsapp, 13);
-    assert.equal(EMAIL_EVENTS_MAP.size, 27);
-    assert.equal(SMS_EVENTS_MAP.size, 13);
+    assert.equal(EMAIL_EVENTS_MAP.size, counts.email);
+    assert.equal(SMS_EVENTS_MAP.size, 27);
     assert.equal(WHATSAPP_EVENTS_MAP.size, 13);
   });
 
@@ -88,12 +88,12 @@ async function main() {
       verify_url: 'https://www.afyaconnect.co.ke/verify?t=1',
     });
     assert.equal(fac.accentColor, '#DC2626');
-    assert.match(fac.from, /AfyaConnect by Klinik <noreply@klinik\.co\.ke>/);
+    assert.match(fac.from, /AfyaConnect \| Klinik <info@klinik\.co\.ke>/);
     assert.equal(fac.replyTo, 'support@klinik.co.ke');
     assert.ok(fac.html.includes('https://www.afyaconnect.co.ke/privacy-policy'));
     assert.ok(fac.html.includes('https://www.afyaconnect.co.ke/terms-of-service'));
     assert.ok(fac.html.includes('https://www.afyaconnect.co.ke/return-refund-policy'));
-    assert.ok(fac.html.includes('AfyaConnect by Klinik | &copy; 2026 Klinik Telehealth Ltd'));
+    assert.ok(fac.html.includes('&copy; 2026 Klinik Telehealth Ltd. All rights reserved.'));
 
     const pat = renderEmailTemplate('patient_registered_verify', {
       first_name: 'Amina',
@@ -121,11 +121,12 @@ async function main() {
   });
 
   // 4. SMS templates start with "AfyaConnect:", have zero emojis, <=160 chars
-  await runScenario(4, 'All 13 SMS templates enforce AfyaConnect: prefix, zero emojis, <=160 chars', () => {
+  await runScenario(4, 'All 27 SMS templates enforce AfyaConnect: prefix, zero emojis, <=160 chars', () => {
     const sampleVars: Record<string, string> = {
       otp: '482910',
       ticket_ref: 'RX-4412',
       order_id: 'ORD-8821',
+      order_ref: 'ORD-8821',
       pod_otp: '739104',
       booking_ref: 'CNS-9102',
       scheduled_time: 'Tomorrow 10:00',
@@ -139,6 +140,13 @@ async function main() {
       item_name: 'Amoxicillin 500mg',
       remaining_qty: '12',
       facility_name: 'Klinik Pharmacy',
+      mode: 'VIDEO',
+      patient_first_name: 'Tester',
+      practitioner_name: 'Dr. Jane',
+      elapsed_minutes: '15',
+      status_label: 'DISPATCHED',
+      return_code: 'RET-101',
+      category_label: 'Wrong Item',
     };
     for (const [key] of SMS_EVENTS_MAP.entries()) {
       const rendered = renderSmsTemplate(key, sampleVars);
@@ -605,8 +613,9 @@ async function main() {
     assert.equal(w.status, 'NOT_CONFIGURED');
   });
 
-  // 22. Mocked live HTTP verification tests Resend, MobileSasa, and WhatsApp dispatch paths cleanly
+  // 22. Mocked live HTTP verification tests Resend fallback & MobileSasa dispatch paths cleanly
   await runScenario(22, 'Resend email & MobileSasa SMS execute real HTTP payloads when credentials exist', async () => {
+    process.env.EMAIL_PROVIDER = 'resend';
     process.env.RESEND_API_KEY = 're_test_key';
     process.env.MOBILESASA_API_KEY = 'ms_test_key';
 
@@ -617,7 +626,8 @@ async function main() {
         if (url === 'https://api.resend.com/emails') {
           seenResend = true;
           const body = JSON.parse(String(init?.body || '{}'));
-          assert.match(body.from, /noreply@klinik\.co\.ke/);
+          assert.match(body.from, /info@klinik\.co\.ke/);
+          assert.equal(body.reply_to, 'support@klinik.co.ke');
           return new Response(JSON.stringify({ id: 're_msg_9001' }), { status: 200 });
         }
         if (url.includes('mobilesasa.com')) {
@@ -656,6 +666,7 @@ async function main() {
       assert.equal(seenResend, true);
       assert.equal(seenMobileSasa, true);
     } finally {
+      delete process.env.EMAIL_PROVIDER;
       delete process.env.RESEND_API_KEY;
       delete process.env.MOBILESASA_API_KEY;
     }
@@ -729,6 +740,9 @@ async function main() {
   // 25. Queue retry backoff moves exhausted jobs to dead-letter queue
   await runScenario(25, 'Durable queue retries failures and moves exhausted jobs to dead-letter queue', async () => {
     delete process.env.RESEND_API_KEY;
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_USERNAME;
+    delete process.env.SMTP_PASSWORD;
     const queued = await sendNotification({
       profileType: 'patient',
       event: 'order_delivered',

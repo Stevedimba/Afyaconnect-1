@@ -72,6 +72,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   // OTP flow state
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
+  const [emailResetSent, setEmailResetSent] = useState(false);
   const [otpCountdown, setOtpCountdown] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -662,6 +663,42 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const handleRecoverPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     const identifier = getIdentifier();
+
+    if (method === 'email') {
+      const valid = authForm.validateFields([
+        { field: 'email', value: email, required: true, type: 'email' },
+      ]);
+      if (!valid) return;
+
+      showError(null);
+      await authForm.runSubmit(
+        async () => {
+          const cleanEmail = email.trim().toLowerCase();
+          const sbStatus = await hydrateSupabaseFromServerConfig();
+          if (sbStatus.configured && supabase) {
+            const { error: sbErr } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+              redirectTo: `${window.location.origin}/reset-password`,
+            });
+            if (sbErr && /rate limit|too many/i.test(sbErr.message || '')) {
+              throw new Error(sanitizeFriendlyErrorMessage(sbErr.message));
+            }
+            setEmailResetSent(true);
+            showSuccess(
+              'If an account with that email exists, password recovery instructions have been sent. Please check your inbox and spam folder.'
+            );
+            emitAppToast('Password reset instructions sent if the account exists', 'success');
+            return;
+          }
+          await handleSendOtp('recovery');
+        },
+        {
+          onError: (mapped) => {
+            showError(mapped.message);
+          },
+        }
+      );
+      return;
+    }
 
     if (!otpSent) {
       await handleSendOtp('recovery');
@@ -1985,23 +2022,32 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               <HoneypotFields controller={botDefense} />
               <BotDefenseGuard controller={botDefense} />
 
-              <div className="[&>div]:items-stretch">
-                <FormSubmitButton
-                  isSubmitting={authForm.isSubmitting}
-                  isSlow={authForm.isSlow}
-                  disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
-                  label={otpSent ? 'Update Password & Sign In' : 'Send Reset Code'}
-                  loadingLabel="Processing..."
-                  icon={<ArrowRight className="w-4 h-4" />}
-                  className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-sm shadow-xs"
-                />
-              </div>
+              {!emailResetSent && (
+                <div className="[&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={authForm.isSubmitting}
+                    isSlow={authForm.isSlow}
+                    disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                    label={
+                      method === 'email'
+                        ? 'Send Password Reset Link'
+                        : otpSent
+                        ? 'Update Password & Sign In'
+                        : 'Send Reset Code'
+                    }
+                    loadingLabel="Processing..."
+                    icon={<ArrowRight className="w-4 h-4" />}
+                    className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-sm shadow-xs"
+                  />
+                </div>
+              )}
 
               <div className="text-center">
                 <button
                   type="button"
                   onClick={() => {
                     setMode('login-password');
+                    setEmailResetSent(false);
                     authForm.resetFormState();
                   }}
                   className="text-xs text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"

@@ -31,6 +31,7 @@ import type {
 
 type SubTab =
   | 'overview'
+  | 'email_smtp'
   | 'providers'
   | 'logs'
   | 'templates'
@@ -39,7 +40,7 @@ type SubTab =
   | 'audit';
 
 interface ProviderSnapshot {
-  provider: 'resend' | 'mobilesasa' | 'whatsapp';
+  provider: 'truehost_smtp' | 'resend' | 'mobilesasa' | 'whatsapp';
   label: string;
   channel: string;
   status: 'CONNECTED' | 'NOT_CONFIGURED' | 'FAILED' | 'PENDING_VERIFICATION';
@@ -153,11 +154,39 @@ export const NotificationCentreView: React.FC = () => {
   const [kpis, setKpis] = useState<any>(null);
   const [providers, setProviders] = useState<ProviderSnapshot[]>([]);
   const [catalogCounts, setCatalogCounts] = useState<{ email: number; sms: number; whatsapp: number }>({
-    email: 27,
+    email: 58,
     sms: 13,
     whatsapp: 13,
   });
   const [senderConfig, setSenderConfig] = useState<any>(null);
+
+  // Email & Truehost SMTP state
+  const [emailOverview, setEmailOverview] = useState<any>(null);
+  const [emailLogs, setEmailLogs] = useState<any[]>([]);
+  const [emailStatusFilter, setEmailStatusFilter] = useState('all');
+  const [emailEventFilter, setEmailEventFilter] = useState('all');
+  const [emailSearch, setEmailSearch] = useState('');
+  const [emailDateFrom, setEmailDateFrom] = useState('');
+  const [emailDateTo, setEmailDateTo] = useState('');
+  const [verifyingSmtp, setVerifyingSmtp] = useState(false);
+  const [retryingEmailId, setRetryingEmailId] = useState<string | null>(null);
+  const [liveTestEmail, setLiveTestEmail] = useState('support@klinik.co.ke');
+  const [liveTestEvent, setLiveTestEvent] = useState('platform_announcement');
+  const [sendingLiveEmail, setSendingLiveEmail] = useState(false);
+  const [emailConfigSaving, setEmailConfigSaving] = useState(false);
+  const [opsAlertEmailsCsv, setOpsAlertEmailsCsv] = useState('support@klinik.co.ke');
+  const [retentionDays, setRetentionDays] = useState(90);
+  const [nonCriticalCats, setNonCriticalCats] = useState<Record<string, boolean>>({
+    practitioner_reminders: true,
+    platform_announcements: true,
+    facility_subscription_notices: true,
+    marketing_updates: true,
+  });
+  const [announceTitle, setAnnounceTitle] = useState('');
+  const [announceBody, setAnnounceBody] = useState('');
+  const [announceEventKey, setAnnounceEventKey] = useState('platform_announcement');
+  const [announceEmailsCsv, setAnnounceEmailsCsv] = useState('');
+  const [sendingAnnouncement, setSendingAnnouncement] = useState(false);
 
   // Escalation rules, facility settings & audit logs
   const [escalationRules, setEscalationRules] = useState<NotificationEscalationRule[]>([]);
@@ -221,7 +250,7 @@ export const NotificationCentreView: React.FC = () => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [ov, logsRes, tplRes, rulesRes, facRes, auditRes] = await Promise.all([
+      const [ov, logsRes, tplRes, rulesRes, facRes, auditRes, emailOv] = await Promise.all([
         api.getSuperAdminNotificationsOverview({ period, verify: verifyProviders }),
         api.getSuperAdminNotificationLogs({
           period,
@@ -238,6 +267,7 @@ export const NotificationCentreView: React.FC = () => {
           delivery_failures: [],
           dead_letter_jobs: [],
         })),
+        api.getSuperAdminEmailOverview(verifyProviders).catch(() => null),
       ]);
       setMetrics(ov.metrics);
       setKpis(ov.kpis || null);
@@ -251,6 +281,15 @@ export const NotificationCentreView: React.FC = () => {
       setEscalationLogs(auditRes.escalation_logs || []);
       setDeliveryFailures(auditRes.delivery_failures || []);
       setDeadLetterJobs(auditRes.dead_letter_jobs || []);
+      if (emailOv) {
+        setEmailOverview(emailOv);
+        setEmailLogs(emailOv.recent_emails || []);
+        if (emailOv.settings) {
+          setNonCriticalCats(emailOv.settings.non_critical_categories || {});
+          setOpsAlertEmailsCsv((emailOv.settings.ops_alert_recipients || ['support@klinik.co.ke']).join(', '));
+          setRetentionDays(Number(emailOv.settings.retention_days || 90));
+        }
+      }
       const tList: TemplateRow[] = tplRes.templates || [];
       setTemplates(tList);
       if (!selectedTemplate && tList.length > 0) {
@@ -261,6 +300,130 @@ export const NotificationCentreView: React.FC = () => {
       setErrorMsg(err?.message || 'Failed to load Notification Centre data.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const refreshEmailLogs = async () => {
+    try {
+      const res = await api.getSuperAdminEmailLogs({
+        status: emailStatusFilter,
+        event_type: emailEventFilter,
+        search: emailSearch,
+        date_from: emailDateFrom || undefined,
+        date_to: emailDateTo || undefined,
+      });
+      setEmailLogs(res.logs || []);
+      if (res.stats) {
+        setEmailOverview((prev: any) => (prev ? { ...prev, stats: res.stats } : prev));
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to filter email delivery logs.');
+    }
+  };
+
+  const handleVerifySmtp = async () => {
+    setVerifyingSmtp(true);
+    setErrorMsg(null);
+    setActionBanner(null);
+    try {
+      const res = await api.verifySuperAdminSmtp();
+      const ver = res.verification;
+      setEmailOverview((prev: any) => (prev ? { ...prev, smtp_verification: ver } : prev));
+      if (ver?.status === 'CONNECTED') {
+        setActionBanner(`Truehost SMTP verified & connected (${ver.host}:${ver.port} ${ver.encryption}).`);
+      } else {
+        setErrorMsg(ver?.details || `SMTP status: ${ver?.status || 'FAILED'}`);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'SMTP connection verification failed.');
+    } finally {
+      setVerifyingSmtp(false);
+    }
+  };
+
+  const handleSendLiveTestEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!liveTestEmail.trim()) {
+      setErrorMsg('Enter a valid recipient email address for live SMTP test.');
+      return;
+    }
+    setSendingLiveEmail(true);
+    setErrorMsg(null);
+    setActionBanner(null);
+    try {
+      const res = await api.sendSuperAdminTestEmail({
+        recipient: liveTestEmail.trim(),
+        event: liveTestEvent,
+        testMode: false,
+      });
+      if (res.result?.ok) {
+        setActionBanner(
+          `Test email sent to ${liveTestEmail.trim()} via ${res.result.provider} (Reply-To: support@klinik.co.ke).`
+        );
+      } else {
+        setErrorMsg(res.result?.error || 'Live SMTP test dispatch failed.');
+      }
+      await refreshEmailLogs();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to send test email.');
+    } finally {
+      setSendingLiveEmail(false);
+    }
+  };
+
+  const handleSaveEmailConfig = async () => {
+    setEmailConfigSaving(true);
+    setErrorMsg(null);
+    setActionBanner(null);
+    try {
+      const opsList = opsAlertEmailsCsv
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await api.updateSuperAdminEmailConfig({
+        non_critical_categories: nonCriticalCats,
+        ops_alert_recipients: opsList,
+        retention_days: retentionDays,
+      });
+      setEmailOverview((prev: any) => (prev ? { ...prev, settings: res.settings } : prev));
+      setActionBanner('Email notification settings saved. Security & authentication alerts remain locked ON.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to save email settings.');
+    } finally {
+      setEmailConfigSaving(false);
+    }
+  };
+
+  const handleSendAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!announceTitle.trim() || !announceBody.trim()) {
+      setErrorMsg('Announcement title and message body are required.');
+      return;
+    }
+    setSendingAnnouncement(true);
+    setErrorMsg(null);
+    setActionBanner(null);
+    try {
+      const explicitList = announceEmailsCsv
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await api.sendSuperAdminAnnouncement({
+        title: announceTitle.trim(),
+        message_body: announceBody.trim(),
+        event_key: announceEventKey,
+        recipient_emails: explicitList.length > 0 ? explicitList : undefined,
+      });
+      setActionBanner(
+        `Platform notice processed: ${res.sent} sent, ${res.failed} failed out of ${res.attempted} recipients.`
+      );
+      setAnnounceTitle('');
+      setAnnounceBody('');
+      await refreshEmailLogs();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Announcement dispatch failed.');
+    } finally {
+      setSendingAnnouncement(false);
     }
   };
 
@@ -439,7 +602,7 @@ export const NotificationCentreView: React.FC = () => {
             Notification, Communication &amp; Security Centre
           </h2>
           <p className="text-xs text-slate-600 mt-1">
-            Central routing governance · Resend ({catalogCounts.email} emails) · MobileSasa Primary SMS ({catalogCounts.sms}) · WhatsApp Cloud ({catalogCounts.whatsapp})
+            Central routing governance · Truehost SMTP ({catalogCounts.email} emails) · MobileSasa Primary SMS ({catalogCounts.sms}) · WhatsApp Cloud ({catalogCounts.whatsapp})
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -447,6 +610,7 @@ export const NotificationCentreView: React.FC = () => {
             {(
               [
                 { id: 'overview', label: 'Overview KPIs' },
+                { id: 'email_smtp', label: 'Email & Truehost SMTP' },
                 { id: 'providers', label: 'Provider Health' },
                 { id: 'logs', label: 'Delivery Logs' },
                 { id: 'templates', label: 'Templates' },
@@ -605,7 +769,7 @@ export const NotificationCentreView: React.FC = () => {
                         {ch === 'whatsapp' && <MessageSquare className="w-4 h-4 text-slate-500" />}
                         <span>
                           {ch === 'email'
-                            ? 'Email (Resend)'
+                            ? 'Email (Truehost SMTP Primary)'
                             : ch === 'sms'
                             ? 'SMS (MobileSasa Primary)'
                             : 'WhatsApp Business Cloud'}
@@ -630,7 +794,7 @@ export const NotificationCentreView: React.FC = () => {
                 <div className="flex justify-between py-1 border-b border-slate-100">
                   <span className="text-slate-500">From Address</span>
                   <span className="font-mono text-slate-900">
-                    {senderConfig?.mail_from_name || 'AfyaConnect by Klinik'} &lt;{senderConfig?.mail_from_address || 'noreply@klinik.co.ke'}&gt;
+                    {senderConfig?.mail_from_name || 'AfyaConnect | Klinik'} &lt;{senderConfig?.mail_from_address || 'info@klinik.co.ke'}&gt;
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-100">
@@ -642,6 +806,491 @@ export const NotificationCentreView: React.FC = () => {
                   <span className="font-mono text-slate-900">
                     {senderConfig?.sms_primary_provider || 'MobileSasa'} · Sender {senderConfig?.sms_sender_id || 'AFYACONNECT'}
                   </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1B: EMAIL & TRUEHOST SMTP GOVERNANCE */}
+      {subTab === 'email_smtp' && (
+        <div className="space-y-5">
+          {/* 1. Email Integration Health & Sender Identity */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Truehost SMTP Integration Health</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Authenticated SMTP gateway &amp; real-time handshake status
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={verifyingSmtp}
+                  onClick={handleVerifySmtp}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Activity className={`w-3.5 h-3.5 ${verifyingSmtp ? 'animate-spin' : ''}`} />
+                  <span>{verifyingSmtp ? 'Verifying SMTP...' : 'Verify SMTP Connection'}</span>
+                </button>
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">SMTP Connection</span>
+                  <span className={`font-mono ${statusTextColor(emailOverview?.smtp_verification?.status || 'NOT_CONFIGURED')}`}>
+                    {emailOverview?.smtp_verification?.status || 'NOT_CONFIGURED'}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">SMTP Authentication</span>
+                  <span className="font-mono text-slate-900">
+                    {emailOverview?.smtp_verification?.auth_status || 'UNCONFIGURED'}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">SMTP Host &amp; Port</span>
+                  <span className="font-mono text-slate-900">
+                    {emailOverview?.smtp_verification?.host || 'NOT_CONFIGURED'} ·{' '}
+                    {emailOverview?.smtp_verification?.port || '—'} ({emailOverview?.smtp_verification?.encryption || '—'})
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">Verified Auth Account</span>
+                  <span className="font-mono text-slate-900">
+                    {emailOverview?.smtp_verification?.username_masked || 'NOT_CONFIGURED'}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">Last Successful Email</span>
+                  <span className="font-mono tabular-nums text-slate-700">
+                    {emailOverview?.stats?.last_successful_email_at
+                      ? new Date(emailOverview.stats.last_successful_email_at).toLocaleString()
+                      : 'None recorded'}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5">
+                  <span className="text-slate-500">Last Failed Email</span>
+                  <span className="font-mono tabular-nums text-rose-700">
+                    {emailOverview?.stats?.last_failed_email_at
+                      ? new Date(emailOverview.stats.last_failed_email_at).toLocaleString()
+                      : 'None'}
+                  </span>
+                </div>
+              </div>
+
+              {emailOverview?.smtp_verification?.details && (
+                <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700">
+                  {emailOverview.smtp_verification.details}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Central Identity &amp; Supabase Auth SMTP</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Platform-wide sender header lock and recovery redirect configuration
+                </p>
+              </div>
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">Sender Identity (Locked)</span>
+                  <span className="font-mono text-slate-900">
+                    {emailOverview?.sender_identity?.formatted_from || 'AfyaConnect | Klinik <info@klinik.co.ke>'}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">Reply-To Header</span>
+                  <span className="font-mono text-slate-900">
+                    {emailOverview?.sender_identity?.reply_to || 'support@klinik.co.ke'}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">Transport Provider Mode</span>
+                  <span className="font-mono text-slate-900">
+                    {emailOverview?.supabase_auth_integration?.smtp_provider_mode || 'truehost_smtp'}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">Supabase Auth Hook</span>
+                  <span className="font-mono text-slate-900">
+                    {emailOverview?.supabase_auth_integration?.send_email_hook_configured
+                      ? 'HMAC Secret Configured'
+                      : 'Hook Secret Not Set'}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">Hook Endpoint</span>
+                  <span className="font-mono text-[11px] text-slate-700 truncate max-w-[260px]">
+                    {emailOverview?.supabase_auth_integration?.send_email_hook_endpoint || '/api/auth/supabase-send-email-hook'}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5">
+                  <span className="text-slate-500">Password Reset Redirect URL</span>
+                  <span className="font-mono text-[11px] text-slate-700 truncate max-w-[260px]">
+                    {emailOverview?.supabase_auth_integration?.password_reset_redirect_url || 'https://www.afyaconnect.co.ke/reset-password'}
+                  </span>
+                </div>
+              </div>
+              {Array.isArray(emailOverview?.supabase_auth_integration?.warnings) &&
+                emailOverview.supabase_auth_integration.warnings.length > 0 && (
+                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-1">
+                    {emailOverview.supabase_auth_integration.warnings.map((w: string, idx: number) => (
+                      <div key={idx}>{w}</div>
+                    ))}
+                  </div>
+                )}
+            </div>
+          </div>
+
+          {/* 2. Delivery Statistics */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+            {[
+              { label: 'Queued', val: emailOverview?.stats?.queued ?? 0, color: 'text-amber-700' },
+              { label: 'Sent', val: emailOverview?.stats?.sent ?? 0, color: 'text-emerald-700' },
+              { label: 'Failed', val: emailOverview?.stats?.failed ?? 0, color: 'text-rose-700' },
+              { label: 'Retrying', val: emailOverview?.stats?.retrying ?? 0, color: 'text-amber-700' },
+              { label: 'Perm. Failed', val: emailOverview?.stats?.permanently_failed ?? 0, color: 'text-rose-800' },
+              {
+                label: 'Success Rate',
+                val: `${emailOverview?.stats?.delivery_success_rate_pct ?? 100}%`,
+                color: 'text-slate-900',
+              },
+              { label: 'Daily Count', val: emailOverview?.stats?.daily_count ?? 0, color: 'text-slate-900' },
+              { label: 'Monthly Count', val: emailOverview?.stats?.monthly_count ?? 0, color: 'text-slate-900' },
+            ].map((stat) => (
+              <div key={stat.label} className="bg-white border border-slate-200 rounded-xl p-3.5">
+                <div className="text-[11px] text-slate-500 font-medium">{stat.label}</div>
+                <div className={`mt-1 text-lg font-bold font-mono tabular-nums ${stat.color}`}>
+                  {stat.val}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* 3. Live Test Email & Platform Announcements */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <form onSubmit={handleSendLiveTestEmail} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Send Live SMTP Test Email</h3>
+                <p className="text-slate-500 mt-0.5">
+                  Dispatches an actual email through Truehost SMTP with Reply-To: support@klinik.co.ke
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Recipient Email *</label>
+                  <input
+                    type="email"
+                    value={liveTestEmail}
+                    onChange={(e) => setLiveTestEmail(e.target.value)}
+                    placeholder="support@klinik.co.ke"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Template Event</label>
+                  <select
+                    value={liveTestEvent}
+                    onChange={(e) => setLiveTestEvent(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="platform_announcement">platform_announcement</option>
+                    <option value="auth_password_changed">auth_password_changed</option>
+                    <option value="facility_verified">facility_verified</option>
+                    <option value="payment_confirmed">payment_confirmed</option>
+                    <option value="practitioner_approved">practitioner_approved</option>
+                  </select>
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={sendingLiveEmail}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{sendingLiveEmail ? 'Sending via SMTP...' : 'Send Live Test Email'}</span>
+              </button>
+            </form>
+
+            <form onSubmit={handleSendAnnouncement} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Send Platform Notice / Announcement</h3>
+                <p className="text-slate-500 mt-0.5">
+                  Maintenance, incident, policy, or general platform email to active facility administrators
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Notice Type</label>
+                  <select
+                    value={announceEventKey}
+                    onChange={(e) => setAnnounceEventKey(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="platform_announcement">Platform Announcement</option>
+                    <option value="platform_maintenance_notice">Scheduled Maintenance Notice</option>
+                    <option value="platform_service_interruption">Service Interruption Notice</option>
+                    <option value="platform_service_restored">Service Restored Notice</option>
+                    <option value="platform_policy_update">Terms &amp; Privacy Policy Update</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Notice Title *</label>
+                  <input
+                    type="text"
+                    value={announceTitle}
+                    onChange={(e) => setAnnounceTitle(e.target.value)}
+                    placeholder="e.g. Scheduled Maintenance Window"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Override Recipients (optional CSV)</label>
+                <input
+                  type="text"
+                  value={announceEmailsCsv}
+                  onChange={(e) => setAnnounceEmailsCsv(e.target.value)}
+                  placeholder="Leave blank to target active facility admins, or enter comma-separated emails"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Message Body *</label>
+                <textarea
+                  rows={2}
+                  value={announceBody}
+                  onChange={(e) => setAnnounceBody(e.target.value)}
+                  placeholder="Enter clear operational details..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={sendingAnnouncement}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-sky-700 text-white rounded-lg font-semibold hover:bg-sky-800 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>{sendingAnnouncement ? 'Dispatching...' : 'Dispatch Platform Notice'}</span>
+              </button>
+            </form>
+          </div>
+
+          {/* 4. Email Management Logs */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Email Delivery Log (email_notifications)</h3>
+                <p className="text-xs text-slate-500">
+                  Filter outgoing SMTP notifications, inspect errors, and retry transient failures
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <input
+                  type="text"
+                  value={emailSearch}
+                  onChange={(e) => setEmailSearch(e.target.value)}
+                  placeholder="Recipient, event, error..."
+                  className="px-3 py-1.5 border border-slate-200 rounded-lg w-44"
+                />
+                <select
+                  value={emailStatusFilter}
+                  onChange={(e) => setEmailStatusFilter(e.target.value)}
+                  className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="sent">Sent</option>
+                  <option value="queued">Queued</option>
+                  <option value="retrying">Retrying</option>
+                  <option value="failed">Failed</option>
+                  <option value="permanently_failed">Permanently Failed</option>
+                </select>
+                <select
+                  value={emailEventFilter}
+                  onChange={(e) => setEmailEventFilter(e.target.value)}
+                  className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+                >
+                  <option value="all">All Events</option>
+                  <option value="auth_password_reset">auth_password_reset</option>
+                  <option value="auth_password_changed">auth_password_changed</option>
+                  <option value="facility_verified">facility_verified</option>
+                  <option value="facility_registration_received">facility_registration_received</option>
+                  <option value="practitioner_approved">practitioner_approved</option>
+                  <option value="consultation_confirmed">consultation_confirmed</option>
+                  <option value="payment_confirmed">payment_confirmed</option>
+                  <option value="platform_announcement">platform_announcement</option>
+                </select>
+                <input
+                  type="date"
+                  value={emailDateFrom}
+                  onChange={(e) => setEmailDateFrom(e.target.value)}
+                  aria-label="From date"
+                  className="px-2 py-1.5 border border-slate-200 rounded-lg font-mono"
+                />
+                <input
+                  type="date"
+                  value={emailDateTo}
+                  onChange={(e) => setEmailDateTo(e.target.value)}
+                  aria-label="To date"
+                  className="px-2 py-1.5 border border-slate-200 rounded-lg font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={refreshEmailLogs}
+                  className="px-3 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Filter Emails
+                </button>
+              </div>
+            </div>
+
+            {emailLogs.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
+                No email notification records match the current filters yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <tr>
+                      <th className="py-2.5 px-3 font-semibold">Timestamp</th>
+                      <th className="py-2.5 px-3 font-semibold">Recipient</th>
+                      <th className="py-2.5 px-3 font-semibold">Event &amp; Subject</th>
+                      <th className="py-2.5 px-3 font-semibold">Status</th>
+                      <th className="py-2.5 px-3 font-semibold">Retries</th>
+                      <th className="py-2.5 px-3 font-semibold">Last Error</th>
+                      <th className="py-2.5 px-3 font-semibold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {emailLogs.map((row) => (
+                      <tr key={row.id} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                          {new Date(row.created_at).toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-slate-800">{row.recipient_masked || row.recipient_email}</td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-mono text-slate-900">{row.event_type}</div>
+                          <div className="text-[11px] text-slate-500 truncate max-w-xs">{row.subject}</div>
+                        </td>
+                        <td className={`py-2.5 px-3 font-mono uppercase ${statusTextColor(String(row.status || '').toUpperCase())}`}>
+                          {row.status}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-700">{row.retry_count ?? 0}</td>
+                        <td className="py-2.5 px-3 text-rose-700 max-w-xs truncate">{row.last_error || '—'}</td>
+                        <td className="py-2.5 px-3 text-right">
+                          {['failed', 'retrying'].includes(row.status) ? (
+                            <button
+                              type="button"
+                              disabled={retryingEmailId === row.id}
+                              onClick={async () => {
+                                setRetryingEmailId(row.id);
+                                setErrorMsg(null);
+                                try {
+                                  const r = await api.retrySuperAdminEmail(row.id);
+                                  setActionBanner(
+                                    r.result?.ok ? 'Email retry succeeded.' : `Retry attempt failed: ${r.result?.error || 'Error'}`
+                                  );
+                                  await refreshEmailLogs();
+                                } catch (err: any) {
+                                  setErrorMsg(err?.message || 'Retry failed');
+                                } finally {
+                                  setRetryingEmailId(null);
+                                }
+                              }}
+                              className="px-2.5 py-1 border border-slate-300 rounded text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                            >
+                              {retryingEmailId === row.id ? 'Retrying...' : 'Retry'}
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">
+                              {row.status === 'permanently_failed' ? 'Locked' : '—'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* 5. Notification Configuration */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Notification Governance &amp; Policy Settings</h3>
+                <p className="text-slate-500 mt-0.5">
+                  Configure non-critical categories, ops alert recipients, and log retention. Security alerts cannot be disabled.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={emailConfigSaving}
+                onClick={handleSaveEmailConfig}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{emailConfigSaving ? 'Saving...' : 'Save Configuration'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2.5">
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between">
+                  <div className="flex items-center gap-2 font-semibold text-slate-900">
+                    <Lock className="w-3.5 h-3.5 text-slate-600" />
+                    <span>Critical Security &amp; Auth Alerts (Password Reset, Suspensions)</span>
+                  </div>
+                  <span className="font-mono text-emerald-700 font-semibold">LOCKED ON</span>
+                </div>
+                {Object.entries(nonCriticalCats).map(([catKey, enabled]) => (
+                  <label
+                    key={catKey}
+                    className="p-3 border border-slate-200 rounded-lg flex items-center justify-between cursor-pointer hover:bg-slate-50"
+                  >
+                    <span className="font-medium text-slate-800">{catKey.replace(/_/g, ' ')}</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(enabled)}
+                      onChange={(e) =>
+                        setNonCriticalCats((prev) => ({ ...prev, [catKey]: e.target.checked }))
+                      }
+                      className="w-4 h-4 rounded"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="space-y-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    SuperAdmin Operations Alert Emails (CSV)
+                  </label>
+                  <input
+                    type="text"
+                    value={opsAlertEmailsCsv}
+                    onChange={(e) => setOpsAlertEmailsCsv(e.target.value)}
+                    placeholder="support@klinik.co.ke"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Email Audit Log Retention Window (Days)
+                  </label>
+                  <input
+                    type="number"
+                    min={7}
+                    max={365}
+                    value={retentionDays}
+                    onChange={(e) => setRetentionDays(Math.max(7, Number(e.target.value) || 90))}
+                    className="w-32 px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                  />
                 </div>
               </div>
             </div>
@@ -718,7 +1367,7 @@ export const NotificationCentreView: React.FC = () => {
                 className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
               >
                 <option value="all">All Channels</option>
-                <option value="email">Email (Resend)</option>
+                <option value="email">Email (Truehost SMTP)</option>
                 <option value="sms">SMS (MobileSasa)</option>
                 <option value="whatsapp">WhatsApp Cloud</option>
               </select>
@@ -1453,7 +2102,7 @@ export const NotificationCentreView: React.FC = () => {
                   className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
                 >
                   <option value="sms">SMS (MobileSasa)</option>
-                  <option value="email">Email (Resend)</option>
+                  <option value="email">Email (Truehost SMTP)</option>
                   <option value="whatsapp">WhatsApp Cloud</option>
                 </select>
               </div>

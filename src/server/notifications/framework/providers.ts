@@ -7,13 +7,25 @@ import type {
   RenderedWhatsAppResult,
 } from './types';
 import { getNotificationConfig, normalizeKenyanPhone254 } from './templates';
+export {
+  classifySmtpError,
+  dispatchViaTruehostSmtp,
+  getCentralEmailIdentity,
+  getTruehostSmtpConfig,
+  isValidEmailAddress,
+  resetSmtpTransportCache,
+  setSmtpTransportFactoryForTests,
+  stripHeaderInjection,
+  verifyTruehostSmtpConnection,
+} from './emailSmtpService';
 
 export interface ProviderDispatchResponse {
   ok: boolean;
-  provider: 'resend' | 'mobilesasa' | 'whatsapp';
+  provider: 'truehost_smtp' | 'resend' | 'mobilesasa' | 'whatsapp';
   status: 'SENT' | 'DELIVERED' | 'FAILED' | 'NOT_CONFIGURED';
   deliveryStatus?: 'ACCEPTED' | 'SENT' | 'DELIVERED' | 'FAILED' | 'NOT_CONFIGURED';
   deliveryOutcome: 'CONFIRMED_SENT' | 'CONFIRMED_FAILED' | 'TIMEOUT_UNKNOWN';
+  permanentFailure?: boolean;
   providerMessageId?: string;
   costKes?: number;
   errorCode?: string;

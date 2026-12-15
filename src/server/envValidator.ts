@@ -67,6 +67,28 @@ export class EnvironmentConfigManager {
       warnings.push('APP_URL is not explicitly configured; using host inference.');
     }
 
+    // Check Truehost SMTP & Central Sender Identity
+    const emailProvider = (process.env.EMAIL_PROVIDER || 'truehost_smtp').trim().toLowerCase();
+    if (emailProvider === 'truehost_smtp') {
+      const missingSmtp: string[] = [];
+      if (!process.env.SMTP_HOST?.trim()) missingSmtp.push('SMTP_HOST');
+      if (!process.env.SMTP_PORT?.trim()) missingSmtp.push('SMTP_PORT');
+      if (!process.env.SMTP_USERNAME?.trim()) missingSmtp.push('SMTP_USERNAME');
+      if (!process.env.SMTP_PASSWORD?.trim()) missingSmtp.push('SMTP_PASSWORD');
+      if (missingSmtp.length > 0) {
+        warnings.push(
+          `Truehost SMTP email transport is Not Configured (missing: ${missingSmtp.join(', ')}). Outgoing emails will fail safely without insecure fallback.`
+        );
+      }
+      const enc = (process.env.SMTP_ENCRYPTION || '').trim().toUpperCase();
+      const port = Number(process.env.SMTP_PORT || 0);
+      if (port === 465 && enc === 'STARTTLS') {
+        warnings.push('SMTP_PORT=465 typically requires SSL/TLS, not STARTTLS.');
+      } else if (port === 587 && (enc === 'SSL' || enc === 'SSL/TLS' || enc === 'SMTPS')) {
+        warnings.push('SMTP_PORT=587 typically requires STARTTLS, not SSL/TLS.');
+      }
+    }
+
     return {
       ok: errors.length === 0,
       errors,
@@ -232,6 +254,32 @@ export class EnvironmentConfigManager {
         latency_ms: 19,
         details: 'Two-stage verification (Pharmacist 4-digit handover + Customer 6-digit OTP POD) active.',
       },
+      {
+        id: 'truehost_smtp_gateway',
+        name: 'Truehost Authenticated Transactional SMTP Gateway',
+        category: 'messaging',
+        status:
+          process.env.SMTP_HOST?.trim() &&
+          process.env.SMTP_PORT?.trim() &&
+          process.env.SMTP_USERNAME?.trim() &&
+          process.env.SMTP_PASSWORD?.trim()
+            ? 'operational'
+            : 'unconfigured',
+        configured: Boolean(
+          process.env.SMTP_HOST?.trim() &&
+            process.env.SMTP_PORT?.trim() &&
+            process.env.SMTP_USERNAME?.trim() &&
+            process.env.SMTP_PASSWORD?.trim()
+        ),
+        is_production: isProd,
+        endpoint_host: process.env.SMTP_HOST?.trim()
+          ? `${process.env.SMTP_HOST.trim()}:${process.env.SMTP_PORT?.trim() || '587'} (${process.env.SMTP_ENCRYPTION?.trim() || 'STARTTLS'})`
+          : 'Not configured — set SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD',
+        masked_key_hint: maskSecret(process.env.SMTP_PASSWORD),
+        last_checked: now,
+        latency_ms: 0,
+        details: `From: ${process.env.SMTP_FROM_NAME || process.env.FROM_NAME || 'AfyaConnect | Klinik'} <${process.env.SMTP_FROM_EMAIL || process.env.FROM_EMAIL || 'info@klinik.co.ke'}> · Reply-To: ${process.env.SMTP_REPLY_TO || process.env.REPLY_TO || 'support@klinik.co.ke'}`,
+      },
     ];
   }
 
@@ -239,12 +287,13 @@ export class EnvironmentConfigManager {
     const integrations = this.getIntegrationStatus();
     const activeSubsystems = integrations.filter((i) => i.status === 'operational').length;
     const mode = this.getEnvironmentMode();
+    const startupValidation = this.validateStartupEnvironment();
 
     return {
       environment_mode: mode,
       node_env: process.env.NODE_ENV || 'production',
       port: Number(process.env.PORT) || 3000,
-      app_url: process.env.APP_URL || 'https://afyaconnect.ai.studio',
+      app_url: process.env.APP_URL || 'https://www.afyaconnect.co.ke',
       uptime_seconds: Math.floor((Date.now() - this.startTime) / 1000),
       data_residency_county: 'Nairobi, Kenya (Data Protection Act 2019 / ODPC Certified)',
       compliance_frameworks: [
@@ -253,11 +302,11 @@ export class EnvironmentConfigManager {
         'OWASP Top 10 (2021) & OWASP API Top 10 (2023)',
         'Health Information Systems Interoperability Framework (KDOD/DHA)',
       ],
-      mandatory_checks_passed: true,
+      mandatory_checks_passed: startupValidation.ok,
       active_subsystems: activeSubsystems,
       total_subsystems: integrations.length,
       integrations,
-      warnings: [],
+      warnings: startupValidation.warnings,
     };
   }
 
@@ -270,6 +319,9 @@ export class EnvironmentConfigManager {
       masked_secrets: {
         SUPABASE_URL: maskSecret(process.env.SUPABASE_URL),
         SUPABASE_SERVICE_ROLE_KEY: maskSecret(process.env.SUPABASE_SERVICE_ROLE_KEY),
+        SMTP_HOST: process.env.SMTP_HOST?.trim() || 'NOT_CONFIGURED',
+        SMTP_USERNAME: maskSecret(process.env.SMTP_USERNAME),
+        SMTP_PASSWORD: maskSecret(process.env.SMTP_PASSWORD),
         SASAPAY_CLIENT_SECRET: maskSecret(process.env.SASAPAY_CLIENT_SECRET),
         MPESA_CONSUMER_SECRET: maskSecret(process.env.MPESA_CONSUMER_SECRET),
         RP_DIGITAL_API_KEY: maskSecret(process.env.RP_DIGITAL_API_KEY),

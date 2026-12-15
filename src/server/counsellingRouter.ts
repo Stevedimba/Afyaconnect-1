@@ -2005,9 +2005,21 @@ counsellingRouter.post('/api/counselling/facilities/:facilityId/bookings/:bookin
   const booking = db.counsellingBookingCases!.find((b) => b.id === bookingId && b.facility_id === facilityId);
   if (!booking) return res.status(404).json({ error: 'Counselling booking not found.' });
 
-  const { decision, notes } = req.body || {};
+  const { decision, notes, mpesa_code, payment_reference } = req.body || {};
   if (!['paid', 'rejected'].includes(decision)) {
     return res.status(400).json({ error: 'decision must be "paid" or "rejected".' });
+  }
+
+  const submittedRef = String(mpesa_code || payment_reference || '').trim().toUpperCase();
+  const effectiveRef = submittedRef || String(booking.payment_reference || '').trim().toUpperCase();
+  if (decision === 'paid') {
+    if (!effectiveRef || /^(TXN-SASA-|STK-|N\/A$|PENDING)/i.test(effectiveRef) || effectiveRef.length < 6) {
+      return res.status(400).json({
+        error: 'A valid M-Pesa / payment reference code is required before confirming this counselling payment.',
+        code: 'MPESA_CODE_REQUIRED',
+      });
+    }
+    booking.payment_reference = effectiveRef;
   }
 
   const now = new Date().toISOString();

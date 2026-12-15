@@ -1055,16 +1055,28 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
   const handleNonClinicalAppointmentStatus = async (
     appt: ConsultationAppointment,
-    status: 'confirmed' | 'cancelled'
+    status: 'confirmed' | 'in_progress' | 'cancelled'
   ) => {
     setErrorMsg(null);
     try {
       await api.updateConsultationStatus(appt.id, { status });
-      notifySuccess(`Appointment ${appt.appointment_number} marked ${status.toUpperCase()}.`);
+      const label =
+        status === 'in_progress'
+          ? `Patient checked in and consultation started (${appt.appointment_number}).`
+          : `Appointment ${appt.appointment_number} marked ${status.toUpperCase()}.`;
+      notifySuccess(label);
       loadDashboard();
     } catch (err: any) {
       setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
+  };
+
+  const handleCheckInAndStartConsultation = async (appt: ConsultationAppointment) => {
+    if (canViewClinicalNotes && can('clinical_consultations', 'READ')) {
+      await openEncounter(appt);
+      return;
+    }
+    await handleNonClinicalAppointmentStatus(appt, 'in_progress');
   };
 
   // Delegate Subscription & Billing tab directly
@@ -1174,6 +1186,11 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         mode={activeTab === 'centre:patients' ? 'patients' : 'clinical'}
         professionals={professionals}
         corporateClients={corporateClients}
+        onCheckInAndStartConsultation={async (appointmentId) => {
+          setErrorMsg(null);
+          await api.updateConsultationStatus(appointmentId, { status: 'in_progress' });
+          await loadDashboard();
+        }}
       />
     );
   }
@@ -1525,7 +1542,16 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] font-semibold uppercase text-slate-700">{a.status}</span>
-                      {canViewClinicalNotes && can('clinical_consultations', 'READ') ? (
+                      {a.status === 'confirmed' &&
+                      (a.payment_status === 'paid' || a.payment_status === 'partial_paid' || a.payment_status === 'corporate_billed') ? (
+                        <button
+                          type="button"
+                          onClick={() => handleCheckInAndStartConsultation(a)}
+                          className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          Check-In → Start Consultation
+                        </button>
+                      ) : canViewClinicalNotes && can('clinical_consultations', 'READ') ? (
                         <button
                           type="button"
                           onClick={() => openEncounter(a)}
@@ -1533,7 +1559,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                         >
                           Open Encounter
                         </button>
-                      ) : can('appointments', 'UPDATE') && a.status !== 'completed' && a.status !== 'confirmed' ? (
+                      ) : can('appointments', 'UPDATE') && a.status !== 'completed' && a.status !== 'cancelled' && a.status !== 'in_progress' ? (
                         <button
                           type="button"
                           onClick={() => handleNonClinicalAppointmentStatus(a, 'confirmed')}
@@ -2670,7 +2696,18 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                                 Call Patient
                               </button>
                             )}
-                            {canViewClinicalNotes && can('clinical_consultations', 'READ') ? (
+                            {a.status === 'confirmed' &&
+                            (a.payment_status === 'paid' ||
+                              a.payment_status === 'partial_paid' ||
+                              a.payment_status === 'corporate_billed') ? (
+                              <button
+                                type="button"
+                                onClick={() => handleCheckInAndStartConsultation(a)}
+                                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                Check-In → Start Consultation
+                              </button>
+                            ) : canViewClinicalNotes && can('clinical_consultations', 'READ') ? (
                               <button
                                 type="button"
                                 onClick={() => openEncounter(a)}
@@ -2678,30 +2715,33 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                               >
                                 {a.status === 'completed' ? 'View Immutable Record' : 'Conduct & Complete'}
                               </button>
-                            ) : can('appointments', 'UPDATE') && a.status !== 'completed' ? (
-                              <>
-                                {a.status !== 'confirmed' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleNonClinicalAppointmentStatus(a, 'confirmed')}
-                                    className="px-2.5 py-1 border border-emerald-300 text-emerald-700 hover:bg-emerald-50 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    Check-In
-                                  </button>
-                                )}
-                                {a.status !== 'cancelled' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleNonClinicalAppointmentStatus(a, 'cancelled')}
-                                    className="px-2.5 py-1 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    Cancel
-                                  </button>
-                                )}
-                              </>
+                            ) : can('appointments', 'UPDATE') && a.status !== 'completed' && a.status !== 'in_progress' && a.status !== 'cancelled' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleNonClinicalAppointmentStatus(a, 'confirmed')}
+                                className="px-2.5 py-1 border border-emerald-300 text-emerald-700 hover:bg-emerald-50 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                Confirm Booking
+                              </button>
+                            ) : a.status === 'in_progress' ? (
+                              <span className="px-2.5 py-1 border border-emerald-300 bg-emerald-50 text-emerald-700 rounded text-[11px] font-semibold whitespace-nowrap shrink-0">
+                                Consultation Active
+                              </span>
                             ) : (
                               <span className="text-[11px] text-slate-400">Clinical notes masked</span>
                             )}
+                            {a.status !== 'completed' &&
+                              a.status !== 'cancelled' &&
+                              !(canViewClinicalNotes && can('clinical_consultations', 'READ')) &&
+                              can('appointments', 'UPDATE') && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleNonClinicalAppointmentStatus(a, 'cancelled')}
+                                  className="px-2.5 py-1 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                                >
+                                  Cancel
+                                </button>
+                              )}
                           </div>
                         </td>
                       </tr>

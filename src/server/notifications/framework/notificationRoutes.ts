@@ -1,5 +1,6 @@
+import crypto from 'node:crypto';
 import { Router, Request, Response } from 'express';
-import { notificationRouter, sendNotification } from './NotificationRouter';
+import { notificationRouter, sendNotification, sendTransactionalEmail } from './NotificationRouter';
 import {
   issueOtpRecord,
   issueSignedToken,
@@ -9,12 +10,17 @@ import {
 } from './security';
 import { getAllCatalogCounts, getNotificationConfig } from './templates';
 import {
+  getTruehostSmtpConfig,
+  isValidEmailAddress,
+  stripHeaderInjection,
   verifyMobileSasaWebhookSignature,
   verifyResendWebhookSignature,
   verifyWhatsAppWebhookSignature,
 } from './providers';
 import type { NotificationChannelType, NotificationProfileType } from './types';
 import type { UserSession } from '../../../types';
+import { storageManager } from '../../storage';
+import { supabaseRepository } from '../../supabaseRepository';
 import {
   getEscalationLogs,
   getEscalationRules,
@@ -614,3 +620,448 @@ notificationFrameworkRouter.post('/api/webhooks/notifications/whatsapp', (req: R
   }
   return res.json({ received: true });
 });
+
+// ================= SUPERADMIN EMAIL & TRUEHOST SMTP MANAGEMENT APIs =================
+
+function verifySupabaseHookRequest(
+  rawBody: string,
+  headers: Record<string, string | string[] | undefined>
+): { valid: boolean; reason?: string } {
+  const rawSecret = (process.env.SUPABASE_SEND_EMAIL_HOOK_SECRET || '').trim();
+  if (!rawSecret) {
+    return { valid: false, reason: 'SUPABASE_SEND_EMAIL_HOOK_SECRET is not configured on the server.' };
+  }
+
+  // Support Standard Webhooks HMAC format (v1,whsec_...) used by Supabase Auth Hooks
+  const whId = String(headers['webhook-id'] || headers['svix-id'] || '').trim();
+  const whTs = String(headers['webhook-timestamp'] || headers['svix-timestamp'] || '').trim();
+  const whSig = String(headers['webhook-signature'] || headers['svix-signature'] || '').trim();
+
+  if (whId && whTs && whSig) {
+    const cleanSecret = rawSecret.replace(/^v1,/, '').replace(/^whsec_/, '');
+    let keyBytes: Buffer;
+    try {
+      keyBytes = Buffer.from(cleanSecret, 'base64');
+    } catch {
+      keyBytes = Buffer.from(cleanSecret, 'utf8');
+    }
+    const signedContent = `${whId}.${whTs}.${rawBody}`;
+    const expectedB64 = crypto.createHmac('sha256', keyBytes).update(signedContent).digest('base64');
+    const candidates = whSig.split(' ').map((part) => {
+      const [, sig] = part.split(',');
+      return sig || part;
+    });
+    const expectedBuf = Buffer.from(expectedB64);
+    const matched = candidates.some((c) => {
+      const candBuf = Buffer.from(c);
+      return candBuf.length === expectedBuf.length && crypto.timingSafeEqual(candBuf, expectedBuf);
+    });
+    return matched ? { valid: true } : { valid: false, reason: 'Supabase Send Email Hook signature mismatch.' };
+  }
+
+  // Fallback Bearer token verification
+  const authHeader = String(headers.authorization || '').trim();
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    const token = authHeader.slice(7).trim();
+    const a = Buffer.from(token);
+    const b = Buffer.from(rawSecret);
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+      return { valid: true };
+    }
+  }
+
+  return { valid: false, reason: 'Missing or invalid Supabase Send Email Hook authorization header.' };
+}
+
+notificationFrameworkRouter.get('/api/superadmin/email/overview', async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const activeVerify = req.query.verify === 'true';
+  const verification = await notificationRouter.verifySmtpHealth(activeVerify);
+  const stats = notificationRouter.getEmailDeliveryStats();
+  const senderIdentity = notificationRouter.getSenderIdentitySummary();
+  const settings = notificationRouter.getEmailSettings();
+  const recentEmails = notificationRouter.getEmailNotifications().slice(0, 100);
+  const supaCfg = supabaseRepository.getPublicClientConfig();
+  const smtpCfg = getTruehostSmtpConfig();
+
+  return res.json({
+    success: true,
+    smtp_verification: verification,
+    sender_identity: senderIdentity,
+    supabase_auth_integration: {
+      supabase_configured: supaCfg.configured,
+      supabase_host: supabaseRepository.getConfiguredHost(),
+      send_email_hook_configured: Boolean((process.env.SUPABASE_SEND_EMAIL_HOOK_SECRET || '').trim()),
+      send_email_hook_endpoint: `${getNotificationConfig().appBaseUrl}/api/auth/supabase-send-email-hook`,
+      password_reset_redirect_url: `${getNotificationConfig().appBaseUrl}/reset-password`,
+      smtp_provider_mode: smtpCfg.emailProvider,
+      warnings: smtpCfg.configWarnings,
+    },
+    stats,
+    settings,
+    recent_emails: recentEmails,
+  });
+});
+
+notificationFrameworkRouter.post('/api/superadmin/email/verify-smtp', async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const verification = await notificationRouter.verifySmtpHealth(true);
+  return res.status(verification.status === 'CONNECTED' ? 200 : verification.status === 'NOT_CONFIGURED' ? 200 : 502).json({
+    success: verification.status === 'CONNECTED',
+    verification,
+  });
+});
+
+notificationFrameworkRouter.get('/api/superadmin/email/logs', (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const logs = notificationRouter.getEmailNotifications({
+    status: typeof req.query.status === 'string' ? req.query.status : undefined,
+    event_type: typeof req.query.event_type === 'string' ? req.query.event_type : undefined,
+    facility_id: typeof req.query.facility_id === 'string' ? req.query.facility_id : undefined,
+    recipient: typeof req.query.recipient === 'string' ? req.query.recipient : undefined,
+    date_from: typeof req.query.date_from === 'string' ? req.query.date_from : undefined,
+    date_to: typeof req.query.date_to === 'string' ? req.query.date_to : undefined,
+    search: typeof req.query.search === 'string' ? req.query.search : undefined,
+  });
+  return res.json({
+    success: true,
+    logs: logs.slice(0, 300),
+    total: logs.length,
+    stats: notificationRouter.getEmailDeliveryStats(),
+  });
+});
+
+notificationFrameworkRouter.post('/api/superadmin/email/logs/:id/retry', async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const result = await notificationRouter.retryEmailNotification(String(req.params.id || ''));
+  return res.status(result.ok ? 200 : 400).json({
+    success: result.ok,
+    result,
+  });
+});
+
+notificationFrameworkRouter.post('/api/superadmin/email/test-send', async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const { recipient, event, payload, testMode } = req.body || {};
+  const cleanRecipient = stripHeaderInjection(recipient || '');
+  if (!cleanRecipient || !isValidEmailAddress(cleanRecipient)) {
+    return res.status(400).json({ error: 'A valid recipient email address is required.' });
+  }
+  const eventKey = String(event || 'platform_announcement').trim();
+  const tpl = notificationRouter.getTemplate('email', eventKey);
+  const resolvedProfile = (tpl?.profile_type || 'global') as NotificationProfileType;
+  const resolvedPayload: Record<string, unknown> = {
+    recipient_name: actor.name || 'SuperAdmin',
+    admin_name: actor.name || 'SuperAdmin',
+    first_name: actor.name?.split(' ')[0] || 'User',
+    facility_name: 'AfyaConnect Test Facility',
+    facility_code: 'AFYA-TEST',
+    title: 'Truehost SMTP Live Verification Test',
+    message_body: `This is an authorised test email dispatched from the AfyaConnect SuperAdmin Notification Centre (${new Date().toISOString()}).\n\nReplies are directed to support@klinik.co.ke.`,
+    ...(payload && typeof payload === 'object' ? payload : {}),
+  };
+
+  // Default to REAL SMTP delivery unless explicitly requested simulated testMode === true
+  const useSim = testMode === true;
+  const result = await sendNotification({
+    userId: actor.id,
+    actorUserId: actor.id,
+    role: actor.role,
+    profileType: resolvedProfile,
+    event: eventKey,
+    channel: 'email',
+    recipient: cleanRecipient,
+    payload: resolvedPayload,
+    testMode: useSim,
+    skipRateLimit: true,
+    queueRetryOnFailure: false,
+  });
+
+  return res.status(result.ok ? 200 : 502).json({
+    success: result.ok,
+    result,
+    sender_identity: notificationRouter.getSenderIdentitySummary(),
+  });
+});
+
+notificationFrameworkRouter.get('/api/superadmin/email/config', (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  return res.json({
+    success: true,
+    settings: notificationRouter.getEmailSettings(),
+    sender_identity: notificationRouter.getSenderIdentitySummary(),
+  });
+});
+
+notificationFrameworkRouter.put('/api/superadmin/email/config', async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const updated = await notificationRouter.updateEmailSettings(req.body || {}, actor.id);
+  return res.json({
+    success: true,
+    settings: updated,
+  });
+});
+
+notificationFrameworkRouter.post('/api/superadmin/email/announcements', async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor || actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin role required.' });
+  }
+  const { title, message_body, event_key, recipient_emails, target_roles } = req.body || {};
+  if (!title || !message_body) {
+    return res.status(400).json({ error: 'Announcement "title" and "message_body" are required.' });
+  }
+
+  const state = storageManager.getState();
+  const explicitEmails = Array.isArray(recipient_emails)
+    ? recipient_emails.map((e) => stripHeaderInjection(e)).filter((e) => isValidEmailAddress(e))
+    : [];
+  const roles = Array.isArray(target_roles) && target_roles.length > 0
+    ? target_roles.map((r) => String(r).toLowerCase())
+    : notificationRouter.getEmailSettings().announcement_audience_roles;
+
+  const audienceUsers = (state.users || []).filter(
+    (u) =>
+      u.status === 'active' &&
+      u.email &&
+      isValidEmailAddress(u.email) &&
+      roles.includes(String(u.role || '').toLowerCase())
+  );
+
+  const targets = new Map<string, { email: string; name: string; userId?: string; facilityId?: string }>();
+  for (const e of explicitEmails) {
+    targets.set(e.toLowerCase(), { email: e, name: 'AfyaConnect Partner' });
+  }
+  for (const u of audienceUsers) {
+    const clean = u.email.trim().toLowerCase();
+    if (!targets.has(clean)) {
+      targets.set(clean, {
+        email: clean,
+        name: u.name || 'AfyaConnect Partner',
+        userId: u.id,
+        facilityId: u.pharmacy_id,
+      });
+    }
+  }
+
+  if (targets.size === 0) {
+    return res.status(400).json({ error: 'No valid active recipients matched the selected announcement audience.' });
+  }
+
+  const chosenEvent = String(event_key || 'platform_announcement');
+  const dispatchResults = [];
+  for (const target of Array.from(targets.values()).slice(0, 200)) {
+    const resItem = await sendTransactionalEmail({
+      event: chosenEvent,
+      recipient: target.email,
+      profileType: 'global',
+      category: 'transactional',
+      priority: 'NORMAL',
+      userId: target.userId,
+      facilityId: target.facilityId || null,
+      skipRateLimit: true,
+      payload: {
+        recipient_name: target.name,
+        title: String(title),
+        message_body: String(message_body),
+        window_label: String(req.body?.window_label || 'Scheduled Notice'),
+        impact_summary: String(message_body),
+        incident_summary: String(message_body),
+        resolution_summary: String(message_body),
+        policy_title: String(title),
+        effective_date: String(req.body?.effective_date || new Date().toISOString().slice(0, 10)),
+      },
+    });
+    dispatchResults.push(resItem);
+  }
+
+  return res.json({
+    success: true,
+    attempted: dispatchResults.length,
+    sent: dispatchResults.filter((r) => r.ok).length,
+    failed: dispatchResults.filter((r) => !r.ok).length,
+  });
+});
+
+// ================= FACILITY-SCOPED EMAIL AUDIT LOGS (STRICT TENANT ISOLATION) =================
+
+notificationFrameworkRouter.get('/api/facilities/:facilityId/email-logs', (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!actor) {
+    return res.status(401).json({ error: 'UNAUTHORIZED' });
+  }
+  const targetFacilityId = String(req.params.facilityId || '').trim();
+  const isSuper = actor.role === 'superadmin';
+  const facilityAdminRoles = new Set(['admin', 'centre_owner', 'centre_admin', 'clinical_director', 'pharmacy_admin']);
+  if (!isSuper && (!facilityAdminRoles.has(actor.role) || actor.pharmacy_id !== targetFacilityId)) {
+    return res.status(403).json({
+      error: 'FORBIDDEN: Facility email logs are strictly isolated to authorized administrators of this facility.',
+    });
+  }
+
+  const logs = notificationRouter
+    .getEmailNotifications({
+      facility_id: targetFacilityId,
+      status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      event_type: typeof req.query.event_type === 'string' ? req.query.event_type : undefined,
+    })
+    .slice(0, 100)
+    .map((e) => ({
+      ...e,
+      recipient_email: e.recipient_masked, // Mask raw recipient email in facility-level responses
+    }));
+
+  return res.json({
+    success: true,
+    facility_id: targetFacilityId,
+    logs,
+  });
+});
+
+// ================= SUPABASE AUTH SEND EMAIL HOOK & PASSWORD CHANGED NOTICE =================
+
+notificationFrameworkRouter.post('/api/auth/supabase-send-email-hook', async (req: Request, res: Response) => {
+  const rawBody = getRawBodyForWebhook(req);
+  const sigCheck = verifySupabaseHookRequest(rawBody, req.headers);
+  if (!sigCheck.valid) {
+    return res.status(sigCheck.reason?.includes('not configured') ? 503 : 401).json({
+      error: sigCheck.reason || 'Unauthorized Supabase Auth hook request.',
+    });
+  }
+
+  const payload = req.body || {};
+  const userObj = payload.user || {};
+  const emailData = payload.email_data || {};
+  const recipientEmail = stripHeaderInjection(userObj.email || emailData.email_new || '');
+  if (!recipientEmail || !isValidEmailAddress(recipientEmail)) {
+    return res.status(400).json({ error: 'Valid user email missing in Supabase hook payload.' });
+  }
+
+  const actionType = String(emailData.email_action_type || 'recovery').toLowerCase();
+  const supaCfg = supabaseRepository.getPublicClientConfig();
+  const supaUrl = (supaCfg.supabase_url || process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+  const cfg = getNotificationConfig();
+  const redirectTo = String(emailData.redirect_to || `${cfg.appBaseUrl}/reset-password`);
+  const tokenHash = String(emailData.token_hash || '');
+
+  const actionUrl =
+    supaUrl && tokenHash
+      ? `${supaUrl}/auth/v1/verify?token=${encodeURIComponent(tokenHash)}&type=${encodeURIComponent(actionType)}&redirect_to=${encodeURIComponent(redirectTo)}`
+      : redirectTo;
+
+  const recipientName =
+    String(
+      userObj?.user_metadata?.full_name ||
+        userObj?.user_metadata?.first_name ||
+        recipientEmail.split('@')[0] ||
+        'AfyaConnect User'
+    ).trim();
+
+  let eventKey = 'auth_password_reset';
+  if (actionType === 'signup') eventKey = 'auth_signup_confirm';
+  else if (actionType === 'invite') eventKey = 'auth_user_invite';
+  else if (actionType === 'email_change' || actionType === 'email_change_current' || actionType === 'email_change_new') {
+    eventKey = 'auth_email_change_confirm';
+  } else if (actionType === 'magiclink' || actionType === 'reauthentication') {
+    eventKey = 'auth_security_alert';
+  }
+
+  const dispatch = await sendNotification({
+    userId: userObj.id ? String(userObj.id) : undefined,
+    profileType: 'global',
+    event: eventKey,
+    category: 'security',
+    priority: 'CRITICAL',
+    channel: 'email',
+    recipient: recipientEmail,
+    skipRateLimit: true,
+    queueRetryOnFailure: false,
+    payload: {
+      recipient_name: recipientName,
+      new_email: stripHeaderInjection(emailData.email_new || recipientEmail),
+      action_url: actionUrl,
+      alert_summary: `Security verification requested (${actionType}). Use link: ${actionUrl}`,
+      occurred_at: new Date().toISOString(),
+    },
+  });
+
+  if (!dispatch.ok) {
+    return res.status(502).json({
+      error: {
+        http_code: 502,
+        message: dispatch.error || 'Failed to deliver authentication email via Truehost SMTP.',
+      },
+    });
+  }
+
+  return res.status(200).json({});
+});
+
+notificationFrameworkRouter.post('/api/auth/password-changed-notify', async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  let targetEmail = actor?.email || '';
+  let targetName = actor?.name || 'AfyaConnect User';
+  let targetUserId = actor?.id;
+
+  if (!targetEmail) {
+    const authHeader = String(req.headers.authorization || '');
+    const token = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ error: 'UNAUTHORIZED: Valid session or Supabase token required.' });
+    }
+    const authClient = supabaseRepository.getAuthClient();
+    if (!authClient) {
+      return res.status(503).json({ error: 'Authentication service unavailable.' });
+    }
+    const { data, error } = await authClient.auth.getUser(token);
+    if (error || !data?.user?.email) {
+      return res.status(401).json({ error: 'UNAUTHORIZED: Invalid or expired Supabase session.' });
+    }
+    targetEmail = data.user.email;
+    targetUserId = data.user.id;
+    targetName =
+      String(data.user.user_metadata?.full_name || data.user.user_metadata?.first_name || targetEmail.split('@')[0]);
+  }
+
+  const dispatch = await sendTransactionalEmail({
+    event: 'auth_password_changed',
+    recipient: targetEmail,
+    profileType: 'global',
+    category: 'security',
+    priority: 'CRITICAL',
+    userId: targetUserId,
+    skipRateLimit: true,
+    payload: {
+      recipient_name: targetName,
+      changed_at: new Date().toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' }) + ' EAT',
+      portal_url: getNotificationConfig().appBaseUrl,
+    },
+  });
+
+  return res.json({
+    success: true,
+    dispatched: dispatch.ok,
+  });
+});
+

@@ -179,9 +179,26 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
   const handleVerifyPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payVerifyBooking) return;
+    const effectiveMpesaCode = (
+      (payVerifyForm as any).mpesa_code ||
+      payVerifyBooking.payment_reference ||
+      ''
+    )
+      .trim()
+      .toUpperCase();
+    if (
+      payVerifyForm.decision === 'paid' &&
+      (!effectiveMpesaCode || /^(TXN-SASA-|STK-|N\/A$|PENDING)/i.test(effectiveMpesaCode) || effectiveMpesaCode.length < 6)
+    ) {
+      setErrorMsg('A valid M-Pesa / payment reference code is required before confirming payment.');
+      return;
+    }
     setErrorMsg(null);
     await payVerifyFormHook.runSubmit(async () => {
-      await api.verifyCounsellingBookingPayment(facilityId, payVerifyBooking.id, payVerifyForm);
+      await api.verifyCounsellingBookingPayment(facilityId, payVerifyBooking.id, {
+        ...payVerifyForm,
+        ...(effectiveMpesaCode ? { mpesa_code: effectiveMpesaCode } : {}),
+      });
       notify(`Payment ${payVerifyForm.decision === 'paid' ? 'confirmed' : 'rejected'} for ${payVerifyBooking.booking_reference}.`);
       setPayVerifyBooking(null);
       payVerifyFormHook.resetFormState();
@@ -737,6 +754,23 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
                 <option value="rejected">Reject Reference (Request Resubmission)</option>
               </select>
             </div>
+            {payVerifyForm.decision === 'paid' && (
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  M-Pesa Transaction Code (Required)
+                </label>
+                <input
+                  type="text"
+                  name="mpesa_code"
+                  value={(payVerifyForm as any).mpesa_code ?? payVerifyBooking.payment_reference ?? ''}
+                  onChange={(e) =>
+                    setPayVerifyForm((p: any) => ({ ...p, mpesa_code: e.target.value.toUpperCase() }))
+                  }
+                  placeholder="e.g. ULF915NSKB"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono uppercase"
+                />
+              </div>
+            )}
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Billing Notes (Optional)</label>
               <input
