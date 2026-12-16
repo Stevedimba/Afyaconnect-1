@@ -107,6 +107,11 @@ const ResetPasswordPage = lazy(() =>
     default: m.ResetPasswordPage,
   }))
 );
+const ActivatePractitionerPage = lazy(() =>
+  import('./components/auth/ActivatePractitionerPage').then((m) => ({
+    default: m.ActivatePractitionerPage,
+  }))
+);
 
 export default function App() {
   const initialSession = getSession();
@@ -173,6 +178,16 @@ export default function App() {
     const p = typeof window !== 'undefined' ? window.location.pathname : '';
     return resolveUnsubscribeTokenFromPath(p);
   });
+  const resolvePractitionerActivationToken = (): string | null => {
+    if (typeof window === 'undefined') return null;
+    const path = window.location.pathname.replace(/\/+$/, '');
+    if (path === '/activate-practitioner') {
+      const searchParams = new URLSearchParams(window.location.search);
+      return searchParams.get('token') || searchParams.get('activation_token') || null;
+    }
+    return null;
+  };
+  const [practitionerActivationToken, setPractitionerActivationToken] = useState<string | null>(() => resolvePractitionerActivationToken());
   const resolveRecoveryRoute = (): boolean => {
     if (typeof window === 'undefined') return false;
     const path = window.location.pathname.replace(/\/+$/, '');
@@ -195,6 +210,7 @@ export default function App() {
     const syncPath = () => {
       setPublicLegalSlug(resolvePublicLegalSlugFromPath(window.location.pathname));
       setUnsubscribeToken(resolveUnsubscribeTokenFromPath(window.location.pathname));
+      setPractitionerActivationToken(resolvePractitionerActivationToken());
       if (resolveRecoveryRoute()) {
         setPasswordRecoveryMode(true);
       }
@@ -591,6 +607,21 @@ export default function App() {
   };
 
   const renderMainContent = () => {
+  if (practitionerActivationToken) {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-slate-50 p-6"><SkeletonPage /></div>}>
+        <ActivatePractitionerPage
+          token={practitionerActivationToken}
+          onComplete={() => {
+            window.history.pushState({}, '', '/');
+            setPractitionerActivationToken(null);
+            setIsLoggedOut(true);
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   if (unsubscribeToken) {
     return (
       <Suspense fallback={<div className="min-h-screen bg-slate-50 p-6"><SkeletonPage /></div>}>

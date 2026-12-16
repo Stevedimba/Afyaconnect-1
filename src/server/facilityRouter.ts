@@ -2592,23 +2592,25 @@ facilityRouter.post('/api/public/practitioner-activate', (req: Request, res: Res
     linkedUser.must_change_password = false;
     linkedUser.status = 'active';
   }
-  const hasCreds = db.professionalCredentials.some((c) => c.professional_id === prof.id);
   prof.activation_token = undefined;
   prof.activated_at = now;
-  prof.verification_state = hasCreds ? 'PENDING_REVIEW' : 'PENDING_CREDENTIALS';
+  prof.verification_status = 'verified';
+  prof.verification_state = 'APPROVED';
+  prof.regulatory_verification_status = 'verified';
+  prof.status = 'active';
   prof.updated_at = now;
   prof.verification_history = prof.verification_history || [];
   prof.verification_history.push({
     action: 'ACCOUNT_ACTIVATED',
     previous_state: 'INVITED',
-    new_state: prof.verification_state,
+    new_state: 'APPROVED',
     actor_id: linkedUser?.id || prof.id,
     actor_name: prof.full_name,
     actor_role: 'professional',
     timestamp: now,
   });
   storageManager.saveImmediate();
-  res.json({ success: true, professional: prof, message: 'Account activated. Upload your licensing credentials for review.' });
+  res.json({ success: true, professional: prof, message: 'Practitioner account activated successfully. You can now sign in.' });
 });
 
 facilityRouter.patch('/api/facilities/:facilityId/professionals/:profId', (req: AuthedReq, res: Response) => {
