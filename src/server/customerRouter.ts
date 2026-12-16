@@ -1715,8 +1715,34 @@ customerRouter.post('/api/facility/auth/forgot-password', botAuthDefenseMiddlewa
     return res.status(400).json({ error: 'Registered email address is required.' });
   }
   const cleanEmail = String(email).trim().toLowerCase();
-  const { users } = getCustomerCollections();
+  const { users, db } = getCustomerCollections();
   const user = users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
+
+  // If user is a professional, generate / update a fresh activation token so they can recover/activate via /activate-practitioner
+  const prof = db.professionals?.find((p) => (p.email || '').toLowerCase() === cleanEmail);
+  if (prof) {
+    const activationToken = crypto.randomBytes(24).toString('hex');
+    const activationExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    prof.activation_token = activationToken;
+    prof.activation_expires_at = activationExpiresAt;
+    storageManager.saveImmediate();
+
+    const portalUrl = getNotificationConfig().appBaseUrl;
+    const facility = db.pharmacies?.find((f) => f.id === prof.facility_id);
+    void sendTransactionalEmail({
+      event: 'practitioner_registered',
+      recipient: prof.email!,
+      profileType: 'facility',
+      facilityId: prof.facility_id,
+      idempotencyKey: `prac_forgot:${prof.id}:${Date.now()}`,
+      payload: {
+        practitioner_name: prof.full_name,
+        facility_name: facility?.name || prof.facility_name || 'AfyaConnect Partner Centre',
+        registration_number: prof.registration_number,
+        action_url: `${portalUrl}/activate-practitioner?token=${activationToken}`,
+      },
+    }).catch(() => {});
+  }
 
   const authClient = supabaseRepository.getAuthClient();
   const redirectTo = `${getNotificationConfig().appBaseUrl}/reset-password`;
@@ -1737,7 +1763,7 @@ customerRouter.post('/api/facility/auth/forgot-password', botAuthDefenseMiddlewa
       user.role,
       'PASSWORD_RESET_REQUESTED',
       'medium',
-      `Password reset link requested via Supabase Auth for ${user.role} account.`,
+      `Password reset / recovery link requested for ${user.role} account.`,
       req.ip || '127.0.0.1'
     );
     storageManager.saveImmediate();

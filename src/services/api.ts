@@ -7131,6 +7131,34 @@ export const api = {
     return res.json();
   },
 
+  async resendPractitionerInvite(
+    facilityId: string,
+    profId: string
+  ): Promise<{ success: boolean; message: string; activation_url?: string }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/professionals/${encodeURIComponent(profId)}/resend-invite`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async resetPractitionerPassword(
+    facilityId: string,
+    profId: string,
+    password: string
+  ): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/professionals/${encodeURIComponent(profId)}/reset-password`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ new_password: password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
   async uploadProfessionalCredential(
     facilityId: string,
     profId: string,

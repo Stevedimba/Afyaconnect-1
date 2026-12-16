@@ -22,6 +22,8 @@ import {
   Send,
   XCircle,
   Lock,
+  Mail,
+  Loader2,
 } from 'lucide-react';
 import {
   ConsultationAppointment,
@@ -191,6 +193,9 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
   // Modals
   const [showProfModal, setShowProfModal] = useState(false);
   const [editingProf, setEditingProf] = useState<ProfessionalProfile | null>(null);
+  const [resendingInvite, setResendingInvite] = useState(false);
+  const [newPracPassword, setNewPracPassword] = useState('');
+  const [resettingPracPassword, setResettingPracPassword] = useState(false);
   const [editProfForm, setEditProfForm] = useState({
     full_name: '',
     registration_number: '',
@@ -737,6 +742,36 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       notifySuccess('Updated Organisation Governance (Facility Administrator & Clinical Director).');
       loadDashboard();
     });
+  };
+
+  const handleResendPractitionerInvite = async () => {
+    if (!editingProf) return;
+    setResendingInvite(true);
+    try {
+      const res = await api.resendPractitionerInvite(facility.id, editingProf.id);
+      emitAppToast(res.message || 'Activation invite resent successfully.', 'success');
+    } catch (err: any) {
+      emitAppToast(sanitizeFriendlyErrorMessage(err?.message) || 'Failed to resend invite.', 'error');
+    } finally {
+      setResendingInvite(false);
+    }
+  };
+
+  const handleResetPractitionerPassword = async () => {
+    if (!editingProf || !newPracPassword || newPracPassword.length < 6) {
+      emitAppToast('Please enter a valid new password (min 6 characters).', 'error');
+      return;
+    }
+    setResettingPracPassword(true);
+    try {
+      const res = await api.resetPractitionerPassword(facility.id, editingProf.id, newPracPassword);
+      emitAppToast(res.message || 'Practitioner password reset successfully.', 'success');
+      setNewPracPassword('');
+    } catch (err: any) {
+      emitAppToast(sanitizeFriendlyErrorMessage(err?.message) || 'Failed to reset password.', 'error');
+    } finally {
+      setResettingPracPassword(false);
+    }
   };
 
   const handleUpdatePractitioner = async (e: React.FormEvent) => {
@@ -4068,6 +4103,43 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
+
+              <div className="pt-3 border-t border-slate-200 space-y-3 bg-slate-50 p-3 rounded-xl">
+                <p className="font-bold text-slate-900">Practitioner Account Access &amp; Security</p>
+                <div>
+                  <button
+                    type="button"
+                    disabled={resendingInvite}
+                    onClick={handleResendPractitionerInvite}
+                    className="px-3 py-2 bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer text-xs"
+                  >
+                    {resendingInvite ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                    <span>Resend Activation Invite</span>
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 pt-2 border-t border-slate-200">
+                  <label className="block font-semibold text-slate-700">Reset Practitioner Password (Admin Direct)</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      value={newPracPassword}
+                      onChange={(e) => setNewPracPassword(e.target.value)}
+                      placeholder="New password (min 6 chars)"
+                      className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg bg-white text-sm"
+                    />
+                    <button
+                      type="button"
+                      disabled={resettingPracPassword || newPracPassword.length < 6}
+                      onClick={handleResetPractitionerPassword}
+                      className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-semibold rounded-lg text-xs cursor-pointer"
+                    >
+                      {resettingPracPassword ? 'Resetting...' : 'Reset Password'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setEditingProf(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
                   Cancel

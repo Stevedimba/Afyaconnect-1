@@ -2613,6 +2613,159 @@ facilityRouter.post('/api/public/practitioner-activate', (req: Request, res: Res
   res.json({ success: true, professional: prof, message: 'Practitioner account activated successfully. You can now sign in.' });
 });
 
+facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/resend-invite', (req: AuthedReq, res: Response) => {
+  const { facilityId, profId } = req.params;
+  const auth = authorizeCentreRoute(req, res, facilityId, 'practitioner_management', 'UPDATE', {
+    professional_id: profId,
+  });
+  if (!auth) return;
+  const { user } = auth;
+
+  const db = ensureFacilityCollections();
+  const facility = db.pharmacies.find((p) => p.id === facilityId);
+  const prof = db.professionals.find((p) => p.id === profId && p.facility_id === facilityId);
+  if (!prof) return res.status(404).json({ error: 'Professional profile not found.' });
+  if (!prof.email) return res.status(400).json({ error: 'Practitioner email address is required to send an activation invite.' });
+
+  const now = new Date().toISOString();
+  const activationToken = crypto.randomBytes(24).toString('hex');
+  const activationExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  prof.activation_token = activationToken;
+  prof.activation_expires_at = activationExpiresAt;
+  prof.invite_sent_at = now;
+  prof.status = 'active';
+  prof.verification_status = 'verified';
+  prof.verification_state = 'APPROVED';
+
+  const linkedUser = prof.user_id ? db.users.find((u) => u.id === prof.user_id) : db.users.find((u) => u.email.toLowerCase() === prof.email?.toLowerCase());
+  if (linkedUser) {
+    linkedUser.status = 'active';
+    linkedUser.must_change_password = true;
+  }
+
+  prof.verification_history = prof.verification_history || [];
+  prof.verification_history.push({
+    action: 'INVITE_RESENT',
+    new_state: 'APPROVED',
+    actor_id: user.id,
+    actor_name: user.name,
+    actor_role: user.role,
+    notes: `Activation invite resent by facility administrator ${user.name}.`,
+    timestamp: now,
+  });
+
+  storageManager.saveImmediate();
+
+  const portalUrl = getNotificationConfig().appBaseUrl;
+  const activationUrl = `${portalUrl}/activate-practitioner?token=${activationToken}`;
+
+  void sendTransactionalEmail({
+    event: 'practitioner_registered',
+    recipient: prof.email,
+    profileType: 'facility',
+    facilityId,
+    idempotencyKey: `prac_resend:${prof.id}:${Date.now()}`,
+    payload: {
+      practitioner_name: prof.full_name,
+      facility_name: facility?.name || prof.facility_name,
+      registration_number: prof.registration_number,
+      action_url: activationUrl,
+    },
+  }).catch(() => {});
+
+  addFacilityAudit(
+    facilityId,
+    user,
+    'STAFF_UPDATED',
+    'medium',
+    `Resent activation invite to professional ${prof.full_name} (${prof.email}).`
+  );
+
+  res.json({
+    success: true,
+    message: `Activation invite successfully resent to ${prof.email}.`,
+    activation_url: activationUrl,
+  });
+});
+
+facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/reset-password', (req: AuthedReq, res: Response) => {
+  const { facilityId, profId } = req.params;
+  const auth = authorizeCentreRoute(req, res, facilityId, 'practitioner_management', 'UPDATE', {
+    professional_id: profId,
+  });
+  if (!auth) return;
+  const { user } = auth;
+
+  const { new_password } = req.body || {};
+  if (!new_password || String(new_password).length < 6) {
+    return res.status(400).json({ error: 'Valid new_password (min 6 chars) is required.' });
+  }
+
+  const db = ensureFacilityCollections();
+  const prof = db.professionals.find((p) => p.id === profId && p.facility_id === facilityId);
+  if (!prof) return res.status(404).json({ error: 'Professional profile not found.' });
+
+  const linkedUser = prof.user_id
+    ? db.users.find((u) => u.id === prof.user_id)
+    : db.users.find((u) => u.email.toLowerCase() === prof.email?.toLowerCase());
+
+  const now = new Date().toISOString();
+  if (linkedUser) {
+    linkedUser.temp_password = String(new_password);
+    linkedUser.must_change_password = false;
+    linkedUser.status = 'active';
+  } else if (prof.email) {
+    const newUserId = `user-prof-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    db.users.push({
+      id: newUserId,
+      pharmacy_id: facilityId,
+      name: prof.full_name,
+      email: prof.email.toLowerCase(),
+      phone: prof.phone || '',
+      role: 'professional',
+      status: 'active',
+      mfa_enabled: false,
+      temp_password: String(new_password),
+      must_change_password: false,
+      created_at: now,
+    });
+    prof.user_id = newUserId;
+  }
+
+  prof.activation_token = undefined;
+  prof.status = 'active';
+  prof.verification_status = 'verified';
+  prof.verification_state = 'APPROVED';
+  prof.updated_at = now;
+
+  prof.verification_history = prof.verification_history || [];
+  prof.verification_history.push({
+    action: 'PASSWORD_RESET_BY_ADMIN',
+    new_state: 'APPROVED',
+    actor_id: user.id,
+    actor_name: user.name,
+    actor_role: user.role,
+    notes: `Password reset by facility administrator ${user.name}.`,
+    timestamp: now,
+  });
+
+  storageManager.saveImmediate();
+
+  addFacilityAudit(
+    facilityId,
+    user,
+    'STAFF_UPDATED',
+    'high',
+    `Reset password for healthcare professional ${prof.full_name}.`
+  );
+
+  res.json({
+    success: true,
+    message: `Password successfully reset for practitioner ${prof.full_name}. They can now sign in using the new password.`,
+  });
+});
+
 facilityRouter.patch('/api/facilities/:facilityId/professionals/:profId', (req: AuthedReq, res: Response) => {
   const { facilityId, profId } = req.params;
   const auth = authorizeCentreRoute(req, res, facilityId, 'practitioner_management', 'UPDATE', {
