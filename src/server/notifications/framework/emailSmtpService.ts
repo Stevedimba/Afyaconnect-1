@@ -153,6 +153,12 @@ export function getTruehostSmtpConfig(): TruehostSmtpConfig {
   }
 
   const identity = getCentralEmailIdentity();
+  if (username && identity.fromEmail && username.toLowerCase() === identity.fromEmail.toLowerCase()) {
+    configWarnings.push(
+      'WARNING: SMTP_USERNAME (steve@klinik.co.ke) is set to the alias address (info@klinik.co.ke). Truehost requires authenticating with the real mailbox username (steve@klinik.co.ke) while using info@klinik.co.ke as sender From.'
+    );
+  }
+
   const configured = missingFields.length === 0;
 
   return {

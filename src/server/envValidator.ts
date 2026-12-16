@@ -80,8 +80,15 @@ export class EnvironmentConfigManager {
           `Truehost SMTP email transport is Not Configured (missing: ${missingSmtp.join(', ')}). Outgoing emails will fail safely without insecure fallback.`
         );
       }
-      const enc = (process.env.SMTP_ENCRYPTION || '').trim().toUpperCase();
+      const username = (process.env.SMTP_USERNAME || '').trim().toLowerCase();
+      const fromEmail = (process.env.SMTP_FROM_EMAIL || process.env.FROM_EMAIL || 'info@klinik.co.ke').trim().toLowerCase();
+      if (username && fromEmail && username === fromEmail) {
+        warnings.push(
+          'CRITICAL CONFIG WARNING: SMTP_USERNAME is set to the alias info@klinik.co.ke. Truehost requires authenticating with real mailbox steve@klinik.co.ke while sending From info@klinik.co.ke.'
+        );
+      }
       const port = Number(process.env.SMTP_PORT || 0);
+      const enc = (process.env.SMTP_ENCRYPTION || '').trim().toUpperCase();
       if (port === 465 && enc === 'STARTTLS') {
         warnings.push('SMTP_PORT=465 typically requires SSL/TLS, not STARTTLS.');
       } else if (port === 587 && (enc === 'SSL' || enc === 'SSL/TLS' || enc === 'SMTPS')) {

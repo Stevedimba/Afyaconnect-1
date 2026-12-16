@@ -189,7 +189,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const openPasswordResetModal = (portal: 'facility' | 'courier') => {
     setResetModalPortal(portal);
-    setResetEmail(portal === 'facility' ? emailInput : courierInput);
+    setResetEmail('');
     setResetStep('request');
     setResetError(null);
     setResetSuccessMsg(null);
