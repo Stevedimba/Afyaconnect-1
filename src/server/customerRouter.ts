@@ -1716,54 +1716,98 @@ customerRouter.post('/api/facility/auth/forgot-password', botAuthDefenseMiddlewa
   }
   const cleanEmail = String(email).trim().toLowerCase();
   const { users, db } = getCustomerCollections();
-  const user = users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
-
-  // If user is a professional, generate / update a fresh activation token so they can recover/activate via /activate-practitioner
+  const user = users.find((u) => (u.email || '').toLowerCase() === cleanEmail && u.role !== 'patient');
   const prof = db.professionals?.find((p) => (p.email || '').toLowerCase() === cleanEmail);
-  if (prof) {
-    const activationToken = crypto.randomBytes(24).toString('hex');
-    const activationExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    prof.activation_token = activationToken;
-    prof.activation_expires_at = activationExpiresAt;
+  const portalUrl = getNotificationConfig().appBaseUrl;
+
+  let dispatchedViaTransactional = false;
+
+  if (prof && prof.email) {
+    const resetToken = crypto.randomBytes(24).toString('hex');
+    const resetExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    prof.activation_token = resetToken;
+    prof.activation_expires_at = resetExpiresAt;
     storageManager.saveImmediate();
 
-    const portalUrl = getNotificationConfig().appBaseUrl;
-    const facility = db.pharmacies?.find((f) => f.id === prof.facility_id);
-    void sendTransactionalEmail({
-      event: 'practitioner_registered',
-      recipient: prof.email!,
-      profileType: 'facility',
-      facilityId: prof.facility_id,
-      idempotencyKey: `prac_forgot:${prof.id}:${Date.now()}`,
-      payload: {
-        practitioner_name: prof.full_name,
-        facility_name: facility?.name || prof.facility_name || 'AfyaConnect Partner Centre',
-        registration_number: prof.registration_number,
-        action_url: `${portalUrl}/activate-practitioner?token=${activationToken}`,
-      },
-    }).catch(() => {});
-  }
-
-  const authClient = supabaseRepository.getAuthClient();
-  const redirectTo = `${getNotificationConfig().appBaseUrl}/reset-password`;
-
-  if (authClient) {
+    const resetUrl = `${portalUrl}/activate-practitioner?token=${resetToken}`;
     try {
-      await authClient.auth.resetPasswordForEmail(cleanEmail, { redirectTo });
+      const emailRes = await sendTransactionalEmail({
+        event: 'auth_password_reset',
+        recipient: prof.email,
+        profileType: 'facility',
+        category: 'security',
+        priority: 'HIGH',
+        facilityId: prof.facility_id,
+        userId: prof.user_id || user?.id,
+        skipRateLimit: true,
+        queueMode: 'immediate',
+        idempotencyKey: `prac_forgot:${prof.id}:${Date.now()}`,
+        payload: {
+          recipient_name: prof.full_name || user?.name || 'Healthcare Practitioner',
+          action_url: resetUrl,
+          portal_url: portalUrl,
+        },
+      });
+      dispatchedViaTransactional = Boolean(emailRes?.ok);
+      if (!emailRes?.ok) {
+        console.warn('[PasswordReset] Practitioner transactional email warning:', emailRes?.error || emailRes?.code);
+      }
     } catch (err) {
-      console.warn('[PasswordReset] Supabase resetPasswordForEmail dispatch warning:', err instanceof Error ? err.message : 'error');
+      console.warn('[PasswordReset] Practitioner email dispatch error:', err instanceof Error ? err.message : err);
+    }
+  } else if (user && user.email) {
+    const resetToken = crypto.randomBytes(24).toString('hex');
+    const resetExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    (user as any).reset_token = resetToken;
+    (user as any).reset_token_expires = resetExpiresAt;
+    storageManager.saveImmediate();
+
+    const resetUrl = `${portalUrl}/activate-practitioner?token=${resetToken}`;
+    try {
+      const emailRes = await sendTransactionalEmail({
+        event: 'auth_password_reset',
+        recipient: user.email,
+        profileType: 'facility',
+        category: 'security',
+        priority: 'HIGH',
+        facilityId: user.pharmacy_id || null,
+        userId: user.id,
+        skipRateLimit: true,
+        queueMode: 'immediate',
+        idempotencyKey: `staff_forgot:${user.id}:${Date.now()}`,
+        payload: {
+          recipient_name: user.name || 'Facility Staff',
+          action_url: resetUrl,
+          portal_url: portalUrl,
+        },
+      });
+      dispatchedViaTransactional = Boolean(emailRes?.ok);
+    } catch (err) {
+      console.warn('[PasswordReset] Staff email dispatch error:', err instanceof Error ? err.message : err);
     }
   }
 
-  if (user && user.role !== 'patient') {
+  if (!dispatchedViaTransactional) {
+    const authClient = supabaseRepository.getAuthClient();
+    const redirectTo = `${portalUrl}/reset-password`;
+    if (authClient) {
+      try {
+        await authClient.auth.resetPasswordForEmail(cleanEmail, { redirectTo });
+      } catch (err) {
+        console.warn('[PasswordReset] Supabase resetPasswordForEmail dispatch warning:', err instanceof Error ? err.message : 'error');
+      }
+    }
+  }
+
+  if (user || prof) {
     recordAuthAuditLog(
-      user.pharmacy_id || 'klinik_platform',
-      user.id,
-      user.name,
-      user.role,
+      user?.pharmacy_id || prof?.facility_id || 'klinik_platform',
+      user?.id || prof?.id || 'system',
+      user?.name || prof?.full_name || cleanEmail,
+      user?.role || 'professional',
       'PASSWORD_RESET_REQUESTED',
       'medium',
-      `Password reset / recovery link requested for ${user.role} account.`,
+      `Password reset / recovery link requested for ${user?.role || 'professional'} account.`,
       req.ip || '127.0.0.1'
     );
     storageManager.saveImmediate();

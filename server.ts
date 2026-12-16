@@ -1453,9 +1453,90 @@ app.post('/api/auth/login', botAuthDefenseMiddleware, async (req: Request, res: 
 
   const portalType = (req.body.portal_type || req.headers['x-portal-type'] || 'facility').toString().toLowerCase();
 
-  // 1. Call Supabase Auth signInWithPassword FIRST — no local/customer_profiles fallback
+  // 1. Call Supabase Auth signInWithPassword FIRST
   const supaAuth = await supabaseRepository.signInWithSupabasePassword(rawInput, String(password));
+  let pRow = supaAuth.profileRow;
+
   if (!supaAuth.ok || !supaAuth.userId) {
+    const cleanEmail = rawInput.toLowerCase();
+    const matchedUser = (db.users || []).find(
+      (u) => (u.email && u.email.toLowerCase() === cleanEmail) || (u.id && u.id === rawInput)
+    );
+    const matchedProf = (db.professionals || []).find(
+      (p) => (p.email && p.email.toLowerCase() === cleanEmail) || (matchedUser && p.user_id === matchedUser.id)
+    );
+
+    if (matchedUser && matchedUser.temp_password && matchedUser.temp_password === String(password)) {
+      const mappedRole: Role =
+        matchedUser.role === 'centre_owner'
+          ? 'centre_admin'
+          : matchedUser.role || 'professional';
+      const fullName = matchedUser.name || matchedProf?.full_name || cleanEmail.split('@')[0];
+      const resolvedLoginFacilityId = matchedUser.pharmacy_id || matchedProf?.facility_id || '';
+
+      if (portalType === 'patient' && mappedRole !== 'patient') {
+        return res.status(403).json({
+          error: 'This account is not a Patient account',
+          account_type: mappedRole,
+          recommended_portal: 'facility',
+        });
+      }
+      if (portalType === 'facility' && mappedRole === 'patient') {
+        return res.status(403).json({
+          error: 'This account is a Patient account, not a Facility account.',
+          account_type: 'patient',
+          recommended_portal: 'patient',
+        });
+      }
+
+      const sessionToken = `session-${matchedUser.id}-${Date.now()}`;
+      (matchedUser as any).session_token = sessionToken;
+      matchedUser.last_login = new Date().toISOString();
+      storageManager.saveImmediate();
+
+      // Background sync to Supabase Auth if configured
+      if (supabaseRepository.isConfigured()) {
+        void supabaseRepository.updateUserPasswordOrProvision({
+          email: matchedUser.email,
+          password: String(password),
+          role: mappedRole,
+          pharmacy_id: resolvedLoginFacilityId,
+          full_name: fullName,
+          userId: matchedUser.id,
+        }).catch(() => {});
+      }
+
+      const userSession: UserSession = {
+        id: matchedUser.id,
+        pharmacy_id: resolvedLoginFacilityId || (mappedRole === 'superadmin' ? 'klinik_platform' : 'all'),
+        name: fullName,
+        email: matchedUser.email || cleanEmail,
+        role: mappedRole,
+        phone: matchedUser.phone || matchedProf?.phone || '',
+        status: 'active',
+        mfa_enabled: false,
+        last_login: matchedUser.last_login,
+        ...(mappedRole === 'patient' ? { associated_patient_id: matchedUser.id } : {}),
+        created_at: matchedUser.created_at || new Date().toISOString(),
+      };
+
+      botDefenseEngine.recordAuthSuccess(clientIp, cleanEmail);
+      return res.json({
+        user: userSession,
+        environment: storageManager.getEnvironment(),
+        token: sessionToken,
+        supabase_access_token: sessionToken,
+        supabase_profile: {
+          id: matchedUser.id,
+          email: matchedUser.email,
+          full_name: fullName,
+          role: mappedRole,
+          profile_type: mappedRole === 'patient' ? 'patient' : mappedRole === 'courier' ? 'courier' : 'facility',
+          facility_id: resolvedLoginFacilityId,
+        },
+      });
+    }
+
     botDefenseEngine.recordAuthFailure(clientIp, rawInput.toLowerCase(), 'SUPABASE_AUTH_FAILED');
     return res.status(401).json({
       error: supaAuth.error || 'Invalid login credentials',
@@ -1463,11 +1544,26 @@ app.post('/api/auth/login', botAuthDefenseMiddleware, async (req: Request, res: 
   }
 
   // 2. AFTER successful auth, verify public.profiles WHERE id = auth.uid()
-  const pRow = supaAuth.profileRow;
   if (!pRow) {
-    return res.status(403).json({
-      error: 'Unable to load user profile from public.profiles.',
-    });
+    const cleanEmail = rawInput.toLowerCase();
+    const localUser = (db.users || []).find((u) => u.id === supaAuth.userId || (u.email && u.email.toLowerCase() === cleanEmail));
+    const localProf = (db.professionals || []).find((p) => (localUser && p.user_id === localUser.id) || (p.email && p.email.toLowerCase() === cleanEmail));
+    if (localUser || localProf) {
+      pRow = {
+        id: supaAuth.userId,
+        email: localUser?.email || localProf?.email || cleanEmail,
+        full_name: localUser?.name || localProf?.full_name || '',
+        role: localUser?.role || 'professional',
+        profile_type: 'facility',
+        facility_id: localUser?.pharmacy_id || localProf?.facility_id || '',
+        phone: localUser?.phone || localProf?.phone || '',
+        created_at: new Date().toISOString(),
+      };
+    } else {
+      return res.status(403).json({
+        error: 'Unable to load user profile from public.profiles.',
+      });
+    }
   }
 
   const profileType = String(pRow.profile_type || '').trim().toLowerCase();

@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-12-16T09:02:51.212Z",
+  "last_updated_at": "2026-12-16T23:00:49.003Z",
   "pharmacies": [
     {
       "id": "e332394b-09bf-462d-8089-b192c096a4dc",
@@ -101,9 +101,67 @@
       "temp_password": "PatientPass#2026",
       "must_change_password": false,
       "created_at": "2026-11-04T04:50:47.519Z"
+    },
+    {
+      "id": "user-tmc-jane-test-2026",
+      "pharmacy_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "name": "Dr. Jane Test",
+      "email": "stevedimba+test2@gmail.com",
+      "phone": "+254 700000002",
+      "role": "professional",
+      "status": "active",
+      "mfa_enabled": false,
+      "temp_password": "Afya#2026Secure",
+      "must_change_password": false,
+      "created_at": "2026-12-16T23:00:48.998Z"
+    },
+    {
+      "id": "user-tmc-admin-2026",
+      "pharmacy_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "name": "Dr. John Test",
+      "email": "stevedimba+testmed@gmail.com",
+      "phone": "+254 712 000000",
+      "role": "centre_admin",
+      "status": "active",
+      "mfa_enabled": false,
+      "temp_password": "Afya#2026Secure",
+      "must_change_password": false,
+      "created_at": "2026-12-16T23:00:48.998Z"
     }
   ],
-  "patients": [],
+  "patients": [
+    {
+      "id": "patient-tester-3-tmc",
+      "pharmacy_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "patient_number": "PAT-TMC-0003",
+      "name": "Tester 3",
+      "dob": "1990-01-01",
+      "gender": "Male",
+      "phone": "0700000005",
+      "email": "stevedimba+test3@gmail.com",
+      "address": "Nairobi, Kenya",
+      "emergency_contact": {
+        "name": "Emergency Contact",
+        "relationship": "Next of Kin",
+        "phone": "0700000005"
+      },
+      "status": "active",
+      "allergies": [],
+      "chronic_conditions": [],
+      "adherence_rate": 100,
+      "consent": {
+        "privacy_notice_acknowledged": true,
+        "healthcare_processing": true,
+        "sms_consent": true,
+        "whatsapp_consent": true,
+        "sponsor_consent": false,
+        "consent_date": "2026-12-16T23:02:44.134Z",
+        "version": "v1.0",
+        "captured_by": "System Migration"
+      },
+      "created_at": "2026-12-16T23:02:44.134Z"
+    }
+  ],
   "vitals": [],
   "inventory": [],
   "prescriptions": [],
@@ -5021,6 +5079,47 @@
   ],
   "professionals": [
     {
+      "id": "prof-tmc-jane-test-2026",
+      "user_id": "user-tmc-jane-test-2026",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_name": "Test Medical Center",
+      "category_id": "cat-gp-doctor",
+      "category_name": "General Practitioner",
+      "category_slug": "general-practitioner",
+      "full_name": "Dr. Jane Test",
+      "title": "Clinical Specialist & General Practitioner",
+      "bio": "Experienced medical practitioner at Test Medical Center providing clinical care, diagnostic consultations, and therapeutic follow-ups.",
+      "qualifications": [
+        "MBChB (UON)",
+        "KMPDC Registered Practitioner"
+      ],
+      "registration_number": "KMPDC/B67890/2026",
+      "licensing_body": "KMPDC",
+      "years_experience": 6,
+      "specializations": [
+        "Clinical Medicine",
+        "Telehealth",
+        "General Practice"
+      ],
+      "languages": [
+        "English",
+        "Swahili"
+      ],
+      "consultation_fee_kes": 1150,
+      "physical_enabled": true,
+      "phone_enabled": true,
+      "video_enabled": true,
+      "chat_enabled": true,
+      "verification_status": "verified",
+      "verification_state": "APPROVED",
+      "regulatory_verification_status": "verified",
+      "status": "active",
+      "email": "stevedimba+test2@gmail.com",
+      "phone": "+254 700000002",
+      "created_at": "2026-12-16T23:00:48.998Z",
+      "updated_at": "2026-12-16T23:00:48.998Z"
+    },
+    {
       "id": "prof-tmc-gp-1797411770277",
       "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
       "facility_name": "Test Medical Center",
@@ -5063,7 +5162,70 @@
   "professionalCredentials": [],
   "professionalServices": [],
   "professionalAvailability": [],
-  "consultationAppointments": [],
+  "consultationAppointments": [
+    {
+      "id": "appt-ac-2026-0101",
+      "appointment_number": "AC-2026-0101",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_name": "Test Medical Center",
+      "professional_id": "prof-tmc-gp-1797411770277",
+      "professional_name": "Dr. Test Medical Practitioner, MD",
+      "professional_category": "General Practitioner",
+      "professional_reg_number": "KMPDC/A12345/2026",
+      "customer_id": "cust-tester-3",
+      "customer_name": "Tester 3",
+      "customer_phone": "0700000005",
+      "customer_email": "stevedimba+test3@gmail.com",
+      "consultation_mode": "physical",
+      "scheduled_date": "2026-12-16",
+      "scheduled_time": "08:00",
+      "duration_minutes": 30,
+      "fee_kes": 2.3,
+      "gross_fee_kes": 2.3,
+      "payment_method": "personal_mpesa",
+      "payment_status": "paid",
+      "status": "confirmed",
+      "payment_reference": "ULF915NSKB",
+      "mpesa_receipt_number": "ULF915NSKB",
+      "checkout_request_id": "c2e31a91-1a12-4415-8300-a65b6b9f6211",
+      "patient_id": "patient-tester-3-tmc",
+      "corporate_covered_kes": 0,
+      "customer_copay_kes": 2.3,
+      "created_at": "2026-12-16T23:02:44.134Z",
+      "updated_at": "2026-12-16T23:02:44.134Z"
+    },
+    {
+      "id": "appt-ac-2026-0102",
+      "appointment_number": "AC-2026-0102",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_name": "Test Medical Center",
+      "professional_id": "prof-tmc-gp-1797411770277",
+      "professional_name": "Dr. Test Medical Practitioner, MD",
+      "professional_category": "General Practitioner",
+      "professional_reg_number": "KMPDC/A12345/2026",
+      "customer_id": "cust-tester-3",
+      "customer_name": "Tester 3",
+      "customer_phone": "0700000005",
+      "customer_email": "stevedimba+test3@gmail.com",
+      "consultation_mode": "physical",
+      "scheduled_date": "2026-12-16",
+      "scheduled_time": "08:30",
+      "duration_minutes": 30,
+      "fee_kes": 2.3,
+      "gross_fee_kes": 2.3,
+      "payment_method": "personal_mpesa",
+      "payment_status": "paid",
+      "status": "in_progress",
+      "payment_reference": "ULF915NVL7",
+      "mpesa_receipt_number": "ULF915NVL7",
+      "checkout_request_id": "964910ea-dd95-43b5-b31e-e1a891734b7c",
+      "patient_id": "patient-tester-3-tmc",
+      "corporate_covered_kes": 0,
+      "customer_copay_kes": 2.3,
+      "created_at": "2026-12-16T23:02:44.134Z",
+      "updated_at": "2026-12-16T23:02:44.134Z"
+    }
+  ],
   "consultationSessions": [],
   "consultationMessages": [],
   "corporateClients": [],
@@ -5913,7 +6075,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-12-16T09:02:50.294Z"
+      "updated_at": "2026-12-16T23:00:48.997Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],

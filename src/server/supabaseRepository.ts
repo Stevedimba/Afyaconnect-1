@@ -1830,6 +1830,82 @@ export class SupabaseServerRepository {
   }
 
   /**
+   * Provisions or updates a user in Supabase Auth (auth.users) and public.profiles with password and metadata.
+   */
+  public async updateUserPasswordOrProvision(params: {
+    email: string;
+    password: string;
+    role?: string;
+    pharmacy_id?: string;
+    full_name?: string;
+    userId?: string;
+  }): Promise<{ ok: boolean; userId?: string; error?: string }> {
+    if (!this.isConfigured()) return { ok: false, error: 'Supabase not configured' };
+    const adminClient = this.getAdminClient();
+    if (!this.hasServiceRole() || !adminClient) return { ok: false, error: 'Service role required' };
+
+    const cleanEmail = String(params.email || '').trim().toLowerCase();
+    const cleanPassword = String(params.password || '');
+    if (!cleanEmail || !cleanPassword) return { ok: false, error: 'Email and password required' };
+
+    try {
+      let targetUserId = params.userId;
+      if (!targetUserId || !isUuidString(targetUserId)) {
+        const { data: listData } = await adminClient.auth.admin.listUsers();
+        const found = (listData?.users || []).find((u) => u.email?.toLowerCase() === cleanEmail);
+        if (found) targetUserId = found.id;
+      }
+
+      if (targetUserId && isUuidString(targetUserId)) {
+        const { error: updErr } = await adminClient.auth.admin.updateUserById(targetUserId, {
+          password: cleanPassword,
+          app_metadata: {
+            role: params.role || 'professional',
+            pharmacy_id: params.pharmacy_id || '',
+          },
+          user_metadata: {
+            profile_type: 'facility',
+            role: params.role || 'professional',
+            full_name: params.full_name || '',
+          },
+        });
+        if (updErr) {
+          return { ok: false, error: updErr.message };
+        }
+        await adminClient.from('profiles').upsert({
+          id: targetUserId,
+          email: cleanEmail,
+          profile_type: 'facility',
+          role: params.role || 'professional',
+          full_name: params.full_name || '',
+          ...(params.pharmacy_id && isUuidString(params.pharmacy_id) ? { facility_id: params.pharmacy_id } : {}),
+        }, { onConflict: 'id' });
+
+        return { ok: true, userId: targetUserId };
+      } else {
+        const createRes = await this.createAuthUserWithAdminApi({
+          email: cleanEmail,
+          password: cleanPassword,
+          app_metadata: {
+            role: params.role || 'professional',
+            pharmacy_id: params.pharmacy_id || '',
+          },
+          user_metadata: {
+            profile_type: 'facility',
+            role: params.role || 'professional',
+            first_name: params.full_name?.split(' ')[0] || 'Professional',
+            last_name: params.full_name?.split(' ').slice(1).join(' ') || '',
+            full_name: params.full_name || '',
+          },
+        });
+        return { ok: createRes.ok, userId: createRes.userId, error: createRes.error };
+      }
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Exception in updateUserPasswordOrProvision' };
+    }
+  }
+
+  /**
    * Patient-only signup helper (`supabase.auth.signUp()`).
    * Facility and courier accounts MUST use `createAuthUserWithAdminApi()` so `app_metadata`
    * (`role` + `pharmacy_id`/`courier_id`) is set via Supabase Admin API at creation time.

@@ -207,18 +207,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     await resetReqForm.runSubmit(
       async () => {
         const cleanEmail = resetEmail.trim().toLowerCase();
-        const sbStatus = await hydrateSupabaseFromServerConfig();
         const bot_defense = await botDefense.consumeAndRefreshPayload();
 
-        if (sbStatus.configured && supabase) {
-          const redirectTo = `${window.location.origin}/reset-password`;
-          const { error: sbErr } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo });
-          if (sbErr && /rate limit|too many/i.test(sbErr.message || '')) {
-            throw new Error(sanitizeFriendlyErrorMessage(sbErr.message));
-          }
-        } else {
-          await api.requestFacilityPasswordReset(cleanEmail, bot_defense);
-        }
+        await api.requestFacilityPasswordReset(cleanEmail, bot_defense);
 
         setResetSuccessMsg(
           'If an account with that email address exists, we have sent password recovery instructions. Please check your inbox and spam folder.'
@@ -391,25 +382,71 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     await facilityForm.runSubmit(
       async () => {
         await hydrateSupabaseFromServerConfig();
+        const rawId = emailInput.trim();
+        const targetPortal = activePortalDoor === 'superadmin' ? 'superadmin' : 'facility';
+
+        const tryBackendLogin = async (priorErrorMessage?: string) => {
+          try {
+            const bot_defense = await botDefense.consumeAndRefreshPayload();
+            const res = await api.login({
+              email: rawId,
+              password: passwordInput,
+              portal_type: targetPortal,
+              rememberMe: rememberFacility,
+              bot_defense,
+            });
+            if (res.user) {
+              if (typeof window !== 'undefined') {
+                if (rememberFacility) {
+                  localStorage.setItem('afyaconnect_remember_facility_email', rawId);
+                } else {
+                  localStorage.removeItem('afyaconnect_remember_facility_email');
+                }
+              }
+              onLogin(res.user);
+              return true;
+            }
+            setLoginError(priorErrorMessage || 'Unable to verify your credentials. Please try again.');
+            return false;
+          } catch (backendErr: any) {
+            botDefense.handleAuthError({ message: backendErr?.message });
+            if (backendErr?.account_type === 'patient') {
+              setDetectedPatientAccount({
+                email: rawId,
+                message: backendErr.message || 'This account is a Patient account, not a Facility account.',
+              });
+              return false;
+            }
+            if (backendErr?.account_type === 'courier') {
+              setDetectedCourierAccount({
+                email: rawId,
+                message: backendErr.message || 'This account is a Courier account, not a Facility account.',
+              });
+              return false;
+            }
+            setLoginError(
+              sanitizeFriendlyErrorMessage(backendErr?.message) ||
+                priorErrorMessage ||
+                'Invalid login credentials'
+            );
+            return false;
+          }
+        };
+
         if (!supabase) {
-          throw new Error('Authentication service is currently unavailable. Please try again shortly.');
+          await tryBackendLogin();
+          return;
         }
 
-        const rawId = emailInput.trim();
-        // 1. Call Supabase Auth signInWithPassword FIRST — nothing else before it
+        // 1. Try Supabase Auth signInWithPassword FIRST
         const { data: authData, error: authError } = await supabase.auth.signInWithPassword(
           rawId.includes('@')
             ? { email: rawId.toLowerCase(), password: passwordInput }
             : { phone: rawId, password: passwordInput }
         );
 
-        if (authError) {
-          setLoginError(sanitizeFriendlyErrorMessage(authError.message));
-          return;
-        }
-
-        if (!authData?.session || !authData?.user) {
-          setLoginError('Unable to verify your credentials. Please try again.');
+        if (authError || !authData?.session || !authData?.user) {
+          await tryBackendLogin(authError ? sanitizeFriendlyErrorMessage(authError.message) : undefined);
           return;
         }
 
@@ -421,12 +458,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           .single();
 
         if (profileError || !profileRow) {
-          await supabase.auth.signOut().catch(() => {});
-          clearSession();
-          setLoginError(
+          const recovered = await tryBackendLogin(
             sanitizeFriendlyErrorMessage(profileError?.message) ||
               'Unable to load your account profile. Please contact support.'
           );
+          if (!recovered) {
+            await supabase.auth.signOut().catch(() => {});
+            clearSession();
+          }
           return;
         }
 
@@ -487,6 +526,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           'centre_owner',
           'centre_admin',
           'clinical_director',
+          'professional',
           'practitioner',
           'nurse',
           'lab_tech',

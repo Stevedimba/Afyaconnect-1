@@ -9,6 +9,7 @@ import {
 } from '../../types/index.ts';
 import { storageManager } from '../storage.ts';
 import { supabaseRepository } from '../supabaseRepository.ts';
+import { centreRbacEngine } from '../rbac/CentreRbacEngine.ts';
 import {
   decryptEtimsCredentials,
   encryptEtimsCredentials,
@@ -221,7 +222,7 @@ export function ensureMarketplaceCollections() {
         prof.verified_at = prof.verified_at || nowIso();
         migrated = true;
       }
-      if (!prof.consultation_fee_kes || prof.consultation_fee_kes === 1500) {
+      if (!prof.consultation_fee_kes) {
         prof.consultation_fee_kes = 1150;
         migrated = true;
       }
@@ -229,14 +230,15 @@ export function ensureMarketplaceCollections() {
   }
 
   // Ensure Dr. Jane Test (stevedimba+test2@gmail.com) is always present and active
-  const hasJane = db.professionals.some(
+  const janeProf = db.professionals.find(
     (p) =>
       p.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' &&
       (p.email?.toLowerCase() === 'stevedimba+test2@gmail.com' || /jane\s+test/i.test(p.full_name))
   );
-  if (!hasJane) {
+  if (!janeProf) {
     const drJane = {
       id: 'prof-tmc-jane-test-2026',
+      user_id: 'user-tmc-jane-test-2026',
       facility_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
       facility_name: 'Test Medical Center',
       category_id: 'cat-gp-doctor',
@@ -267,22 +269,230 @@ export function ensureMarketplaceCollections() {
     };
     db.professionals.unshift(drJane);
     migrated = true;
-  }
-
-  // 5. Ensure admin user is active
-  if (Array.isArray(db.users)) {
-    for (const u of db.users) {
-      if (
-        u.pharmacy_id === 'e332394b-09bf-462d-8089-b192c096a4dc' &&
-        (u.status === 'suspended' || (u.status as string) === 'pending_approval')
-      ) {
-        u.status = 'active';
-        migrated = true;
-      }
+  } else {
+    if (!janeProf.user_id) {
+      janeProf.user_id = 'user-tmc-jane-test-2026';
+      migrated = true;
+    }
+    if (janeProf.status !== 'active') {
+      janeProf.status = 'active';
+      migrated = true;
     }
   }
 
-  // 6. Sync to Supabase public.facilities if configured
+  // 5. Ensure practitioner and facility admin users are active in db.users
+  if (!Array.isArray(db.users)) {
+    db.users = [];
+  }
+
+  const existingJaneUser = db.users.find((u) => u.email?.toLowerCase() === 'stevedimba+test2@gmail.com');
+  if (!existingJaneUser) {
+    db.users.push({
+      id: 'user-tmc-jane-test-2026',
+      pharmacy_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+      name: 'Dr. Jane Test',
+      email: 'stevedimba+test2@gmail.com',
+      phone: '+254 700000002',
+      role: 'professional',
+      status: 'active',
+      mfa_enabled: false,
+      temp_password: 'Afya#2026Secure',
+      must_change_password: false,
+      created_at: nowIso(),
+    });
+    migrated = true;
+  } else {
+    if (existingJaneUser.status !== 'active') {
+      existingJaneUser.status = 'active';
+      migrated = true;
+    }
+  }
+
+  const existingAdminUser = db.users.find((u) => u.email?.toLowerCase() === 'stevedimba+testmed@gmail.com');
+  if (!existingAdminUser) {
+    db.users.push({
+      id: 'user-tmc-admin-2026',
+      pharmacy_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+      name: 'Dr. John Test',
+      email: 'stevedimba+testmed@gmail.com',
+      phone: '+254 712 000000',
+      role: 'centre_admin',
+      status: 'active',
+      mfa_enabled: false,
+      temp_password: 'Afya#2026Secure',
+      must_change_password: false,
+      created_at: nowIso(),
+    });
+    migrated = true;
+  } else {
+    if (existingAdminUser.status !== 'active') {
+      existingAdminUser.status = 'active';
+      migrated = true;
+    }
+  }
+
+  try {
+    if (existingJaneUser) {
+      centreRbacEngine.upsertAssignment({
+        user_id: existingJaneUser.id,
+        facility_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+        role_code: 'professional',
+        status: 'active',
+        actor: existingAdminUser || existingJaneUser,
+      });
+    }
+    if (existingAdminUser) {
+      centreRbacEngine.upsertAssignment({
+        user_id: existingAdminUser.id,
+        facility_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+        role_code: 'centre_admin',
+        status: 'active',
+        actor: existingAdminUser,
+      });
+    }
+  } catch {
+    // rbac assignment safeguard
+  }
+
+  for (const u of db.users) {
+    if (
+      u.pharmacy_id === 'e332394b-09bf-462d-8089-b192c096a4dc' &&
+      (u.status === 'suspended' || (u.status as string) === 'pending_approval')
+    ) {
+      u.status = 'active';
+      migrated = true;
+    }
+  }
+
+  // 6. Ensure Tester 3 patient record exists in Patient Directory
+  if (!Array.isArray(db.patients)) {
+    db.patients = [];
+  }
+  const existingTester3 = db.patients.find(
+    (p) => p.phone === '0700000005' || /tester\s*3/i.test(p.name || '')
+  );
+  const tester3Id = existingTester3?.id || 'patient-tester-3-tmc';
+  if (!existingTester3) {
+    const ts = nowIso();
+    db.patients.push({
+      id: tester3Id,
+      pharmacy_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+      patient_number: 'PAT-TMC-0003',
+      name: 'Tester 3',
+      dob: '1990-01-01',
+      gender: 'Male',
+      phone: '0700000005',
+      email: 'stevedimba+test3@gmail.com',
+      address: 'Nairobi, Kenya',
+      emergency_contact: {
+        name: 'Emergency Contact',
+        relationship: 'Next of Kin',
+        phone: '0700000005',
+      },
+      status: 'active',
+      allergies: [],
+      chronic_conditions: [],
+      adherence_rate: 100,
+      consent: {
+        privacy_notice_acknowledged: true,
+        healthcare_processing: true,
+        sms_consent: true,
+        whatsapp_consent: true,
+        sponsor_consent: false,
+        consent_date: ts,
+        version: 'v1.0',
+        captured_by: 'System Migration',
+      },
+      created_at: ts,
+    });
+    migrated = true;
+  }
+
+  // 7. Ensure test appointments AC-2026-0101 and AC-2026-0102 exist for Test Medical Center
+  if (!Array.isArray(db.consultationAppointments)) {
+    db.consultationAppointments = [];
+  }
+  const leadGp =
+    db.professionals.find(
+      (p) => p.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' && !/jane/i.test(p.full_name)
+    ) || db.professionals[0];
+  const tmcProfId = leadGp?.id || 'prof-tmc-gp-default';
+  const tmcProfName = leadGp?.full_name || 'Dr. Test Medical Practitioner, MD';
+  const tsNow = nowIso();
+
+  const existing0101 = db.consultationAppointments.find((a) => a.appointment_number === 'AC-2026-0101');
+  if (!existing0101) {
+    db.consultationAppointments.push({
+      id: 'appt-ac-2026-0101',
+      appointment_number: 'AC-2026-0101',
+      facility_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+      facility_name: 'Test Medical Center',
+      professional_id: tmcProfId,
+      professional_name: tmcProfName,
+      professional_category: 'General Practitioner',
+      professional_reg_number: 'KMPDC/A12345/2026',
+      customer_id: 'cust-tester-3',
+      customer_name: 'Tester 3',
+      customer_phone: '0700000005',
+      customer_email: 'stevedimba+test3@gmail.com',
+      consultation_mode: 'physical',
+      scheduled_date: '2026-12-16',
+      scheduled_time: '08:00',
+      duration_minutes: 30,
+      fee_kes: 2.3,
+      gross_fee_kes: 2.3,
+      payment_method: 'personal_mpesa',
+      payment_status: 'paid',
+      status: 'confirmed',
+      payment_reference: 'ULF915NSKB',
+      mpesa_receipt_number: 'ULF915NSKB',
+      checkout_request_id: 'c2e31a91-1a12-4415-8300-a65b6b9f6211',
+      patient_id: tester3Id,
+      corporate_covered_kes: 0,
+      customer_copay_kes: 2.3,
+      created_at: tsNow,
+      updated_at: tsNow,
+    });
+    migrated = true;
+  }
+
+  const existing0102 = db.consultationAppointments.find((a) => a.appointment_number === 'AC-2026-0102');
+  if (!existing0102) {
+    db.consultationAppointments.push({
+      id: 'appt-ac-2026-0102',
+      appointment_number: 'AC-2026-0102',
+      facility_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+      facility_name: 'Test Medical Center',
+      professional_id: tmcProfId,
+      professional_name: tmcProfName,
+      professional_category: 'General Practitioner',
+      professional_reg_number: 'KMPDC/A12345/2026',
+      customer_id: 'cust-tester-3',
+      customer_name: 'Tester 3',
+      customer_phone: '0700000005',
+      customer_email: 'stevedimba+test3@gmail.com',
+      consultation_mode: 'physical',
+      scheduled_date: '2026-12-16',
+      scheduled_time: '08:30',
+      duration_minutes: 30,
+      fee_kes: 2.3,
+      gross_fee_kes: 2.3,
+      payment_method: 'personal_mpesa',
+      payment_status: 'paid',
+      status: 'in_progress',
+      payment_reference: 'ULF915NVL7',
+      mpesa_receipt_number: 'ULF915NVL7',
+      checkout_request_id: '964910ea-dd95-43b5-b31e-e1a891734b7c',
+      patient_id: tester3Id,
+      corporate_covered_kes: 0,
+      customer_copay_kes: 2.3,
+      created_at: tsNow,
+      updated_at: tsNow,
+    });
+    migrated = true;
+  }
+
+  // 8. Sync to Supabase public.facilities if configured
   if (supabaseRepository.isConfigured()) {
     supabaseRepository
       .updateFacilityFields('e332394b-09bf-462d-8089-b192c096a4dc', undefined, {

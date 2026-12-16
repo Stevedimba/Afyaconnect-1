@@ -13,11 +13,14 @@ COPY package.json package-lock.json ./
 RUN npm install --legacy-peer-deps --no-audit --no-fund --loglevel=error
 
 COPY . .
+RUN mkdir -p /app/seed_data && cp -r /app/data/* /app/seed_data/
 RUN npm run build
 
 ENV NODE_ENV=production
 ENV PORT=8080
+ENV AFYACONNECT_DATA_DIR=/app/data
+VOLUME ["/app/data"]
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
-  Cmd curl -fsS http://127.0.0.1:${PORT:-8080}/health || exit 1
+  CMD curl -fsS http://127.0.0.1:${PORT:-8080}/health || exit 1
 CMD ["npm","start"]
