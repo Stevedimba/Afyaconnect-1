@@ -201,6 +201,8 @@ export function ensureMarketplaceCollections() {
       chat_enabled: true,
       is_clinical_director: true,
       verification_status: 'verified' as any,
+      verification_state: 'APPROVED' as any,
+      regulatory_verification_status: 'verified' as any,
       status: 'active' as any,
       email: 'stevedimba+testgp@gmail.com',
       phone: '+254 712 000000',
@@ -213,6 +215,8 @@ export function ensureMarketplaceCollections() {
     for (const prof of existingProfsForTmc) {
       if (prof.verification_status !== 'verified' || prof.status !== 'active') {
         prof.verification_status = 'verified';
+        prof.verification_state = 'APPROVED';
+        prof.regulatory_verification_status = 'verified';
         prof.status = 'active';
         prof.verified_at = prof.verified_at || nowIso();
         migrated = true;
@@ -222,6 +226,47 @@ export function ensureMarketplaceCollections() {
         migrated = true;
       }
     }
+  }
+
+  // Ensure Dr. Jane Test (stevedimba+test2@gmail.com) is always present and active
+  const hasJane = db.professionals.some(
+    (p) =>
+      p.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' &&
+      (p.email?.toLowerCase() === 'stevedimba+test2@gmail.com' || /jane\s+test/i.test(p.full_name))
+  );
+  if (!hasJane) {
+    const drJane = {
+      id: 'prof-tmc-jane-test-2026',
+      facility_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+      facility_name: 'Test Medical Center',
+      category_id: 'cat-gp-doctor',
+      category_name: 'General Practitioner',
+      category_slug: 'general-practitioner',
+      full_name: 'Dr. Jane Test',
+      title: 'Clinical Specialist & General Practitioner',
+      bio: 'Experienced medical practitioner at Test Medical Center providing clinical care, diagnostic consultations, and therapeutic follow-ups.',
+      qualifications: ['MBChB (UON)', 'KMPDC Registered Practitioner'],
+      registration_number: 'KMPDC/B67890/2026',
+      licensing_body: 'KMPDC',
+      years_experience: 6,
+      specializations: ['Clinical Medicine', 'Telehealth', 'General Practice'],
+      languages: ['English', 'Swahili'],
+      consultation_fee_kes: 1150,
+      physical_enabled: true,
+      phone_enabled: true,
+      video_enabled: true,
+      chat_enabled: true,
+      verification_status: 'verified' as any,
+      verification_state: 'APPROVED' as any,
+      regulatory_verification_status: 'verified' as any,
+      status: 'active' as any,
+      email: 'stevedimba+test2@gmail.com',
+      phone: '+254 700000002',
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    };
+    db.professionals.unshift(drJane);
+    migrated = true;
   }
 
   // 5. Ensure admin user is active
@@ -250,7 +295,7 @@ export function ensureMarketplaceCollections() {
   }
 
   if (migrated) {
-    storageManager.scheduleSave();
+    storageManager.saveImmediate();
   }
 
   return db;
