@@ -1528,7 +1528,7 @@ export function renderEmailTemplate(
                 Support: <a href="mailto:${escapeHtml(cfg.mailReplyTo)}" style="color:#0f172a;text-decoration:underline;">${escapeHtml(cfg.mailReplyTo)}</a>
               </p>
               <p style="margin:0 0 8px;color:#475569;">
-                This is an automated notification from AfyaConnect. Replies are directed to our support team at ${escapeHtml(cfg.mailReplyTo)}.
+                This is an automated notification from AfyaConnect. Replies are directed to our support team at <a href="mailto:${escapeHtml(cfg.mailReplyTo)}" style="color:#0f172a;text-decoration:underline;">${escapeHtml(cfg.mailReplyTo)}</a>.
               </p>
               <p style="margin:0 0 8px;">
                 <a href="${escapeHtml(privacyUrl)}" style="color:#475569;text-decoration:underline;">Privacy Policy</a>

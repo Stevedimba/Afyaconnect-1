@@ -1573,6 +1573,35 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <span className="hidden sm:inline text-slate-600">·</span>
           <div className="flex items-center gap-2.5 flex-wrap justify-center">
             <a
+              href="mailto:support@klinik.co.ke"
+              onClick={(e) => {
+                e.preventDefault();
+                const mailtoUrl = 'mailto:support@klinik.co.ke';
+                const gmailWeb = 'https://mail.google.com/mail/?view=cm&to=support@klinik.co.ke';
+                const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+                if (isMobile) {
+                  try {
+                    window.location.href = mailtoUrl;
+                  } catch {
+                    // fallback
+                  }
+                }
+                if (navigator.clipboard) {
+                  navigator.clipboard.writeText('support@klinik.co.ke').then(() => {
+                    const event = new CustomEvent('app-toast', { detail: { message: 'Support email support@klinik.co.ke copied to clipboard!', type: 'success' } });
+                    window.dispatchEvent(event);
+                  }).catch(() => {});
+                }
+                setTimeout(() => {
+                  window.open(gmailWeb, '_blank');
+                }, 400);
+              }}
+              className="text-cyan-400 hover:text-cyan-300 hover:underline font-medium cursor-pointer whitespace-nowrap"
+            >
+              support@klinik.co.ke
+            </a>
+            <span className="text-slate-600">·</span>
+            <a
               href="/privacy-policy"
               onClick={(e) => {
                 e.preventDefault();
