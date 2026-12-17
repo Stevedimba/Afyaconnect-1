@@ -586,8 +586,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4" /> },
       ].filter(Boolean) as NavSection['items'];
 
-      const resolvedCentreRole = centreRbacCtx?.role_code || (currentRole === 'admin' ? 'centre_admin' : currentRole);
-      const isCentreOwnerOrAdmin = ['centre_owner', 'centre_admin', 'admin'].includes(resolvedCentreRole);
+      const resolvedCentreRole = centreRbacCtx?.role_code || currentRole;
+      const isCentreOwnerOrAdmin = ['centre_owner', 'centre_admin'].includes(resolvedCentreRole);
       const isIntakeStaff = ['intake_counsellor', 'intake_officer'].includes(resolvedCentreRole);
       const isClinicalLead = ['clinical_counselling_manager', 'clinical_director'].includes(resolvedCentreRole);
       const isPractitionerStaff = resolvedCentreRole === 'professional';
