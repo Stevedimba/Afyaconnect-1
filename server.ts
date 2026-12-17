@@ -20369,6 +20369,11 @@ async function startServer() {
     return next(err);
   });
 
+  const publicDirPath = path.resolve(__dirname, 'public');
+  if (fs.existsSync(publicDirPath)) {
+    app.use(express.static(publicDirPath));
+  }
+
   if (process.env.NODE_ENV !== 'production') {
     let viteMiddlewareFn: ((req: Request, res: Response, next: NextFunction) => void) | null = null;
     const viteReadyPromise = (async () => {

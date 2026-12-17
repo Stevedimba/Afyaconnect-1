@@ -26,6 +26,8 @@ import {
   BarChart3,
   Package,
   X,
+  Check,
+  User,
 } from 'lucide-react';
 import { Role, UserSession, PharmacyTenant } from '../../types';
 import { api, clearSession, setSession } from '../../services/api';
@@ -674,21 +676,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   }, [activePortalDoor]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#EBF3FF] via-[#F5F9FF] to-[#E2EEFE] text-slate-900 flex flex-col justify-between px-4 py-3 sm:px-6 sm:py-4 lg:px-8 lg:py-5">
+    <div className="min-h-screen lg:h-screen lg:max-h-screen bg-gradient-to-b from-[#EBF3FF] via-[#F5F9FF] to-[#E2EEFE] text-slate-900 flex flex-col justify-between px-3 py-2 sm:px-5 sm:py-2.5 lg:px-8 lg:py-2 overflow-x-hidden">
       {/* Top Bar Brand with Klinik Telehealth Logo */}
-      <header className="max-w-7xl w-full mx-auto flex items-center justify-between gap-3 sm:gap-6 pb-3 sm:pb-4 border-b border-slate-200/80">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="bg-white rounded-xl p-1 sm:p-1.5 shadow-sm border border-slate-200 flex items-center justify-center shrink-0">
+      <header className="max-w-7xl w-full mx-auto flex items-center justify-between gap-3 sm:gap-6 pb-2 sm:pb-2.5 border-b border-slate-200/80 shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="bg-white rounded-xl p-1 sm:p-1.5 shadow-xs border border-slate-200 flex items-center justify-center shrink-0">
             <img
               src="/assets/aistudio/Klinik-Telehealth-LOGO_61b54137.webp"
               alt="Klinik Telehealth"
               decoding="async"
-              className="h-8 sm:h-10 w-auto object-contain"
+              className="h-7 sm:h-8 w-auto object-contain"
             />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight bg-white px-2.5 py-0.5 rounded-lg shadow-xs border border-slate-200 leading-tight shrink-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-base sm:text-lg font-extrabold tracking-tight bg-white px-2 py-0.5 rounded-lg shadow-xs border border-slate-200 leading-tight shrink-0">
                 <span className="text-slate-900">Afya</span>
                 <span className="text-[#00A3FF]">Connect</span>
               </h1>
@@ -696,7 +698,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 Powered by Klinik Telehealth
               </span>
             </div>
-            <p className="hidden md:block text-xs text-slate-500 mt-0.5 truncate">
+            <p className="hidden md:block text-[11px] text-slate-500 mt-0.5 truncate">
               Healthcare made simple, connected and accessible.
             </p>
           </div>
@@ -765,7 +767,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       </header>
 
       {/* Main Container */}
-      <main className="max-w-7xl w-full mx-auto my-auto py-4 sm:py-5 lg:py-4 flex flex-col items-center justify-center">
+      <main className="max-w-7xl w-full mx-auto my-auto py-1 sm:py-2 flex flex-col items-center justify-center flex-1 min-h-0">
         {/* Inactivity Alert / Notice */}
         {inactivityLoggedOut && (
           <div className="w-full mb-6 p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-200 flex items-start gap-3">
@@ -1374,94 +1376,111 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           </div>
         ) : (
-          /* VIEW 3: LIGHT THEME LANDING PAGE SELECTOR */
-          <div className="w-full animate-in fade-in duration-200 py-2">
+          /* VIEW 3: LIGHT THEME LANDING PAGE SELECTOR - FITS VIEWPORT WITHOUT SCROLLING */
+          <div className="w-full animate-in fade-in duration-200 py-1 sm:py-2 flex flex-col justify-between flex-1 min-h-0">
             {/* HERO INTRO */}
-            <div className="text-center mb-6 sm:mb-8 lg:mb-10 max-w-2xl mx-auto">
-              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-[#17324D] leading-tight [text-wrap:balance]">
+            <div className="text-center mb-1.5 sm:mb-2 max-w-2xl mx-auto px-2 shrink-0">
+              <h2 className="text-lg sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-[#17324D] leading-tight [text-wrap:balance]">
                 Welcome to AfyaConnect
               </h2>
-              <p className="text-sm sm:text-base text-[#64748B] mt-2 leading-relaxed">
-                Your platform for Telehealth, Pharmacy, Therapy &amp; Medicine Delivery Services.
+              <p className="text-xs sm:text-sm text-[#64748B] mt-0.5 sm:mt-1 leading-snug">
+                Your Platform for Telehealth, Pharmacy, Therapy &amp; Medicine Delivery Services
               </p>
             </div>
 
-            {/* TWO PRIMARY PORTAL CARDS */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8 items-stretch max-w-5xl mx-auto">
+            {/* TWO PRIMARY PORTAL CARDS - SIDE BY SIDE ON TABLET (md:) & DESKTOP (lg:, xl:) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 lg:gap-5 items-stretch max-w-6xl mx-auto w-full flex-1 min-h-0">
               {/* CARD A: FACILITY PORTAL */}
               <section
                 aria-label="Facility Portal"
-                className="h-full bg-white border border-[#E5EDF5] hover:border-[#119B91]/50 rounded-2xl p-6 sm:p-8 flex flex-col justify-between transition-all duration-200 shadow-sm hover:shadow-md relative group"
+                className="bg-white border border-[#E5EDF5] hover:border-[#2784D8]/50 rounded-2xl sm:rounded-3xl p-4 sm:p-5 lg:p-6 flex flex-col lg:flex-row gap-4 sm:gap-5 lg:gap-6 justify-between transition-all duration-200 shadow-sm hover:shadow-md relative group"
               >
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="w-12 h-12 rounded-2xl bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0">
-                      <Building2 className="w-6 h-6" />
-                    </div>
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#119B91] text-right px-3 py-1 rounded-full bg-[#EAF5F4]">
-                      <span>Facility Portal</span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-xs font-semibold text-[#64748B] mb-1 uppercase tracking-wider">
-                      Healthcare Facilities &amp; Professionals
-                    </div>
-                    <h3 className="text-xl sm:text-2xl font-extrabold text-[#17324D] group-hover:text-[#119B91] transition-colors leading-snug">
-                      Facility Portal
-                    </h3>
-                    <p className="text-sm text-[#64748B] mt-2 leading-relaxed">
-                      Built for pharmacies, clinics, wellness centres and independent healthcare professionals delivering better care through smarter technology.
-                    </p>
-                  </div>
-
-                  <ul className="space-y-2.5 text-xs sm:text-sm text-[#64748B] pt-4 border-t border-[#E8EEF4]">
-                    <li className="flex items-start gap-2.5">
-                      <ShieldCheck className="w-4 h-4 text-[#119B91] shrink-0 mt-0.5" />
-                      <span>Pharmacy inventory, POS and stock management</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <Package className="w-4 h-4 text-[#119B91] shrink-0 mt-0.5" />
-                      <span>Prescription dispensing and medicine orders</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <Stethoscope className="w-4 h-4 text-[#119B91] shrink-0 mt-0.5" />
-                      <span>Physical and virtual consultations</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <HeartPulse className="w-4 h-4 text-[#119B91] shrink-0 mt-0.5" />
-                      <span>Therapy and counselling services</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <BarChart3 className="w-4 h-4 text-[#119B91] shrink-0 mt-0.5" />
-                      <span>Facility administration and patient management</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <FileText className="w-4 h-4 text-[#119B91] shrink-0 mt-0.5" />
-                      <span>Corporate healthcare billing and analytics</span>
-                    </li>
-                  </ul>
+                {/* Dedicated Visual Column (Left ~38% on desktop, top banner on tablet portrait & mobile) */}
+                <div className="w-full lg:w-[38%] shrink-0 rounded-xl sm:rounded-2xl overflow-hidden bg-[#EAF2FB] flex items-center justify-center relative h-52 sm:h-60 md:h-56 lg:h-auto lg:min-h-[440px]">
+                  <img
+                    src="/assets/images/afya-facility-professional.png"
+                    alt="Smiling female healthcare professional wearing white coat and stethoscope holding a tablet"
+                    loading="eager"
+                    decoding="async"
+                    className="w-full h-full object-cover object-top rounded-xl sm:rounded-2xl transition-transform duration-300 group-hover:scale-[1.02]"
+                  />
                 </div>
 
-                <div className="pt-6 mt-6 border-t border-[#E8EEF4] space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => setActivePortalDoor('facility')}
-                    className="w-full min-h-[48px] py-3 px-5 bg-[#119B91] hover:bg-[#0e827a] text-white font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer text-sm sm:text-base whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#119B91]"
-                  >
-                    <span>Continue to Facility Portal</span>
-                    <ChevronRight className="w-5 h-5 shrink-0" />
-                  </button>
+                {/* Content Column (Right ~62% on desktop, full width below image on tablet portrait) */}
+                <div className="w-full lg:w-[62%] flex flex-col justify-between py-1">
+                  <div className="space-y-3 sm:space-y-4">
+                    {/* Badge & Category */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0">
+                        <Building2 className="w-5 h-5 sm:w-6 sm:h-6" />
+                      </div>
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#2784D8] text-right px-3 py-1 rounded-full bg-[#EAF2FC]">
+                        <span>Facility Portal</span>
+                      </div>
+                    </div>
 
-                  <div className="flex items-center justify-between gap-2 text-xs sm:text-sm text-[#64748B] pt-1">
-                    <span className="truncate">New pharmacy or centre?</span>
+                    <div>
+                      <div className="text-[11px] sm:text-xs font-semibold text-[#64748B] mb-1 uppercase tracking-wider">
+                        Healthcare Facilities &amp; Professionals
+                      </div>
+                      <h3 className="text-xl sm:text-2xl font-extrabold text-[#17324D] group-hover:text-[#2784D8] transition-colors leading-snug">
+                        Facility Portal
+                      </h3>
+                      <p className="text-xs sm:text-sm text-[#64748B] mt-2 leading-relaxed">
+                        Built for pharmacies, clinics, wellness centres and independent healthcare professionals delivering better care through smarter technology.
+                      </p>
+                    </div>
+
+                    {/* Features List */}
+                    <ul className="space-y-2 text-xs sm:text-sm text-[#64748B] pt-3 sm:pt-4 border-t border-[#E8EEF4]">
+                      <li className="flex items-start gap-2.5">
+                        <div className="w-4 h-4 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-0.5">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                        <span>Teleconsultations &amp; Pharmacy Services</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <div className="w-4 h-4 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-0.5">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                        <span>Therapy &amp; Counselling</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <div className="w-4 h-4 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-0.5">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                        <span>Medicine Delivery</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <div className="w-4 h-4 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-0.5">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                        <span>Patient Management Tools</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  {/* CTAs */}
+                  <div className="pt-4 sm:pt-5 mt-4 sm:mt-5 border-t border-[#E8EEF4] space-y-2.5">
                     <button
                       type="button"
-                      onClick={() => setIsSelfSignUpOpen(true)}
-                      className="text-[#119B91] hover:text-[#0e827a] font-bold hover:underline cursor-pointer py-1 px-2 rounded whitespace-nowrap shrink-0"
+                      onClick={() => setActivePortalDoor('facility')}
+                      className="w-full min-h-[46px] py-2.5 sm:py-3 px-5 bg-[#0066CC] hover:bg-[#0052a3] text-white font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer text-sm sm:text-base whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0066CC]"
                     >
-                      Register Facility →
+                      <span>Continue as Facility</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
                     </button>
+
+                    <div className="flex items-center justify-between gap-2 text-xs sm:text-sm text-[#64748B] pt-0.5">
+                      <span className="truncate">New pharmacy or centre?</span>
+                      <button
+                        type="button"
+                        onClick={() => setIsSelfSignUpOpen(true)}
+                        className="text-[#0066CC] hover:text-[#0052a3] font-bold hover:underline cursor-pointer py-1 px-1 rounded whitespace-nowrap shrink-0"
+                      >
+                        Register Facility →
+                      </button>
+                    </div>
                   </div>
                 </div>
               </section>
@@ -1469,95 +1488,154 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {/* CARD B: CUSTOMER & PATIENT PORTAL */}
               <section
                 aria-label="Customer and Patient Portal"
-                className="h-full bg-white border border-[#E5EDF5] hover:border-[#2784D8]/50 rounded-2xl p-6 sm:p-8 flex flex-col justify-between transition-all duration-200 shadow-sm hover:shadow-md relative group"
+                className="bg-white border border-[#E5EDF5] hover:border-[#119B91]/50 rounded-2xl sm:rounded-3xl p-4 sm:p-5 lg:p-6 flex flex-col lg:flex-row gap-4 sm:gap-5 lg:gap-6 justify-between transition-all duration-200 shadow-sm hover:shadow-md relative group"
               >
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="w-12 h-12 rounded-2xl bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0">
-                      <HeartPulse className="w-6 h-6" />
-                    </div>
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#2784D8] text-right px-3 py-1 rounded-full bg-[#EAF2FC]">
-                      <span>Customer &amp; Patient Portal</span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-xs font-semibold text-[#64748B] mb-1 uppercase tracking-wider">
-                      Your Personal Health Account
-                    </div>
-                    <h3 className="text-xl sm:text-2xl font-extrabold text-[#17324D] group-hover:text-[#2784D8] transition-colors leading-snug">
-                      Customer &amp; Patient Portal
-                    </h3>
-                    <p className="text-sm text-[#64748B] mt-2 leading-relaxed">
-                      Access quality healthcare services, order medicines, consult verified professionals and manage your healthcare journey in one place.
-                    </p>
-                  </div>
-
-                  <ul className="space-y-2 text-xs sm:text-sm text-[#64748B] pt-4 border-t border-[#E8EEF4]">
-                    <li className="flex items-start gap-2.5">
-                      <Stethoscope className="w-4 h-4 text-[#2784D8] shrink-0 mt-0.5" />
-                      <span>Book medical consultations</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <Pill className="w-4 h-4 text-[#2784D8] shrink-0 mt-0.5" />
-                      <span>Upload prescriptions and order medicines</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <MapPin className="w-4 h-4 text-[#2784D8] shrink-0 mt-0.5" />
-                      <span>Access participating pharmacies and clinics</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <HeartPulse className="w-4 h-4 text-[#2784D8] shrink-0 mt-0.5" />
-                      <span>Book therapy and counselling</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <Smartphone className="w-4 h-4 text-[#2784D8] shrink-0 mt-0.5" />
-                      <span>Access phone, video and chat consultations</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <Truck className="w-4 h-4 text-[#2784D8] shrink-0 mt-0.5" />
-                      <span>Track medicine orders and deliveries</span>
-                    </li>
-                  </ul>
+                {/* Dedicated Visual Column (Left ~38% on desktop, top banner on tablet portrait & mobile) */}
+                <div className="w-full lg:w-[38%] shrink-0 rounded-xl sm:rounded-2xl overflow-hidden bg-[#E8F6F3] flex items-center justify-center relative h-52 sm:h-60 md:h-56 lg:h-auto lg:min-h-[440px]">
+                  <img
+                    src="/assets/images/afya-customer-portal.png"
+                    alt="Smiling African woman wearing green clothing holding a smartphone"
+                    loading="eager"
+                    decoding="async"
+                    className="w-full h-full object-cover object-top rounded-xl sm:rounded-2xl transition-transform duration-300 group-hover:scale-[1.02]"
+                  />
                 </div>
 
-                <div className="pt-6 mt-6 border-t border-[#E8EEF4] space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => openCustomerAuth('login-password')}
-                    className="w-full min-h-[48px] py-3 px-5 bg-[#2784D8] hover:bg-[#2071b8] text-white font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer text-sm sm:text-base whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2784D8]"
-                  >
-                    <span>Continue as Customer</span>
-                    <ChevronRight className="w-5 h-5 shrink-0" />
-                  </button>
+                {/* Content Column (Right ~62% on desktop, full width below image on tablet portrait) */}
+                <div className="w-full lg:w-[62%] flex flex-col justify-between py-1">
+                  <div className="space-y-3 sm:space-y-4">
+                    {/* Badge & Category */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0">
+                        <User className="w-5 h-5 sm:w-6 sm:h-6" />
+                      </div>
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#119B91] text-right px-3 py-1 rounded-full bg-[#EAF5F4]">
+                        <span>Customer Portal</span>
+                      </div>
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={() => openCustomerAuth('register')}
-                    className="w-full min-h-[42px] py-2 px-4 border border-[#2784D8]/40 hover:bg-[#EAF2FC] text-[#2784D8] hover:text-[#1d64a2] rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer flex items-center justify-center gap-2 whitespace-nowrap"
-                  >
-                    <Sparkles className="w-4 h-4 text-[#2784D8] shrink-0" />
-                    <span>New to AfyaConnect? Create Free Account →</span>
-                  </button>
+                    <div>
+                      <div className="text-[11px] sm:text-xs font-semibold text-[#64748B] mb-1 uppercase tracking-wider">
+                        Personal Healthcare &amp; Wellness
+                      </div>
+                      <h3 className="text-xl sm:text-2xl font-extrabold text-[#17324D] group-hover:text-[#119B91] transition-colors leading-snug">
+                        Customer Portal
+                      </h3>
+                      <p className="text-xs sm:text-sm text-[#64748B] mt-2 leading-relaxed">
+                        Access quality healthcare services anywhere, anytime.
+                      </p>
+                    </div>
+
+                    {/* Features List */}
+                    <ul className="space-y-2 text-xs sm:text-sm text-[#64748B] pt-3 sm:pt-4 border-t border-[#E8EEF4]">
+                      <li className="flex items-start gap-2.5">
+                        <div className="w-4 h-4 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-0.5">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                        <span>Book a Consultation</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <div className="w-4 h-4 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-0.5">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                        <span>Order Medicines</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <div className="w-4 h-4 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-0.5">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                        <span>Access Therapy &amp; Wellness</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <div className="w-4 h-4 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-0.5">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                        <span>Track Your Orders</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  {/* CTAs */}
+                  <div className="pt-4 sm:pt-5 mt-4 sm:mt-5 border-t border-[#E8EEF4] space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => openCustomerAuth('login-password')}
+                      className="w-full min-h-[46px] py-2.5 sm:py-3 px-5 bg-[#119B91] hover:bg-[#0e827a] text-white font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer text-sm sm:text-base whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#119B91]"
+                    >
+                      <span>Continue as Customer</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openCustomerAuth('register')}
+                      className="w-full min-h-[40px] py-2 px-3 border border-[#119B91]/30 hover:bg-[#EAF5F4] text-[#119B91] hover:text-[#0e827a] rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-[#119B91] shrink-0" />
+                      <span>New to AfyaConnect? Create Free Account →</span>
+                    </button>
+                  </div>
                 </div>
               </section>
+            </div>
+
+            {/* TRUST BADGES BAR */}
+            <div className="mt-8 max-w-5xl mx-auto w-full bg-white/90 backdrop-blur-xs border border-[#E5EDF5] rounded-2xl py-3.5 px-4 sm:px-8 shadow-xs flex flex-wrap items-center justify-around gap-4 text-xs font-semibold text-[#17324D]">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#2784D8]" />
+                <span>Trusted Healthcare</span>
+              </div>
+              <div className="hidden sm:block w-px h-4 bg-[#E8EEF4]" />
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-[#2784D8]" />
+                <span>Secure &amp; Reliable</span>
+              </div>
+              <div className="hidden sm:block w-px h-4 bg-[#E8EEF4]" />
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-[#2784D8]" />
+                <span>Accessible Anywhere</span>
+              </div>
+              <div className="hidden sm:block w-px h-4 bg-[#E8EEF4]" />
+              <div className="flex items-center gap-2">
+                <HeartPulse className="w-4 h-4 text-[#119B91]" />
+                <span>Better Health for All</span>
+              </div>
             </div>
           </div>
         )}
       </main>
 
       {/* Footer */}
-      <footer className="max-w-7xl w-full mx-auto pt-3 sm:pt-4 border-t border-slate-800/80 flex flex-col md:flex-row items-center justify-between text-[11px] text-slate-400 gap-2.5">
-        <div className="text-center md:text-left whitespace-nowrap">
-          © 2026 Klinik Telehealth Ltd · AfyaConnect Platform
+      <footer className="max-w-7xl w-full mx-auto pt-6 sm:pt-8 pb-3 border-t border-[#E5EDF5] flex flex-col md:flex-row items-center justify-between text-xs text-[#64748B] gap-3">
+        <div className="text-center md:text-left whitespace-nowrap font-medium">
+          © 2026 Klinik Telehealth Ltd. All rights reserved.
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] text-slate-400">
-          <span className="flex items-center gap-1.5 text-slate-300 text-center">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>Built with Kenya healthcare privacy &amp; regulatory compliance in mind.</span>
-          </span>
-          <span className="hidden sm:inline text-slate-600">·</span>
-          <div className="flex items-center gap-2.5 flex-wrap justify-center">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs">
+          <div className="flex items-center gap-3 flex-wrap justify-center font-medium">
+            <a
+              href="/privacy-policy"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({}, '', '/privacy-policy');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="text-[#64748B] hover:text-[#17324D] hover:underline transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Privacy Policy
+            </a>
+            <span className="text-[#CBD5E1]">|</span>
+            <a
+              href="/terms-of-service"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({}, '', '/terms-of-service');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="text-[#64748B] hover:text-[#17324D] hover:underline transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Terms of Service
+            </a>
+            <span className="text-[#CBD5E1]">|</span>
             <a
               href="mailto:support@klinik.co.ke"
               onClick={(e) => {
@@ -1582,45 +1660,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   window.open(gmailWeb, '_blank');
                 }, 400);
               }}
-              className="text-cyan-400 hover:text-cyan-300 hover:underline font-medium cursor-pointer whitespace-nowrap"
+              className="text-[#64748B] hover:text-[#17324D] hover:underline transition-colors cursor-pointer whitespace-nowrap"
             >
-              support@klinik.co.ke
-            </a>
-            <span className="text-slate-600">·</span>
-            <a
-              href="/privacy-policy"
-              onClick={(e) => {
-                e.preventDefault();
-                window.history.pushState({}, '', '/privacy-policy');
-                window.dispatchEvent(new PopStateEvent('popstate'));
-              }}
-              className="text-cyan-400 hover:text-cyan-300 hover:underline font-medium cursor-pointer whitespace-nowrap"
-            >
-              Privacy Policy
-            </a>
-            <span className="text-slate-600">·</span>
-            <a
-              href="/terms-of-service"
-              onClick={(e) => {
-                e.preventDefault();
-                window.history.pushState({}, '', '/terms-of-service');
-                window.dispatchEvent(new PopStateEvent('popstate'));
-              }}
-              className="text-cyan-400 hover:text-cyan-300 hover:underline font-medium cursor-pointer whitespace-nowrap"
-            >
-              Terms of Service
-            </a>
-            <span className="text-slate-600">·</span>
-            <a
-              href="/return-refund-policy"
-              onClick={(e) => {
-                e.preventDefault();
-                window.history.pushState({}, '', '/return-refund-policy');
-                window.dispatchEvent(new PopStateEvent('popstate'));
-              }}
-              className="text-cyan-400 hover:text-cyan-300 hover:underline font-medium cursor-pointer whitespace-nowrap"
-            >
-              Return &amp; Refund Policy
+              Support
             </a>
           </div>
         </div>
