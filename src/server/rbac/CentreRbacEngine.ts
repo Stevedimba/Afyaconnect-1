@@ -167,6 +167,10 @@ class CentreRbacEngine {
           existing.updated_at = now;
           created += 1;
         }
+                 if (existing && existing.role_code === 'professional' && u.role === 'admin') {
+          u.role = 'professional' as Role;
+          created += 1;
+        }
       }
     }
 
