@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-12-16T23:00:49.003Z",
+  "last_updated_at": "2026-12-16T23:51:39.939Z",
   "pharmacies": [
     {
       "id": "e332394b-09bf-462d-8089-b192c096a4dc",
@@ -174,6 +174,19 @@
   "careCircles": [],
   "deliveryTasks": [],
   "auditLogs": [
+    {
+      "id": "audit-1797464930048-112",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "faith.patient2026@gmail.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[BOT_UA_BLOCKED] Blocked automated client signature (\\bheadlesschrome\\b) attempting /api/customer/auth/send-otp. (Path: /api/customer/auth/send-otp, UA: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessC)",
+      "timestamp": "2026-12-16T23:48:50.048Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1796690971456-176",
       "pharmacy_id": "all",
@@ -859,7 +872,7 @@
         "pharmTech"
       ],
       "pharmacy_id": "11111111-1111-4111-8111-111111111356",
-      "category": "action_required",
+      "category": "urgent",
       "title": "New Prescription Ticket – Awaiting Response!",
       "message": "A customer has uploaded a prescription (Delivery) requiring pharmacy review & itemised quotation.",
       "timestamp": "2026-12-09T05:01:22.819Z",
@@ -872,8 +885,8 @@
       "workflow_type": "prescription_quotation",
       "primary_owner_role": "Pharmacist",
       "escalation_role": "Pharmacy Administrator",
-      "lifecycle_status": "NEW",
-      "priority": "pending_review",
+      "lifecycle_status": "OVERDUE",
+      "priority": "urgent",
       "reference_number": "TKT-RX-2026-4884",
       "entity_name": "Westlands pharmacy",
       "required_action": "Review uploaded prescription & submit itemised quotation",
@@ -892,8 +905,20 @@
           "actor_role": "system",
           "timestamp": "2026-12-09T05:01:22.819Z",
           "details": "Review uploaded prescription & submit itemised quotation"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-12-16T23:46:36.949Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "priority_level": "CRITICAL",
+      "escalated_level": 1,
+      "escalated_at": "2026-12-16T23:46:36.949Z",
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1796690971400-748",
@@ -6029,9 +6054,9 @@
       "in_grace_period": false,
       "grace_days_remaining": 0,
       "marketplace_visible": true,
-      "practitioners_used": 1,
+      "practitioners_used": 2,
       "practitioners_limit": 5,
-      "practitioners_remaining": 4,
+      "practitioners_remaining": 3,
       "branches_used": 1,
       "branches_limit": 1,
       "branches_remaining": 0,
@@ -6075,7 +6100,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-12-16T23:00:48.997Z"
+      "updated_at": "2026-12-16T23:51:39.687Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -7377,7 +7402,39 @@
     }
   ],
   "centreDepartments": [],
-  "facilityUserAssignments": [],
+  "facilityUserAssignments": [
+    {
+      "id": "fua-mig-user-tmc-jane-test-2026-e332394b-09bf-462d-8089-b192c096a4dc",
+      "user_id": "user-tmc-jane-test-2026",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "professional",
+      "practitioner_subtype": "General Practitioner",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-12-16T23:00:48.998Z",
+      "updated_at": "2026-12-16T23:51:39.933Z"
+    },
+    {
+      "id": "fua-mig-user-tmc-admin-2026-e332394b-09bf-462d-8089-b192c096a4dc",
+      "user_id": "user-tmc-admin-2026",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "centre_admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-12-16T23:00:48.998Z",
+      "updated_at": "2026-12-16T23:51:39.939Z"
+    }
+  ],
   "sensitiveRoleChangeRequests": [],
   "clinicalBreakGlassGrants": [],
   "centrePatientRegistrations": [],
@@ -10870,6 +10927,40 @@
       "default_currency": "KES",
       "updated_by_name": "System Seed",
       "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "included_items": [
+        "Facilitation fee",
+        "Transport within Nairobi"
+      ],
+      "excluded_items": [
+        "Transport outside Nairobi",
+        "Accommodation outside Nairobi",
+        "VAT"
+      ],
+      "billing_arrangements": [
+        {
+          "category_label": "Counselling services",
+          "billing_term": "monthly_invoice",
+          "description": "Monthly billing for services rendered."
+        },
+        {
+          "category_label": "Training services",
+          "billing_term": "upon_completion",
+          "description": "Billing immediately after completion."
+        },
+        {
+          "category_label": "Individual bookings",
+          "billing_term": "immediate",
+          "description": "Apply the configured payment terms for the relevant service."
+        }
+      ],
+      "require_payment_before_confirmation": true,
+      "allow_client_pre_intake_completion": true,
+      "default_currency": "KES",
+      "updated_by_name": "System Seed",
+      "updated_at": "2026-12-16T23:51:28.027Z"
     }
   ],
   "counsellingNegotiatedRates": [],
@@ -11893,5 +11984,6 @@
       "updated_at": "2026-11-30T00:00:00.000Z"
     }
   ],
-  "purchaseOrders": []
+  "purchaseOrders": [],
+  "notificationEscalationLogs": []
 }
