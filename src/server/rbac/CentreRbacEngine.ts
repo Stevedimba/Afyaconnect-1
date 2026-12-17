@@ -123,6 +123,11 @@ class CentreRbacEngine {
     const db = dbInput || (storageManager.getState() as RbacDbState);
     let created = 0;
     const now = new Date().toISOString();
+        for (const a of db.facilityUserAssignments || []) {
+      if (a.role_code !== 'professional') continue;
+      const usr = (db.users || []).find((x) => x.id === a.user_id);
+      if (usr && usr.role === 'admin') { usr.role = 'professional' as Role; created += 1; }
+    }
 
     for (const u of db.users || []) {
       if (!u.pharmacy_id || ['klinik_platform', 'all', 'customer_portal'].includes(u.pharmacy_id)) continue;
