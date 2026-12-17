@@ -126,7 +126,8 @@ class CentreRbacEngine {
         for (const a of db.facilityUserAssignments || []) {
       if (a.role_code !== 'professional') continue;
       const usr = (db.users || []).find((x) => x.id === a.user_id);
-      if (usr && usr.role === 'admin') { usr.role = 'professional' as Role; created += 1; }
+            console.log('[RBAC sync]', a.user_id, usr?.email, usr?.role);
+      if (usr && ['admin','centre_admin'].includes(usr.role)) { usr.role = 'professional' as Role; created += 1; }
     }
 
     for (const u of db.users || []) {
