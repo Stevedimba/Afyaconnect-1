@@ -1301,31 +1301,15 @@ export class SupabaseServerRepository {
     }
   }
 
-  private mapRoleToFacilityUserRole(
-    role?: string
-  ): 'superadmin' | 'admin' | 'centre_admin' | 'professional' | 'pharmacist' | 'pharmTech' | 'assistant' {
-    switch (role) {
-      case 'superadmin':
-        return 'superadmin';
-      case 'admin':
-        return 'admin';
-      case 'centre_owner':
-      case 'centre_admin':
-      case 'clinical_director':
-        return 'centre_admin';
-      case 'professional':
-        return 'professional';
-      case 'pharmacist':
-        return 'pharmacist';
-      case 'pharmTech':
-        return 'pharmTech';
-      case 'assistant':
-      case 'cashier':
-      case 'nurse':
-        return 'assistant';
-      default:
-        return 'admin';
-    }
+    private mapRoleToFacilityUserRole(role?: string): string {
+    const allowed = new Set([
+      'superadmin', 'admin', 'pharmacist', 'pharmTech', 'assistant', 'cashier', 'nurse',
+      'centre_owner', 'centre_admin', 'clinical_director', 'clinical_counselling_manager',
+      'receptionist', 'intake_officer', 'intake_counsellor', 'professional',
+      'clinical_support_assistant', 'centre_finance_officer', 'customer_care_officer',
+      'corporate_account_manager', 'reports_compliance_officer',
+    ]);
+    return role && allowed.has(role) ? role : 'assistant';
   }
 
   public async upsertFacilityUser(params: {
