@@ -142,7 +142,7 @@ class CentreRbacEngine {
           user_id: u.id,
           facility_id: fac.id,
           facility_type: facType,
-          role_code: u.role,
+          role_code: linkedProf ? 'professional' : (mapRoleToCentreRoleCode(u.role) ?? u.role),
           practitioner_subtype:
             u.practitioner_subtype ||
             (linkedProf?.category_name as PractitionerSubtype | undefined),
@@ -156,6 +156,17 @@ class CentreRbacEngine {
           updated_at: now,
         });
         created += 1;
+      }
+       else {
+        const existing = db.facilityUserAssignments.find(
+          (a) => a.user_id === u.id && a.facility_id === fac.id
+        );
+        if (existing && !CENTRE_ROLE_CODE_SET.has(existing.role_code as CentreRoleCode)) {
+          const linkedProf = db.professionals.find((p) => p.user_id === u.id && p.facility_id === fac.id);
+          existing.role_code = linkedProf ? 'professional' : (mapRoleToCentreRoleCode(u.role) ?? existing.role_code);
+          existing.updated_at = now;
+          created += 1;
+        }
       }
     }
 
