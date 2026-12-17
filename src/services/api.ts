@@ -267,6 +267,19 @@ import {
   PharmacyStockIntelligenceConfig,
   StockNotificationThresholds,
   HealthScoreDimensionWeights,
+  PatientCheckInRecord,
+  PatientDuplicateReconciliationLog,
+  ClinicalTriageAssessmentRecord,
+  ClinicalTriageReassessmentRecord,
+  ClinicalTriageEmergencyEscalation,
+  StructuredMedicalSoapNote,
+  CounsellingScreeningRecord,
+  CounsellingClinicalNoteRecord,
+  CounsellingClientPreferenceRecord,
+  CounsellorDutyRosterRecord,
+  CounsellorAllocationRecord,
+  TriageVitalObservation,
+  TriageUrgencyCategory,
 } from '../types';
 import type { PurchaseOrder, PurchaseOrderStatus } from '../types/purchaseOrder';
 import { supabase, isSupabaseConfigured, getSupabaseUrl, hydrateSupabaseFromServerConfig } from './supabaseClient';
@@ -13356,6 +13369,584 @@ export const api = {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;
+  },
+
+  // =========================================================================
+  // MASTER PATIENT REGISTRATION, INTAKE, TRIAGE, SOAP & COUNSELLING FRAMEWORK
+  // =========================================================================
+
+  async searchDuplicatePatients(
+    facilityId: string,
+    params: { q?: string; phone?: string; email?: string; national_id?: string; date_of_birth?: string }
+  ): Promise<{ matches: Array<{ patient: CentrePatientRegistration; match_reasons: string[]; score: number }> }> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.phone) qs.set('phone', params.phone);
+    if (params.email) qs.set('email', params.email);
+    if (params.national_id) qs.set('national_id', params.national_id);
+    if (params.date_of_birth) qs.set('date_of_birth', params.date_of_birth);
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/patients/search-duplicates?${qs.toString()}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async unifiedRegisterPatient(
+    facilityId: string,
+    payload: Record<string, any>
+  ): Promise<{ success?: boolean; patient?: CentrePatientRegistration; duplicate_conflict?: boolean; matches?: any[]; message?: string }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/patients/unified-register`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 409) return { ...data, duplicate_conflict: true };
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateUnifiedPatientProfile(
+    facilityId: string,
+    patientId: string,
+    payload: Record<string, any>
+  ): Promise<{ success: boolean; patient: CentrePatientRegistration }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/patients/${encodeURIComponent(patientId)}/unified-profile`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async reconcileDuplicatePatients(
+    facilityId: string,
+    payload: { primary_patient_id: string; duplicate_patient_id: string; reason: string; notes?: string }
+  ): Promise<{ success: boolean; reconciliation: PatientDuplicateReconciliationLog; primary_patient: CentrePatientRegistration }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/patients/reconcile-duplicate`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getMedicalReceptionDashboard(facilityId: string): Promise<{
+    metrics: Record<string, number>;
+    checkins: PatientCheckInRecord[];
+    today_appointments: any[];
+    emergency_banner: Array<{ id: string; patient_name: string; escalated_at: string; instruction: string }>;
+  }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/reception/dashboard`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createReceptionCheckIn(
+    facilityId: string,
+    payload: Record<string, any>
+  ): Promise<{ success: boolean; checkin: PatientCheckInRecord; deduplicated?: boolean }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/reception/checkin`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async validateReceptionPayment(
+    facilityId: string,
+    checkinId: string,
+    payload: { payment_method?: string; payment_reference?: string; amount_paid_kes?: number; approve_waiver?: boolean; waiver_reason?: string }
+  ): Promise<{ success: boolean; checkin: PatientCheckInRecord }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/reception/checkins/${encodeURIComponent(checkinId)}/validate-payment`,
+      { method: 'POST', headers: getHeaders(), body: JSON.stringify(payload) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async transitionCheckInStatus(
+    facilityId: string,
+    checkinId: string,
+    payload: { next_status: string; reason?: string }
+  ): Promise<{ success: boolean; checkin: PatientCheckInRecord }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/reception/checkins/${encodeURIComponent(checkinId)}/transition`,
+      { method: 'POST', headers: getHeaders(), body: JSON.stringify(payload) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitRemoteDigitalCheckIn(
+    facilityId: string,
+    payload: {
+      appointment_id?: string;
+      patient_id?: string;
+      consultation_channel: 'video' | 'phone' | 'chat';
+      identity_confirmed: boolean;
+      consent_confirmed: boolean;
+      privacy_confirmed?: boolean;
+      payment_reference?: string;
+    }
+  ) {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/remote-checkin`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getTriageDashboard(facilityId: string): Promise<{
+    metrics: Record<string, any>;
+    queue: PatientCheckInRecord[];
+    assessments: ClinicalTriageAssessmentRecord[];
+    reassessments: ClinicalTriageReassessmentRecord[];
+    escalations: ClinicalTriageEmergencyEscalation[];
+  }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/triage/dashboard`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createTriageAssessment(
+    facilityId: string,
+    payload: Record<string, any>
+  ): Promise<{ success: boolean; assessment: ClinicalTriageAssessmentRecord }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/triage/assessments`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async signTriageAssessment(
+    facilityId: string,
+    triageId: string
+  ): Promise<{ success: boolean; assessment: ClinicalTriageAssessmentRecord }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/triage/assessments/${encodeURIComponent(triageId)}/sign`,
+      { method: 'POST', headers: getHeaders(), body: JSON.stringify({}) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async addTriageAddendum(
+    facilityId: string,
+    triageId: string,
+    payload: { reason: string; text: string }
+  ): Promise<{ success: boolean; assessment: ClinicalTriageAssessmentRecord }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/triage/assessments/${encodeURIComponent(triageId)}/addenda`,
+      { method: 'POST', headers: getHeaders(), body: JSON.stringify(payload) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createTriageReassessment(
+    facilityId: string,
+    triageId: string,
+    payload: {
+      new_observations: TriageVitalObservation[];
+      clinical_findings_update: string;
+      updated_urgency: TriageUrgencyCategory;
+      reason_for_reassessment: string;
+      action_taken: string;
+    }
+  ): Promise<{ success: boolean; reassessment: ClinicalTriageReassessmentRecord }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/triage/assessments/${encodeURIComponent(triageId)}/reassess`,
+      { method: 'POST', headers: getHeaders(), body: JSON.stringify(payload) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async handoverTriageAssessment(
+    facilityId: string,
+    triageId: string,
+    payload: { routed_to_practitioner_id?: string; routed_to_service?: string; handover_notes: string }
+  ): Promise<{ success: boolean; assessment: ClinicalTriageAssessmentRecord }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/triage/assessments/${encodeURIComponent(triageId)}/handover`,
+      { method: 'POST', headers: getHeaders(), body: JSON.stringify(payload) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async triggerEmergencyEscalation(
+    facilityId: string,
+    payload: {
+      patient_id?: string;
+      patient_name?: string;
+      checkin_id?: string;
+      triage_assessment_id?: string;
+      emergency_reason: string;
+      clinical_indicators?: string[];
+      escalated_to_practitioner_id?: string;
+      actions_taken?: string;
+      referral_or_transfer_record?: string;
+    }
+  ): Promise<{ success: boolean; escalation: ClinicalTriageEmergencyEscalation }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/triage/emergency-escalations`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async resolveEmergencyEscalation(
+    facilityId: string,
+    escalationId: string,
+    payload: { status: 'stabilised' | 'transferred' | 'resolved'; actions_taken?: string; referral_or_transfer_record?: string }
+  ): Promise<{ success: boolean; escalation: ClinicalTriageEmergencyEscalation }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/triage/emergency-escalations/${encodeURIComponent(escalationId)}/resolve`,
+      { method: 'POST', headers: getHeaders(), body: JSON.stringify(payload) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSoapNoteTemplates(facilityId: string): Promise<{ notice: string; templates: any[] }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/soap-notes/templates`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getMedicalSoapNotes(facilityId: string, patientId?: string): Promise<{ soap_notes: StructuredMedicalSoapNote[] }> {
+    const qs = patientId ? `?patient_id=${encodeURIComponent(patientId)}` : '';
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/soap-notes${qs}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createMedicalSoapNote(
+    facilityId: string,
+    payload: Record<string, any>
+  ): Promise<{ success: boolean; note: StructuredMedicalSoapNote }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/soap-notes`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateMedicalSoapNote(
+    facilityId: string,
+    noteId: string,
+    payload: Record<string, any>
+  ): Promise<{ success: boolean; note: StructuredMedicalSoapNote }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/soap-notes/${encodeURIComponent(noteId)}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async signMedicalSoapNote(
+    facilityId: string,
+    noteId: string
+  ): Promise<{ success: boolean; note: StructuredMedicalSoapNote }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/soap-notes/${encodeURIComponent(noteId)}/sign`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async addSoapNoteAddendum(
+    facilityId: string,
+    noteId: string,
+    payload: { reason_for_correction: string; addendum_text: string }
+  ): Promise<{ success: boolean; soap_note: StructuredMedicalSoapNote }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/soap-notes/${encodeURIComponent(noteId)}/addenda`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getLongitudinalPatientRecord(facilityId: string, patientId: string): Promise<any> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/longitudinal-record/${encodeURIComponent(patientId)}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCentreManagementDashboard(facilityId: string): Promise<any> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/management-dashboard`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // Counselling Clinical Notes, Screenings, Safeguarding, Preferences & Roster
+  async getCounsellingClinicalNotes(facilityId: string, clientId?: string): Promise<{
+    notes: CounsellingClinicalNoteRecord[];
+    session_types: string[];
+    intervention_catalogue: string[];
+  }> {
+    const qs = clientId ? `?client_id=${encodeURIComponent(clientId)}` : '';
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/counselling-notes${qs}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCounsellingClinicalNote(
+    facilityId: string,
+    payload: Record<string, any>
+  ): Promise<{ success: boolean; note: CounsellingClinicalNoteRecord }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/counselling-notes`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async signCounsellingClinicalNote(
+    facilityId: string,
+    noteId: string
+  ): Promise<{ success: boolean; note: CounsellingClinicalNoteRecord }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/counselling-notes/${encodeURIComponent(noteId)}/sign`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async addCounsellingNoteAddendum(
+    facilityId: string,
+    noteId: string,
+    payload: { reason: string; addendum_text: string }
+  ): Promise<{ success: boolean; note: CounsellingClinicalNoteRecord }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/counselling-notes/${encodeURIComponent(noteId)}/addenda`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingScreenings(facilityId: string, clientId?: string): Promise<{ screenings: CounsellingScreeningRecord[] }> {
+    const qs = clientId ? `?client_id=${encodeURIComponent(clientId)}` : '';
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/counselling-screenings${qs}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCounsellingScreening(
+    facilityId: string,
+    payload: Record<string, any>
+  ): Promise<{ success: boolean; screening: CounsellingScreeningRecord; advisory_notice: string }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/counselling-screenings`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async saveCounsellingRiskAssessment(
+    facilityId: string,
+    noteId: string,
+    payload: Record<string, any>
+  ): Promise<{ success: boolean; risk_safeguarding: any; human_led_escalation_triggered: boolean }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/counselling-notes/${encodeURIComponent(noteId)}/risk-assessment`,
+      { method: 'POST', headers: getHeaders(), body: JSON.stringify(payload) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingClientPreference(facilityId: string, clientId: string): Promise<{
+    preference: CounsellingClientPreferenceRecord | null;
+    specialisations: string[];
+  }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/counselling/preferences/${encodeURIComponent(clientId)}`,
+      { headers: getHeaders() }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async saveCounsellingClientPreference(
+    facilityId: string,
+    clientId: string,
+    payload: Record<string, any>
+  ): Promise<{ success: boolean; preference: CounsellingClientPreferenceRecord }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/counselling/preferences/${encodeURIComponent(clientId)}`,
+      { method: 'PUT', headers: getHeaders(), body: JSON.stringify(payload) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellorDutyRoster(facilityId: string): Promise<{
+    rosters: CounsellorDutyRosterRecord[];
+    practitioners: any[];
+  }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/counselling/roster`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCounsellorDutyRoster(
+    facilityId: string,
+    payload: Record<string, any>
+  ): Promise<{ success: boolean; roster: CounsellorDutyRosterRecord }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/counselling/roster`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingReceptionDashboard(facilityId: string): Promise<{
+    metrics: Record<string, number>;
+    checkins: PatientCheckInRecord[];
+    rosters: CounsellorDutyRosterRecord[];
+    allocations: CounsellorAllocationRecord[];
+    today_appointments: any[];
+  }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/counselling/reception-dashboard`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async allocateCounsellor(
+    facilityId: string,
+    payload: {
+      checkin_id?: string;
+      client_id?: string;
+      selected_counsellor_id?: string;
+      client_choice_if_preferred_unavailable?: 'accepted_substitute' | 'waiting_for_preferred' | 'rescheduled';
+      substitute_counsellor_id?: string;
+      reassignment_reason?: string;
+    }
+  ): Promise<any> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/counselling/allocate`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async downloadAuthenticatedPdf(url: string, fallbackFilename: string): Promise<void> {
+    await ensureFreshSupabaseToken();
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || res.statusText || 'Document download failed.');
+    }
+    const contentType = res.headers.get('Content-Type') || '';
+    if (contentType.includes('application/json')) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Authentication or authorisation error prevented PDF export.');
+    }
+    const blob = await res.blob();
+    const disp = res.headers.get('Content-Disposition') || '';
+    const match = disp.match(/filename="([^"]+)"/);
+    const filename = match?.[1] || fallbackFilename;
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
   },
 
   getCurrentFacility,

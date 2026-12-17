@@ -12,6 +12,7 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Stethoscope,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ import {
   ReviewedConsultationDraft,
 } from '../clinical/ConsultationAudioScribePanel';
 import { SharedClientHistoryList } from '../clinical/SharedClientHistoryList';
+import { StructuredSoapNotesPanel } from './StructuredSoapNotesPanel';
 import {
   useCreateForm,
   emitAppToast,
@@ -88,7 +90,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
 
   const [selectedPatientId, setSelectedPatientId] = useState<string>('');
   const [clinicalSubTab, setClinicalSubTab] = useState<
-    'encounters' | 'prescriptions' | 'labs' | 'counselling' | 'break_glass'
+    'encounters' | 'soap_notes' | 'prescriptions' | 'labs' | 'counselling' | 'break_glass'
   >('encounters');
 
   // Patient registration modal
@@ -109,11 +111,11 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
   // Intake triage modal
   const [triageTarget, setTriageTarget] = useState<CentrePatientRegistration | null>(null);
   const [triageForm, setTriageForm] = useState({
-    systolic_bp: '120',
-    diastolic_bp: '80',
-    pulse_bpm: '74',
-    temperature_c: '36.7',
-    weight_kg: '68',
+    systolic_bp: '',
+    diastolic_bp: '',
+    pulse_bpm: '',
+    temperature_c: '',
+    weight_kg: '',
     triage_priority: 'routine' as 'routine' | 'priority' | 'urgent',
     triage_notes: '',
   });
@@ -916,11 +918,11 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                             onClick={() => {
                               setTriageTarget(pt);
                               setTriageForm({
-                                systolic_bp: String(pt.intake_vitals?.systolic_bp ?? '120'),
-                                diastolic_bp: String(pt.intake_vitals?.diastolic_bp ?? '80'),
-                                pulse_bpm: String(pt.intake_vitals?.pulse_bpm ?? '74'),
-                                temperature_c: String(pt.intake_vitals?.temperature_c ?? '36.7'),
-                                weight_kg: String(pt.intake_vitals?.weight_kg ?? '68'),
+                                systolic_bp: pt.intake_vitals?.systolic_bp !== undefined ? String(pt.intake_vitals.systolic_bp) : '',
+                                diastolic_bp: pt.intake_vitals?.diastolic_bp !== undefined ? String(pt.intake_vitals.diastolic_bp) : '',
+                                pulse_bpm: pt.intake_vitals?.pulse_bpm !== undefined ? String(pt.intake_vitals.pulse_bpm) : '',
+                                temperature_c: pt.intake_vitals?.temperature_c !== undefined ? String(pt.intake_vitals.temperature_c) : '',
+                                weight_kg: pt.intake_vitals?.weight_kg !== undefined ? String(pt.intake_vitals.weight_kg) : '',
                                 triage_priority: pt.intake_vitals?.triage_priority || 'routine',
                                 triage_notes: pt.intake_vitals?.triage_notes || '',
                               });
@@ -949,6 +951,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 ...(canReadEncounters ? [{ id: 'encounters' as const, label: `Encounters (${clinicalRecords.length})`, icon: FileText }] : []),
+                ...(canReadEncounters ? [{ id: 'soap_notes' as const, label: 'Structured SOAP Notes', icon: Stethoscope }] : []),
                 ...(canReadRx ? [{ id: 'prescriptions' as const, label: `Prescriptions (${prescriptions.length})`, icon: Pill }] : []),
                 ...(canReadLabs ? [{ id: 'labs' as const, label: `Lab Requests (${labRequests.length})`, icon: FlaskConical }] : []),
                 ...(canReadCounselling ? [{ id: 'counselling' as const, label: `Counselling & Therapy (${counsellingRecords.length})`, icon: HeartHandshake }] : []),
@@ -1003,6 +1006,15 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
               )}
             </div>
           </div>
+
+          {/* 1b. STRUCTURED 4-CHANNEL MEDICAL SOAP NOTES */}
+          {clinicalSubTab === 'soap_notes' && canReadEncounters && (
+            <StructuredSoapNotesPanel
+              facility={{ id: facilityId, name: facilityName } as any}
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+            />
+          )}
 
           {/* 1. CLINICAL ENCOUNTERS */}
           {clinicalSubTab === 'encounters' && canReadEncounters && (
@@ -1620,6 +1632,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                   <label className="block font-semibold mb-1">Systolic BP (mmHg)</label>
                   <input
                     type="number"
+                    placeholder="Not assessed"
                     value={triageForm.systolic_bp}
                     onChange={(e) => setTriageForm({ ...triageForm, systolic_bp: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
@@ -1629,6 +1642,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                   <label className="block font-semibold mb-1">Diastolic BP (mmHg)</label>
                   <input
                     type="number"
+                    placeholder="Not assessed"
                     value={triageForm.diastolic_bp}
                     onChange={(e) => setTriageForm({ ...triageForm, diastolic_bp: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
@@ -1638,6 +1652,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                   <label className="block font-semibold mb-1">Pulse (BPM)</label>
                   <input
                     type="number"
+                    placeholder="Not assessed"
                     value={triageForm.pulse_bpm}
                     onChange={(e) => setTriageForm({ ...triageForm, pulse_bpm: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
@@ -1648,6 +1663,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                   <input
                     type="number"
                     step="0.1"
+                    placeholder="Not assessed"
                     value={triageForm.temperature_c}
                     onChange={(e) => setTriageForm({ ...triageForm, temperature_c: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
@@ -1658,6 +1674,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                   <input
                     type="number"
                     step="0.1"
+                    placeholder="Not assessed"
                     value={triageForm.weight_kg}
                     onChange={(e) => setTriageForm({ ...triageForm, weight_kg: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"

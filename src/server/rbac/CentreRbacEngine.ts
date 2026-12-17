@@ -24,6 +24,7 @@ import {
   CLINICAL_SENSITIVE_CATEGORIES,
   DEFAULT_CENTRE_ROLE_DEFINITIONS,
 } from '../../data/defaultCentreRbac.ts';
+import { DEFAULT_PROFESSIONAL_CATEGORIES } from '../../data/defaultFacilityConfig.ts';
 import { DatabaseState, storageManager } from '../storage.ts';
 
 export const PHARMACY_ONLY_ROLES: Role[] = ['pharmacist', 'pharmTech', 'assistant'];
@@ -180,11 +181,21 @@ class CentreRbacEngine {
     for (const storedRole of db.centreRoleDefinitions || []) {
       const defaultRole = DEFAULT_CENTRE_ROLE_DEFINITIONS.find((d) => d.role_code === storedRole.role_code);
       if (!defaultRole) continue;
-      for (const reqCat of ['credential_upload', 'credential_review', 'availability_update'] as const) {
+      for (const reqCat of ['credential_upload', 'credential_review', 'availability_update', 'clinical_triage'] as const) {
         const defaultPerm = defaultRole.default_permissions.find((p) => p.category === reqCat);
         const hasPerm = storedRole.default_permissions.some((p) => p.category === reqCat);
         if (defaultPerm && !hasPerm) {
           storedRole.default_permissions.push({ ...defaultPerm, actions: [...defaultPerm.actions] });
+          created += 1;
+        }
+      }
+      // Strictly strip clinical_triage from non-clinical receptionist & admin roles if accidentally present
+      if (['receptionist', 'centre_admin', 'centre_owner', 'centre_finance_officer', 'customer_care_officer', 'corporate_account_manager', 'reports_compliance_officer'].includes(storedRole.role_code)) {
+        const beforeTriageLen = storedRole.default_permissions.length;
+        storedRole.default_permissions = storedRole.default_permissions.filter(
+          (p) => p.category !== 'clinical_triage'
+        );
+        if (storedRole.default_permissions.length !== beforeTriageLen) {
           created += 1;
         }
       }
@@ -207,6 +218,15 @@ class CentreRbacEngine {
         if (storedRole.default_permissions.length !== beforeLen) {
           created += 1;
         }
+      }
+    }
+
+    // Backfill Nurse category into professionalCategories if missing
+    if (Array.isArray(db.professionalCategories)) {
+      const nurseDef = DEFAULT_PROFESSIONAL_CATEGORIES.find((c) => c.slug === 'nurse');
+      if (nurseDef && !db.professionalCategories.some((c) => c.slug === 'nurse')) {
+        db.professionalCategories.push(JSON.parse(JSON.stringify(nurseDef)));
+        created += 1;
       }
     }
 

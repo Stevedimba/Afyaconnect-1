@@ -23,6 +23,7 @@ export const CENTRE_PERMISSION_CATEGORIES: Array<{
   { id: 'departments', label: 'Departments', group: 'operations', is_clinical: false },
   { id: 'appointments', label: 'Appointments', group: 'operations', is_clinical: false },
   { id: 'patient_registration', label: 'Patient registration', group: 'operations', is_clinical: false },
+  { id: 'clinical_triage', label: 'Clinical intake triage', group: 'clinical', is_clinical: true },
   { id: 'patient_records', label: 'Patient records', group: 'clinical', is_clinical: true },
   { id: 'clinical_consultations', label: 'Clinical consultations', group: 'clinical', is_clinical: true },
   { id: 'prescriptions', label: 'Prescriptions', group: 'clinical', is_clinical: true },
@@ -41,6 +42,7 @@ export const CENTRE_PERMISSION_CATEGORIES: Array<{
 export const PRACTITIONER_SUBTYPES: PractitionerSubtype[] = [
   'General Practitioner',
   'Clinical Officer',
+  'Nurse',
   'Clinical Pharmacist',
   'Nutritionist & Dietitian',
   'Psychologist',
@@ -49,6 +51,7 @@ export const PRACTITIONER_SUBTYPES: PractitionerSubtype[] = [
 ];
 
 export const CLINICAL_SENSITIVE_CATEGORIES: CentrePermissionCategory[] = [
+  'clinical_triage',
   'patient_records',
   'clinical_consultations',
   'prescriptions',
@@ -165,6 +168,7 @@ export const DEFAULT_CENTRE_ROLE_DEFINITIONS: CentreRoleDefinition[] = [
       perm('departments', ['READ', 'UPDATE'], 'entire_facility'),
       perm('appointments', ['READ', 'UPDATE'], 'entire_facility'),
       perm('patient_registration', ['READ'], 'entire_facility'),
+      perm('clinical_triage', ['CREATE', 'READ', 'UPDATE', 'APPROVE'], 'entire_facility', true, 'Clinical governance privilege'),
       perm('patient_records', ['READ', 'UPDATE', 'APPROVE'], 'entire_facility', true, 'Clinical governance privilege'),
       perm('clinical_consultations', ['CREATE', 'READ', 'UPDATE', 'APPROVE'], 'entire_facility', true),
       perm('prescriptions', ['CREATE', 'READ', 'UPDATE', 'APPROVE'], 'entire_facility', true),
@@ -210,6 +214,7 @@ export const DEFAULT_CENTRE_ROLE_DEFINITIONS: CentreRoleDefinition[] = [
       perm('dashboard', ['READ'], 'entire_facility'),
       perm('appointments', ['READ', 'UPDATE'], 'entire_facility', false, 'Check-in & triage queue only'),
       perm('patient_registration', ['CREATE', 'READ', 'UPDATE'], 'entire_facility'),
+      perm('clinical_triage', ['CREATE', 'READ', 'UPDATE', 'APPROVE'], 'entire_facility', true, 'Triage nurse / authorised clinical officer triage scope'),
       perm('patient_records', ['CREATE', 'READ', 'UPDATE'], 'entire_facility', false, 'Intake demographics & baseline vitals ONLY; medical history/notes excluded'),
     ],
   },
@@ -274,6 +279,7 @@ export const DEFAULT_CENTRE_ROLE_DEFINITIONS: CentreRoleDefinition[] = [
       perm('availability_update', ['READ', 'UPDATE'], 'own_records', false, 'Self-service availability within company rules only'),
       perm('appointments', ['READ', 'UPDATE'], 'assigned_patients'),
       perm('patient_registration', ['READ'], 'assigned_patients'),
+      perm('clinical_triage', ['CREATE', 'READ', 'UPDATE', 'APPROVE'], 'assigned_patients', true, 'Practitioner & Nurse clinical triage assessment & handover view'),
       perm('patient_records', ['CREATE', 'READ', 'UPDATE'], 'assigned_patients', true),
       perm('clinical_consultations', ['CREATE', 'READ', 'UPDATE'], 'assigned_patients', true),
       perm('prescriptions', ['CREATE', 'READ', 'UPDATE'], 'assigned_patients', true),
@@ -298,6 +304,7 @@ export const DEFAULT_CENTRE_ROLE_DEFINITIONS: CentreRoleDefinition[] = [
       perm('dashboard', ['READ'], 'assigned_department'),
       perm('appointments', ['READ', 'UPDATE'], 'assigned_department'),
       perm('patient_registration', ['READ', 'UPDATE'], 'assigned_department'),
+      perm('clinical_triage', ['CREATE', 'READ', 'UPDATE'], 'assigned_department', true, 'Triage vitals & initial assessment assistance'),
       perm('patient_records', ['READ', 'UPDATE'], 'assigned_patients', false, 'Vitals & clinical prep only'),
       perm('laboratory_requests', ['CREATE', 'READ', 'UPDATE'], 'assigned_department'),
     ],

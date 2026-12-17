@@ -235,6 +235,17 @@ import {
   NotificationEscalationRule,
   NotificationEscalationLog,
   UserNotificationPreference,
+  PatientDuplicateReconciliationLog,
+  PatientCheckInRecord,
+  ClinicalTriageAssessmentRecord,
+  ClinicalTriageReassessmentRecord,
+  ClinicalTriageEmergencyEscalation,
+  StructuredMedicalSoapNote,
+  CounsellingScreeningRecord,
+  CounsellingClinicalNoteRecord,
+  CounsellingClientPreferenceRecord,
+  CounsellorDutyRosterRecord,
+  CounsellorAllocationRecord,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -528,6 +539,17 @@ export interface DatabaseState {
   notificationEscalationRules?: NotificationEscalationRule[];
   notificationEscalationLogs?: NotificationEscalationLog[];
   userNotificationPreferences?: UserNotificationPreference[];
+  patientDuplicateReconciliationLogs?: PatientDuplicateReconciliationLog[];
+  patientCheckIns?: PatientCheckInRecord[];
+  clinicalTriageAssessments?: ClinicalTriageAssessmentRecord[];
+  clinicalTriageReassessments?: ClinicalTriageReassessmentRecord[];
+  clinicalTriageEscalations?: ClinicalTriageEmergencyEscalation[];
+  structuredMedicalSoapNotes?: StructuredMedicalSoapNote[];
+  counsellingScreenings?: CounsellingScreeningRecord[];
+  counsellingClinicalNotes?: CounsellingClinicalNoteRecord[];
+  counsellingClientPreferences?: CounsellingClientPreferenceRecord[];
+  counsellorDutyRosters?: CounsellorDutyRosterRecord[];
+  counsellorAllocations?: CounsellorAllocationRecord[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -836,6 +858,17 @@ class StorageManager {
       legalReconciliationMatrix: JSON.parse(JSON.stringify(DEFAULT_LEGAL_RECONCILIATION_MATRIX)),
       outstandingLegalDecisions: JSON.parse(JSON.stringify(DEFAULT_OUTSTANDING_LEGAL_DECISIONS)),
       purchaseOrders: [],
+      patientDuplicateReconciliationLogs: [],
+      patientCheckIns: [],
+      clinicalTriageAssessments: [],
+      clinicalTriageReassessments: [],
+      clinicalTriageEscalations: [],
+      structuredMedicalSoapNotes: [],
+      counsellingScreenings: [],
+      counsellingClinicalNotes: [],
+      counsellingClientPreferences: [],
+      counsellorDutyRosters: [],
+      counsellorAllocations: [],
     };
   }
 
@@ -1241,6 +1274,17 @@ class StorageManager {
         }
 
         if (!this.state.purchaseOrders) this.state.purchaseOrders = [];
+        if (!this.state.patientDuplicateReconciliationLogs) this.state.patientDuplicateReconciliationLogs = [];
+        if (!this.state.patientCheckIns) this.state.patientCheckIns = [];
+        if (!this.state.clinicalTriageAssessments) this.state.clinicalTriageAssessments = [];
+        if (!this.state.clinicalTriageReassessments) this.state.clinicalTriageReassessments = [];
+        if (!this.state.clinicalTriageEscalations) this.state.clinicalTriageEscalations = [];
+        if (!this.state.structuredMedicalSoapNotes) this.state.structuredMedicalSoapNotes = [];
+        if (!this.state.counsellingScreenings) this.state.counsellingScreenings = [];
+        if (!this.state.counsellingClinicalNotes) this.state.counsellingClinicalNotes = [];
+        if (!this.state.counsellingClientPreferences) this.state.counsellingClientPreferences = [];
+        if (!this.state.counsellorDutyRosters) this.state.counsellorDutyRosters = [];
+        if (!this.state.counsellorAllocations) this.state.counsellorAllocations = [];
 
         if (!this.state.defaultDeliveryPricing) {
           this.state.defaultDeliveryPricing = {

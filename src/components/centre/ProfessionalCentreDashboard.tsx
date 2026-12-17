@@ -50,6 +50,8 @@ import { FacilityFinanceDashboard } from '../finance/FacilityFinanceDashboard';
 import { FacilitySubscriptionBillingView } from '../subscription/FacilitySubscriptionBillingView';
 import { CentreStaffRbacView } from './CentreStaffRbacView';
 import { CentreClinicalWorkspace } from './CentreClinicalWorkspace';
+import { MedicalReceptionWorkspace } from './MedicalReceptionWorkspace';
+import { ClinicalTriageWorkspace } from './ClinicalTriageWorkspace';
 import {
   ConsultationPostIssuanceBuilder,
   PartnerReferralReceivingDesk,
@@ -139,6 +141,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
   const [appointments, setAppointments] = useState<ConsultationAppointment[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [stats, setStats] = useState<any>({});
+  const [mgmtMetrics, setMgmtMetrics] = useState<any | null>(null);
   const [consultationConfig, setConsultationConfig] = useState<FacilityConsultationConfig>({
     physical_enabled: true,
     phone_enabled: true,
@@ -415,6 +418,14 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
           .getCorporateClients(targetFacilityId)
           .then((res) => {
             if (loadSeqRef.current === reqSeq) setCorporateClients(res.clients || []);
+          })
+          .catch(() => {});
+      }
+      if (can('reports', 'READ') || ['centre_owner', 'centre_admin', 'admin', 'superadmin', 'clinical_director'].includes(rbacContext?.role_code || '')) {
+        api
+          .getCentreManagementDashboard(targetFacilityId)
+          .then((res) => {
+            if (loadSeqRef.current === reqSeq) setMgmtMetrics(res);
           })
           .catch(() => {});
       }
@@ -1220,6 +1231,28 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         facilityId={facility.id}
         facilityName={facility.name}
         initialView={initialView}
+      />
+    );
+  }
+
+  // Medical Reception & Duplicate-Safe Unified Intake
+  if (activeTab === 'centre:reception') {
+    return (
+      <MedicalReceptionWorkspace
+        facility={facility}
+        currentUser={currentUser}
+        professionals={professionals}
+        onNavigateTab={onTabChange}
+      />
+    );
+  }
+
+  // Dedicated Clinical Triage Desk (§4.1 - §4.8)
+  if (activeTab === 'centre:triage') {
+    return (
+      <ClinicalTriageWorkspace
+        facility={facility}
+        professionals={professionals}
       />
     );
   }
@@ -2918,25 +2951,61 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         </div>
       )}
 
-      {/* REPORTS */}
+      {/* REPORTS & MANAGEMENT DASHBOARD (§19) */}
       {activeTab === 'reports' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 text-xs">
-          <h3 className="text-sm font-bold text-slate-900">Consultation Mode &amp; Financial Breakdown</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            {(['physical', 'phone', 'video', 'chat'] as ConsultationMode[]).map((mode) => {
-              const count = appointments.filter((a) => a.consultation_mode === mode).length;
-              const rev = appointments
-                .filter((a) => a.consultation_mode === mode && a.payment_status !== 'pending')
-                .reduce((s, a) => s + a.fee_kes, 0);
-              return (
-                <div key={mode} className="p-4 border border-slate-200 rounded-xl">
-                  <p className="text-[11px] font-semibold uppercase text-slate-500">{mode} Consultations</p>
-                  <p className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-1">{count}</p>
-                  <p className="text-[11px] text-slate-500 font-mono">KES {rev.toLocaleString()}</p>
-                </div>
-              );
-            })}
+        <div className="space-y-4 text-xs">
+          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <h3 className="text-sm font-bold text-slate-900">Consultation Mode &amp; Financial Breakdown</h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {(['physical', 'phone', 'video', 'chat'] as ConsultationMode[]).map((mode) => {
+                const count = appointments.filter((a) => a.consultation_mode === mode).length;
+                const rev = appointments
+                  .filter((a) => a.consultation_mode === mode && a.payment_status !== 'pending')
+                  .reduce((s, a) => s + a.fee_kes, 0);
+                return (
+                  <div key={mode} className="p-4 border border-slate-200 rounded-xl">
+                    <p className="text-[11px] font-semibold uppercase text-slate-500">{mode} Consultations</p>
+                    <p className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-1">{count}</p>
+                    <p className="text-[11px] text-slate-500 font-mono">KES {rev.toLocaleString()}</p>
+                  </div>
+                );
+              })}
+            </div>
           </div>
+
+          {mgmtMetrics?.facility_admin_dashboard && (
+            <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Aggregated Facility Operations &amp; Clinical Triage Metrics</h3>
+                  <p className="text-[11px] text-slate-500">
+                    De-identified operational totals only — confidential clinical and counselling narratives are excluded.
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                {[
+                  { label: 'Registrations', value: mgmtMetrics.facility_admin_dashboard.patient_registrations },
+                  { label: 'New vs Returning', value: `${mgmtMetrics.facility_admin_dashboard.new_patients}/${mgmtMetrics.facility_admin_dashboard.returning_patients}` },
+                  { label: 'Triage Assessments', value: mgmtMetrics.facility_admin_dashboard.triage_volumes },
+                  { label: 'Emergency Escalations', value: mgmtMetrics.facility_admin_dashboard.emergency_escalations },
+                  { label: 'Completed Consults', value: mgmtMetrics.facility_admin_dashboard.consultation_completion },
+                  { label: 'No-Show Rate', value: `${mgmtMetrics.facility_admin_dashboard.no_show_rate_pct}%` },
+                  { label: 'SOAP Notes Signed', value: mgmtMetrics.facility_admin_dashboard.soap_notes_signed ?? 0 },
+                  { label: 'Counselling Sessions', value: mgmtMetrics.facility_admin_dashboard.counselling_sessions ?? 0 },
+                  { label: 'Physical Intake', value: mgmtMetrics.facility_admin_dashboard.physical_consultations },
+                  { label: 'Remote Consults', value: mgmtMetrics.facility_admin_dashboard.remote_consultations },
+                  { label: 'Awaiting Triage', value: mgmtMetrics.triage_dashboard?.patients_awaiting_triage ?? 0 },
+                  { label: 'Payments Cleared', value: mgmtMetrics.facility_admin_dashboard.payments_cleared ?? 0 },
+                ].map((item) => (
+                  <div key={item.label} className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                    <p className="text-[10px] font-semibold uppercase text-slate-500">{item.label}</p>
+                    <p className="text-base font-bold font-mono text-slate-900 mt-1">{item.value ?? 0}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

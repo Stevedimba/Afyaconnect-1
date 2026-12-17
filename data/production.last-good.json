@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-12-17T08:01:58.889Z",
+  "last_updated_at": "2026-12-17T09:48:42.016Z",
   "pharmacies": [
     {
       "id": "e332394b-09bf-462d-8089-b192c096a4dc",
@@ -5054,6 +5054,23 @@
       "sort_order": 6,
       "created_at": "2026-11-15T00:00:00.000Z",
       "updated_at": "2026-11-15T00:00:00.000Z"
+    },
+    {
+      "id": "cat-nurse",
+      "slug": "nurse",
+      "name": "Nurse",
+      "licensing_body": "NCK",
+      "description": "Registered nurses licensed by the Nursing Council of Kenya providing clinical triage, vital signs monitoring, emergency stabilisation and patient care.",
+      "default_consultation_modes": [
+        "physical",
+        "phone",
+        "video",
+        "chat"
+      ],
+      "is_active": true,
+      "sort_order": 7,
+      "created_at": "2026-11-15T00:00:00.000Z",
+      "updated_at": "2026-11-15T00:00:00.000Z"
     }
   ],
   "platformServiceCategories": [
@@ -6166,7 +6183,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-12-17T07:54:46.806Z"
+      "updated_at": "2026-12-17T09:48:40.946Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -6740,6 +6757,18 @@
           ],
           "scope": "entire_facility",
           "clinical_restricted": false
+        },
+        {
+          "category": "clinical_triage",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true,
+          "notes": "Clinical governance privilege"
         }
       ]
     },
@@ -6854,6 +6883,18 @@
           "scope": "entire_facility",
           "clinical_restricted": false,
           "notes": "Intake demographics & baseline vitals ONLY; medical history/notes excluded"
+        },
+        {
+          "category": "clinical_triage",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true,
+          "notes": "Triage nurse / authorised clinical officer triage scope"
         }
       ]
     },
@@ -6972,6 +7013,18 @@
           "scope": "own_records",
           "clinical_restricted": false,
           "notes": "Self-service availability within company rules only"
+        },
+        {
+          "category": "clinical_triage",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": true,
+          "notes": "Practitioner & Nurse clinical triage assessment & handover view"
         }
       ]
     },
@@ -7032,6 +7085,17 @@
           ],
           "scope": "assigned_department",
           "clinical_restricted": false
+        },
+        {
+          "category": "clinical_triage",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_department",
+          "clinical_restricted": true,
+          "notes": "Triage vitals & initial assessment assistance"
         }
       ]
     },
@@ -7483,7 +7547,7 @@
       "assigned_by_id": "system-migration",
       "assigned_by_name": "AfyaConnect RBAC Migration",
       "created_at": "2026-12-16T23:00:48.998Z",
-      "updated_at": "2026-12-17T08:01:58.885Z"
+      "updated_at": "2026-12-17T09:48:40.934Z"
     },
     {
       "id": "fua-mig-user-tmc-admin-2026-e332394b-09bf-462d-8089-b192c096a4dc",
@@ -7498,7 +7562,7 @@
       "assigned_by_id": "system-migration",
       "assigned_by_name": "AfyaConnect RBAC Migration",
       "created_at": "2026-12-16T23:00:48.998Z",
-      "updated_at": "2026-12-17T08:01:58.889Z"
+      "updated_at": "2026-12-17T09:48:40.939Z"
     }
   ],
   "sensitiveRoleChangeRequests": [],
@@ -12426,5 +12490,16 @@
     }
   ],
   "purchaseOrders": [],
-  "notificationEscalationLogs": []
+  "notificationEscalationLogs": [],
+  "patientDuplicateReconciliationLogs": [],
+  "patientCheckIns": [],
+  "clinicalTriageAssessments": [],
+  "clinicalTriageReassessments": [],
+  "clinicalTriageEscalations": [],
+  "structuredMedicalSoapNotes": [],
+  "counsellingScreenings": [],
+  "counsellingClinicalNotes": [],
+  "counsellingClientPreferences": [],
+  "counsellorDutyRosters": [],
+  "counsellorAllocations": []
 }

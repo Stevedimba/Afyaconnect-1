@@ -75,6 +75,18 @@ export const DEFAULT_PROFESSIONAL_CATEGORIES: ProfessionalCategory[] = [
     created_at: DEFAULT_CREATED_AT,
     updated_at: DEFAULT_CREATED_AT,
   },
+  {
+    id: 'cat-nurse',
+    slug: 'nurse',
+    name: 'Nurse',
+    licensing_body: 'NCK',
+    description: 'Registered nurses licensed by the Nursing Council of Kenya providing clinical triage, vital signs monitoring, emergency stabilisation and patient care.',
+    default_consultation_modes: ['physical', 'phone', 'video', 'chat'],
+    is_active: true,
+    sort_order: 7,
+    created_at: DEFAULT_CREATED_AT,
+    updated_at: DEFAULT_CREATED_AT,
+  },
 ];
 
 export const DEFAULT_PLATFORM_SERVICE_CATEGORIES: PlatformServiceCategory[] = [

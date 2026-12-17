@@ -825,6 +825,34 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
     }
   };
 
+  const [digitalCheckInBusyId, setDigitalCheckInBusyId] = useState<string | null>(null);
+  const [checkedInApptIds, setCheckedInApptIds] = useState<Record<string, boolean>>({});
+  const handleRemoteCheckIn = async (appt: ConsultationAppointment) => {
+    if (!appt.facility_id || appt.consultation_mode === 'physical') return;
+    setDigitalCheckInBusyId(appt.id);
+    setActionError(null);
+    try {
+      const channel = (appt.consultation_mode === 'phone' || appt.consultation_mode === 'chat' ? appt.consultation_mode : 'video') as 'video' | 'phone' | 'chat';
+      const res = await api.submitRemoteDigitalCheckIn(appt.facility_id, {
+        appointment_id: appt.id,
+        consultation_channel: channel,
+        identity_confirmed: true,
+        consent_confirmed: true,
+      });
+      setCheckedInApptIds((prev) => ({ ...prev, [appt.id]: true }));
+      emitAppToast(
+        `Digital check-in completed (${res.channel || channel}). Waiting for practitioner readiness — physical reception not required.`,
+        'success'
+      );
+    } catch (err: any) {
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Digital check-in failed.';
+      setActionError(msg);
+      emitAppToast(msg, 'error');
+    } finally {
+      setDigitalCheckInBusyId(null);
+    }
+  };
+
   const filteredProfessionals = professionals.filter((p) => {
     if (selectedCategoryId !== 'all' && p.category_id !== selectedCategoryId) return false;
     if (facilityFilter !== 'all' && p.facility_id !== facilityFilter) return false;
@@ -1294,6 +1322,29 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                           <span>Join Consultation ({appt.video_platform || 'Video'})</span>
                           <ExternalLink className="w-3 h-3" />
                         </a>
+                      )}
+
+                    {appt.consultation_mode !== 'physical' &&
+                      ['confirmed', 'awaiting_consultation', 'scheduled'].includes(appt.status) && (
+                        <button
+                          type="button"
+                          disabled={digitalCheckInBusyId === appt.id || checkedInApptIds[appt.id]}
+                          onClick={() => handleRemoteCheckIn(appt)}
+                          className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                            checkedInApptIds[appt.id]
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 cursor-default'
+                              : 'bg-teal-600 hover:bg-teal-700 text-white cursor-pointer'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>
+                            {checkedInApptIds[appt.id]
+                              ? 'Digital Check-In Ready'
+                              : digitalCheckInBusyId === appt.id
+                              ? 'Checking in...'
+                              : 'Digital Check-In'}
+                          </span>
+                        </button>
                       )}
 
                     {!['cancelled', 'no_show', 'payment_rejected'].includes(appt.status) && (() => {

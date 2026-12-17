@@ -4264,6 +4264,7 @@ export type AppointmentStatus =
   | 'pending_payment_verification'
   | 'payment_rejected'
   | 'confirmed'
+  | 'checked_in'
   | 'awaiting_consultation'
   | 'in_progress'
   | 'completed'
@@ -4524,6 +4525,7 @@ export interface ConsultationAppointment {
   payment_receipt_number?: string;
   patient_id?: string;
   reservation_expires_at?: string;
+  checked_in_at?: string;
   status: AppointmentStatus;
   reason_notes?: string;
   cancellation_reason?: string;
@@ -5814,6 +5816,7 @@ export type CentreRoleCode =
 export type PractitionerSubtype =
   | 'General Practitioner'
   | 'Clinical Officer'
+  | 'Nurse'
   | 'Clinical Pharmacist'
   | 'Nutritionist & Dietitian'
   | 'Psychologist'
@@ -5831,6 +5834,7 @@ export type CentrePermissionCategory =
   | 'departments'
   | 'appointments'
   | 'patient_registration'
+  | 'clinical_triage'
   | 'patient_records'
   | 'clinical_consultations'
   | 'prescriptions'
@@ -5992,6 +5996,69 @@ export interface CentrePatientRegistration {
     recorded_by_name?: string;
     recorded_at?: string;
   };
+  // Unified Patient Registration Extensions (Part A §2)
+  preferred_name?: string;
+  gender_identity?: string;
+  id_document_type?: 'national_id' | 'passport' | 'alien_id' | 'birth_certificate' | 'other';
+  national_id?: string;
+  nationality?: string;
+  alternative_phone?: string;
+  residential_location?: string;
+  county?: string;
+  sub_county_or_town?: string;
+  preferred_communication_channel?: 'sms' | 'whatsapp' | 'email' | 'phone_call';
+  emergency_contact_relationship?: string;
+  emergency_contact_reachable?: boolean;
+  // Patient-reported medical fields (treated as patient-reported until clinically verified)
+  patient_reported_medical_info?: {
+    known_allergies?: string;
+    existing_conditions?: string;
+    current_medication?: string;
+    medical_alerts?: string;
+    previous_patient_reference?: string;
+    is_clinically_verified?: boolean;
+    verified_by_id?: string;
+    verified_by_name?: string;
+    verified_at?: string;
+  };
+  registration_source?: 'patient_portal' | 'facility_reception' | 'walk_in' | 'appointment' | 'corporate_enrolment' | 'emergency_override';
+  registering_user_id?: string;
+  registering_user_name?: string;
+  preferred_facility_id?: string;
+  patient_status?: 'active' | 'provisional_emergency' | 'inactive' | 'merged';
+  merged_into_patient_id?: string;
+  identity_verified?: boolean;
+  identity_verified_by?: string;
+  identity_verified_at?: string;
+  // Minor & vulnerable patient guardian details (§2.3)
+  is_minor_or_vulnerable?: boolean;
+  guardian_details?: {
+    guardian_name: string;
+    relationship_to_patient: string;
+    guardian_phone: string;
+    guardian_email?: string;
+    consent_authority_status: 'verified' | 'pending_verification' | 'emergency_implied';
+    documentation_reference?: string;
+    adolescent_confidentiality_restricted?: boolean;
+  };
+  consent_status?: 'complete' | 'partial' | 'pending' | 'emergency_deferred';
+  structured_consents?: Array<{
+    purpose:
+      | 'patient_registration'
+      | 'personal_info_processing'
+      | 'clinical_consultation'
+      | 'professional_sharing'
+      | 'telehealth_consultation'
+      | 'communications_reminders'
+      | 'guardian_consent';
+    granted: boolean;
+    version: string;
+    captured_at: string;
+    captured_by_name: string;
+    signatory_name: string;
+    signatory_capacity: 'patient' | 'guardian' | 'authorised_representative';
+    capture_method: 'patient_portal' | 'digital_signature' | 'verbal_witnessed' | 'paper_scan';
+  }>;
   created_by_id: string;
   created_at: string;
   updated_at: string;
@@ -9115,6 +9182,737 @@ export interface OutstandingLegalDecision {
   resolved_at?: string;
   updated_at: string;
 }
+
+// ============================================================================
+// PART A-M: PATIENT REGISTRATION, RECEPTION, TRIAGE, SOAP, COUNSELLING & QUEUES
+// ============================================================================
+
+export type OperationalQueueType =
+  | 'medical_reception'
+  | 'medical_triage'
+  | 'medical_consultation'
+  | 'counselling_reception'
+  | 'counselling_allocation';
+
+export type MedicalPhysicalStatus =
+  | 'Booked'
+  | 'Awaiting Check-in'
+  | 'Checked In'
+  | 'Payment Pending'
+  | 'Payment Cleared'
+  | 'Awaiting Triage'
+  | 'Triage in Progress'
+  | 'Emergency Escalation'
+  | 'Very Urgent'
+  | 'Urgent'
+  | 'Routine'
+  | 'Reassessment Required'
+  | 'Awaiting Practitioner'
+  | 'Assigned'
+  | 'In Consultation'
+  | 'Completed'
+  | 'Follow-up Required'
+  | 'Referred'
+  | 'Rescheduled'
+  | 'Cancelled'
+  | 'No-show';
+
+export type CounsellingPhysicalStatus =
+  | 'Booked'
+  | 'Awaiting Check-in'
+  | 'Checked In'
+  | 'Payment Pending'
+  | 'Payment Cleared'
+  | 'Awaiting Assignment'
+  | 'Assigned'
+  | 'Counsellor Notified'
+  | 'Ready for Session'
+  | 'In Session'
+  | 'Completed'
+  | 'Follow-up Required'
+  | 'Rescheduled'
+  | 'Cancelled'
+  | 'No-show';
+
+export type ValidatedPaymentMethod =
+  | 'mpesa'
+  | 'sasapay'
+  | 'card'
+  | 'cash'
+  | 'corporate_sponsorship'
+  | 'insurance_coverage'
+  | 'prepaid_package'
+  | 'approved_complimentary'
+  | 'approved_exemption';
+
+export type ValidatedPaymentStatus =
+  | 'Pending'
+  | 'Awaiting Verification'
+  | 'Paid'
+  | 'Partially Paid'
+  | 'Corporate Sponsored'
+  | 'Prepaid'
+  | 'Waived / Approved Exemption'
+  | 'Failed'
+  | 'Refunded';
+
+export interface PatientDuplicateReconciliationLog {
+  id: string;
+  facility_id: string;
+  primary_patient_id: string;
+  duplicate_patient_id: string;
+  reason: string;
+  reconciled_by_id: string;
+  reconciled_by_name: string;
+  reconciled_at: string;
+  preserved_snapshot: Record<string, any>;
+}
+
+export interface PatientCheckInRecord {
+  id: string;
+  facility_id: string;
+  service_track: 'medical' | 'counselling';
+  consultation_channel: ConsultationMode;
+  queue_type: OperationalQueueType;
+  patient_id: string;
+  patient_name: string;
+  patient_number: string;
+  appointment_id?: string;
+  appointment_reference?: string;
+  is_walk_in: boolean;
+  is_returning_patient: boolean;
+  requested_service: string;
+  preferred_practitioner_id?: string;
+  preferred_practitioner_name?: string;
+  assigned_practitioner_id?: string;
+  assigned_practitioner_name?: string;
+  identity_confirmed: boolean;
+  identity_confirmation_method?: string;
+  consent_verified: boolean;
+  payment_method: ValidatedPaymentMethod;
+  payment_status: ValidatedPaymentStatus;
+  payment_reference?: string;
+  payment_verified_source?: 'sasapay_gateway' | 'cash_receipt' | 'corporate_eligibility' | 'insurance_auth' | 'prepaid_entitlement' | 'manager_waiver' | 'emergency_bypass';
+  amount_due_kes: number;
+  amount_paid_kes: number;
+  operational_status: MedicalPhysicalStatus | CounsellingPhysicalStatus;
+  emergency_override_active: boolean;
+  minimal_reception_instruction?: string; // e.g., "Immediate clinical assistance required" or "Urgent clinician/supervisor assistance required."
+  checked_in_by_id: string;
+  checked_in_by_name: string;
+  checked_in_at: string;
+  triage_id?: string;
+  encounter_id?: string;
+  status_history: Array<{
+    from_status?: string;
+    to_status: string;
+    changed_by_id: string;
+    changed_by_name: string;
+    reason?: string;
+    timestamp: string;
+  }>;
+  created_at: string;
+  updated_at: string;
+}
+
+export type TriageUrgencyCategory =
+  | 'Emergency'
+  | 'Very Urgent'
+  | 'Urgent'
+  | 'Routine'
+  | 'Reassessment Required';
+
+export interface TriageVitalObservation {
+  vital_type:
+    | 'systolic_bp'
+    | 'diastolic_bp'
+    | 'blood_pressure_combined'
+    | 'pulse_rate'
+    | 'respiratory_rate'
+    | 'temperature'
+    | 'spo2'
+    | 'weight'
+    | 'height'
+    | 'bmi'
+    | 'blood_glucose'
+    | 'pain_score'
+    | 'other';
+  label: string;
+  value: string | number;
+  unit: string;
+  measured_at: string;
+  method?: string;
+  source: 'measured_directly' | 'patient_reported';
+  recorded_by_id: string;
+  recorded_by_name: string;
+}
+
+export interface ClinicalTriageAssessmentRecord {
+  id: string;
+  facility_id: string;
+  patient_id: string;
+  patient_name: string;
+  patient_number: string;
+  checkin_id?: string;
+  appointment_id?: string;
+  appointment_reference?: string;
+  encounter_reference: string;
+  arrival_at: string;
+  triage_at: string;
+  triage_officer_id: string;
+  triage_officer_name: string;
+  professional_designation: string;
+  consultation_type: string;
+  visit_origin: 'walk_in' | 'scheduled_appointment' | 'emergency_arrival';
+  // Presenting Complaint (§4.2.B)
+  presenting_complaint: {
+    main_reason: string;
+    symptom_description: string;
+    onset?: string;
+    duration?: string;
+    severity?: string;
+    progression?: string;
+    associated_symptoms?: string;
+    relevant_history?: string;
+    immediate_concern?: string;
+    source_of_information: 'patient' | 'guardian' | 'companion' | 'paramedic' | 'other';
+  };
+  // Vital Signs (§4.2.C) - strictly only recorded values, never defaulted normal
+  vital_observations: TriageVitalObservation[];
+  calculated_bmi?: number;
+  // Initial Clinical Assessment (§4.2.D)
+  initial_clinical_assessment: {
+    general_appearance?: string;
+    level_of_consciousness?: string;
+    breathing_difficulty?: string;
+    visible_distress?: string;
+    mobility_ability_to_walk?: string;
+    pain_or_discomfort?: string;
+    bleeding_or_injury?: string;
+    neurological_symptoms?: string;
+    warning_signs?: string;
+    actions_taken?: string;
+  };
+  // Decision support alerts (clearly labeled advisory only)
+  decision_support_alerts?: Array<{
+    rule_id: string;
+    label: string;
+    advisory_message: string;
+    reviewed_by_name?: string;
+    reviewed_at?: string;
+    action_taken?: string;
+  }>;
+  urgency_category: TriageUrgencyCategory;
+  // Handover (§4.6)
+  handover?: {
+    routed_to_practitioner_id?: string;
+    routed_to_practitioner_name?: string;
+    routed_to_service?: string;
+    handover_notes: string;
+    handed_over_at: string;
+    handed_over_by_id: string;
+    handed_over_by_name: string;
+  };
+  document_status: 'draft' | 'pending_signoff' | 'signed' | 'amended_addendum';
+  signed_at?: string;
+  signed_by_id?: string;
+  signed_by_name?: string;
+  addenda?: Array<{
+    id: string;
+    reason: string;
+    text: string;
+    author_id: string;
+    author_name: string;
+    created_at: string;
+  }>;
+  reassessment_ids: string[];
+  escalation_id?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClinicalTriageReassessmentRecord {
+  id: string;
+  triage_assessment_id: string;
+  facility_id: string;
+  patient_id: string;
+  patient_name: string;
+  reassessed_at: string;
+  new_observations: TriageVitalObservation[];
+  clinical_findings_update: string;
+  previous_urgency: TriageUrgencyCategory;
+  updated_urgency: TriageUrgencyCategory;
+  reason_for_reassessment: string;
+  action_taken: string;
+  responsible_professional_id: string;
+  responsible_professional_name: string;
+  responsible_designation: string;
+  created_at: string;
+}
+
+export interface ClinicalTriageEmergencyEscalation {
+  id: string;
+  facility_id: string;
+  patient_id: string;
+  patient_name: string;
+  checkin_id?: string;
+  triage_assessment_id?: string;
+  appointment_id?: string;
+  bypassed_registration: boolean;
+  bypassed_payment: boolean;
+  emergency_reason: string;
+  clinical_indicators: string[];
+  escalated_to_practitioner_id?: string;
+  escalated_to_practitioner_name?: string;
+  response_team_notified_ids: string[];
+  actions_taken: string;
+  referral_or_transfer_record?: string;
+  status: 'active' | 'stabilised' | 'transferred' | 'resolved';
+  triggered_by_id: string;
+  triggered_by_name: string;
+  triggered_by_role: Role;
+  escalated_at: string;
+  resolved_at?: string;
+  resolved_by_name?: string;
+}
+
+export type ClinicalInformationSource =
+  | 'Practitioner Observed'
+  | 'Patient Reported'
+  | 'Third-Party Reported'
+  | 'Device Measured'
+  | 'Patient Submitted'
+  | 'Not Assessed'
+  | 'Not Applicable';
+
+export type ClinicalDocumentSignOffStatus =
+  | 'draft'
+  | 'pending_signoff'
+  | 'signed'
+  | 'amended_addendum';
+
+export interface StructuredMedicalSoapNote {
+  id: string;
+  facility_id: string;
+  patient_id: string;
+  patient_name: string;
+  practitioner_id: string;
+  practitioner_name: string;
+  practitioner_designation: string;
+  appointment_id?: string;
+  appointment_reference?: string;
+  encounter_reference: string;
+  triage_assessment_id?: string;
+  consultation_date_time: string;
+  consultation_type: string;
+  consultation_channel: ConsultationMode;
+  template_used?: string;
+  // Subjective (§5.1.A)
+  subjective: {
+    chief_complaint: string;
+    history_of_presenting_complaint: string;
+    onset_and_duration?: string;
+    severity?: string;
+    frequency_and_progression?: string;
+    associated_symptoms?: string;
+    aggravating_and_relieving_factors?: string;
+    relevant_medical_history?: string;
+    surgical_history?: string;
+    medication_history?: string;
+    allergies_and_adverse_reactions?: string;
+    family_history?: string;
+    social_history?: string;
+    relevant_lifestyle_factors?: string;
+    previous_treatment_and_response?: string;
+    review_of_systems?: string;
+    source_classification?: ClinicalInformationSource;
+  };
+  // Objective (§5.1.B)
+  objective: {
+    vital_signs_summary?: string;
+    physical_examination?: string;
+    relevant_clinical_observations?: string;
+    investigation_results?: string;
+    uploaded_clinical_documents?: string[];
+    relevant_images?: string[];
+    findings_sources?: Record<string, ClinicalInformationSource>;
+  };
+  // Channel-specific documentation (§5.3)
+  channel_specific: {
+    physical?: {
+      directly_measured_vitals?: boolean;
+      physical_exam_findings?: string;
+      practitioner_observations?: string;
+      investigations_reviewed?: string;
+    };
+    video?: {
+      visual_observations?: string;
+      patient_or_device_reported_vitals?: string;
+      visual_limitations?: string;
+      areas_not_physically_examined?: string;
+      physical_exam_recommended?: boolean;
+    };
+    phone?: {
+      verbal_history_summary?: string;
+      audible_observations?: string;
+      patient_reported_measurements?: string;
+      assessment_limitations?: string;
+      in_person_exam_recommended?: boolean;
+    };
+    chat?: {
+      written_history_summary?: string;
+      conversation_summary?: string;
+      uploaded_files_reviewed?: string[];
+      patient_reported_measurements?: string;
+      practitioner_observations?: string;
+      assessment_limitations?: string;
+      recommended_followup_channel?: 'none' | 'physical' | 'video' | 'phone';
+    };
+  };
+  // Assessment (§5.1.C)
+  assessment: {
+    primary_diagnosis: string;
+    secondary_diagnosis?: string;
+    differential_diagnosis?: string;
+    icd10_code?: string;
+    clinical_reasoning?: string;
+    supporting_findings?: string;
+    clinical_severity_or_urgency?: string;
+  };
+  // Plan (§5.1.D)
+  plan: {
+    treatment_plan: string;
+    medications?: Array<{
+      medication_name: string;
+      dosage: string;
+      frequency: string;
+      duration: string;
+      route_of_administration: string;
+    }>;
+    investigations_ordered?: string;
+    referrals?: string;
+    patient_education?: string;
+    lifestyle_recommendations?: string;
+    warning_signs_return_precautions?: string;
+    follow_up_date?: string;
+    follow_up_instructions?: string;
+  };
+  document_status: ClinicalDocumentSignOffStatus;
+  signed_at?: string;
+  signed_by_id?: string;
+  signed_by_name?: string;
+  addenda: ClinicalNoteAddendum[];
+  created_by_id: string;
+  updated_by_id?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type CounsellingSessionType =
+  | 'Initial counselling assessment'
+  | 'Individual counselling'
+  | 'Couple counselling'
+  | 'Family counselling'
+  | 'Group counselling'
+  | 'Psychological assessment'
+  | 'Follow-up counselling'
+  | 'Crisis intervention'
+  | 'Psychosocial support';
+
+export type CounsellingScreeningToolName = 'PHQ-9' | 'GAD-7' | 'WHO-5' | 'PCL-5';
+
+export interface CounsellingScreeningRecord {
+  id: string;
+  facility_id: string;
+  client_id: string;
+  client_name: string;
+  session_note_id?: string;
+  appointment_id?: string;
+  tool_name: CounsellingScreeningToolName;
+  tool_version: string;
+  administration_date: string;
+  responses: Array<{ item_index: number; question: string; score: number; answer_label?: string }>;
+  total_score: number;
+  interpretation_band: string;
+  practitioner_comments?: string;
+  recommended_action?: string;
+  follow_up_assessment_date?: string;
+  // Guardrail: screening score is advisory only, never an automated psychiatric diagnosis
+  is_automated_diagnosis: false;
+  administered_by_id: string;
+  administered_by_name: string;
+  created_at: string;
+}
+
+export type CounsellingRiskLevel =
+  | 'No immediate risk identified'
+  | 'Low'
+  | 'Moderate'
+  | 'High'
+  | 'Imminent'
+  | 'Further assessment required';
+
+export interface CounsellingSmartGoal {
+  id: string;
+  goal_description: string;
+  desired_outcome: string;
+  agreed_actions: string;
+  target_date?: string;
+  progress_status: 'not_started' | 'in_progress' | 'achieved' | 'revised' | 'discontinued';
+  review_date?: string;
+  outcome?: string;
+}
+
+export interface CounsellingClinicalNoteRecord {
+  id: string;
+  facility_id: string;
+  client_id: string;
+  client_name: string;
+  counsellor_id: string;
+  counsellor_name: string;
+  professional_designation: string;
+  appointment_id?: string;
+  encounter_reference: string;
+  session_date_time: string;
+  session_number: number;
+  consultation_channel: ConsultationMode;
+  session_duration_minutes: number;
+  referral_source?: string;
+  session_type: CounsellingSessionType;
+  note_category: 'initial_assessment' | 'progress_note' | 'closure_discharge';
+  // §6.2 Initial Counselling Assessment
+  initial_assessment?: {
+    presenting_concerns: {
+      main_reason: string;
+      client_description: string;
+      onset_and_duration?: string;
+      frequency_and_severity?: string;
+      impact_on_daily_functioning?: string;
+      impact_on_relationships?: string;
+      impact_on_work_school_social?: string;
+      client_expectations?: string;
+    };
+    psychosocial_history?: {
+      family_relationship_context?: string;
+      social_support?: string;
+      employment_or_education?: string;
+      financial_stressors?: string;
+      significant_life_events?: string;
+      trauma_history?: string;
+      previous_counselling_experience?: string;
+      previous_mental_health_support?: string;
+      relevant_substance_use?: string;
+      other_psychosocial_factors?: string;
+    };
+    strengths_and_protective_factors?: {
+      personal_strengths?: string;
+      coping_strategies?: string;
+      support_networks?: string;
+      positive_relationships?: string;
+      personal_goals?: string;
+      resilience_factors?: string;
+    };
+  };
+  // §6.3 Channel-adapted Observations / MSE (appearance strictly disallowed when phone)
+  mental_status_observations?: {
+    appearance?: string; // omitted/blocked for phone channel
+    behaviour?: string;
+    engagement?: string;
+    speech_and_communication?: string;
+    mood_as_reported?: string;
+    affect_as_observed?: string;
+    thought_process?: string;
+    attention_and_concentration?: string;
+    orientation?: string;
+    emotional_expression?: string;
+    relevant_behavioural_observations?: string;
+  };
+  // §6.4 Screenings linked
+  screening_ids?: string[];
+  // §6.5 Restricted Risk & Safeguarding Assessment
+  risk_safeguarding?: {
+    suicidal_thoughts?: string;
+    self_harm_thoughts_or_behaviours?: string;
+    previous_suicide_attempts?: string;
+    intent?: string;
+    plan?: string;
+    access_to_means?: string;
+    harm_to_others?: string;
+    abuse_or_violence?: string;
+    gbv_concerns?: string;
+    child_or_vulnerable_adult_safeguarding?: string;
+    severe_psychological_distress?: string;
+    substance_related_risks?: string;
+    immediate_safety_concerns?: string;
+    protective_factors?: string;
+    risk_classification: CounsellingRiskLevel;
+    assessed_by_human_id: string;
+    assessed_by_human_name: string;
+    assessed_at: string;
+    escalation_actions?: string;
+    safety_plan_created?: boolean;
+    referral_details?: string;
+    supervisor_notified_id?: string;
+    supervisor_notified_name?: string;
+    supervisor_notified_at?: string;
+    follow_up_arrangements?: string;
+  };
+  // §6.6 Counselling Formulation
+  formulation?: {
+    presenting_problems: string;
+    precipitating_factors?: string;
+    maintaining_factors?: string;
+    protective_factors?: string;
+    social_environmental_context?: string;
+    emotional_behavioural_patterns?: string;
+    professional_formulation: string;
+  };
+  // §6.7 SMART Goals & Interventions
+  smart_goals?: CounsellingSmartGoal[];
+  interventions_applied?: string[];
+  // §6.8 Session Progress Note
+  progress_note?: {
+    progress_since_previous_session?: string;
+    goals_reviewed?: string;
+    client_response?: string;
+    challenges_encountered?: string;
+    risk_reassessment_summary?: string;
+    agreed_actions?: string;
+    next_session_objectives?: string;
+    follow_up_arrangements?: string;
+  };
+  // §6.9 Closure & Discharge Summary
+  closure_discharge?: {
+    reason_for_closure: string;
+    total_sessions_completed: number;
+    initial_presenting_concerns?: string;
+    goals_achieved?: string;
+    progress_made?: string;
+    outstanding_concerns?: string;
+    final_risk_assessment?: CounsellingRiskLevel;
+    referral_or_onward_care?: string;
+    coping_or_relapse_prevention_plan?: string;
+    recommendations?: string;
+    closure_date: string;
+  };
+  // §6.10 Channel-specific adaptation notes
+  channel_adaptation?: {
+    identity_confirmed?: boolean;
+    privacy_confirmed?: boolean;
+    consent_confirmed?: boolean;
+    connectivity_interruptions?: string;
+    assessment_limitations?: string;
+    session_start_time?: string;
+    session_end_time?: string;
+  };
+  // §13 Strict Confidentiality Separation
+  private_process_notes?: string; // Never exposed to receptionists, facility admins, general medical summary, or general exports
+  approved_client_facing_plan?: string; // Only this summary/plan may be shared with the client
+  document_status: ClinicalDocumentSignOffStatus;
+  signed_at?: string;
+  signed_by_id?: string;
+  signed_by_name?: string;
+  addenda: ClinicalNoteAddendum[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CounsellingClientPreferenceRecord {
+  id: string;
+  facility_id: string;
+  client_id: string;
+  client_name: string;
+  selection_mode:
+    | 'specific_counsellor'
+    | 'previous_preferred_counsellor'
+    | 'next_available_qualified'
+    | 'no_preference';
+  preferred_counsellor_id?: string;
+  preferred_counsellor_name?: string;
+  previous_counsellor_id?: string;
+  preferred_gender: 'Male' | 'Female' | 'No preference' | 'Prefer not to disclose';
+  preferred_age_bracket: '20-30' | '31-40' | '41-50' | 'Above 50' | 'No preference' | 'Prefer not to disclose';
+  preferred_languages: string[];
+  specialisations: string[];
+  optional_preferences?: {
+    communication_style?: string;
+    cultural_understanding?: string;
+    faith_sensitive_counselling?: string;
+    format_experience?: 'individual' | 'couple' | 'family' | 'any';
+    accessibility_requirements?: string;
+    other_notes?: string;
+  };
+  updated_by_id: string;
+  updated_by_name: string;
+  updated_at: string;
+}
+
+export type CounsellorDutyStatus =
+  | 'On Duty'
+  | 'Available'
+  | 'In Session'
+  | 'On Break'
+  | 'Unavailable'
+  | 'Off Duty'
+  | 'On Leave';
+
+export interface CounsellorDutyRosterRecord {
+  id: string;
+  facility_id: string;
+  counsellor_id: string;
+  counsellor_name: string;
+  professional_designation: string;
+  gender?: 'Male' | 'Female' | 'Other';
+  age_bracket?: '20-30' | '31-40' | '41-50' | 'Above 50';
+  languages: string[];
+  specialisations: string[];
+  qualifications?: string;
+  registration_number?: string;
+  years_experience?: number;
+  photo_url?: string;
+  working_days: number[]; // 0..6
+  working_hours_start: string; // HH:mm
+  working_hours_end: string;
+  available_slots?: string[];
+  break_windows?: Array<{ start: string; end: string; label?: string }>;
+  leave_dates?: string[];
+  max_daily_sessions: number;
+  current_daily_sessions: number;
+  channel_availability: {
+    physical: boolean;
+    video: boolean;
+    phone: boolean;
+    chat: boolean;
+  };
+  duty_status: CounsellorDutyStatus;
+  updated_at: string;
+}
+
+export interface CounsellorAllocationRecord {
+  id: string;
+  facility_id: string;
+  checkin_id: string;
+  appointment_id?: string;
+  client_id: string;
+  client_name: string;
+  preferred_counsellor_id?: string;
+  preferred_counsellor_name?: string;
+  assigned_counsellor_id: string;
+  assigned_counsellor_name: string;
+  is_substitute_assignment: boolean;
+  client_agreed_to_substitute: boolean;
+  client_choice_if_preferred_unavailable?: 'accepted_substitute' | 'waiting_for_preferred' | 'rescheduled' | 'direct_match';
+  matching_priority_used: number;
+  matching_reason: string;
+  reassignment_reason?: string;
+  allocated_by_id: string;
+  allocated_by_name: string;
+  notified_counsellor_at?: string;
+  session_status: CounsellingPhysicalStatus;
+  created_at: string;
+  updated_at: string;
+}
+
 
 
 

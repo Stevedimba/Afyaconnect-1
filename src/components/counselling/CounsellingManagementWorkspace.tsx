@@ -31,6 +31,8 @@ import { CounsellingReportsAndEapPanel } from './CounsellingReportsAndEapPanel';
 import { EmergencySosCrisisCentre } from './EmergencySosCrisisCentre';
 import { ConsultationAudioScribePanel } from '../clinical/ConsultationAudioScribePanel';
 import { SharedClientHistoryList } from '../clinical/SharedClientHistoryList';
+import { CounsellingReceptionAndRosterPanel } from './CounsellingReceptionAndRosterPanel';
+import { CounsellingClinicalNotesPanel } from './CounsellingClinicalNotesPanel';
 
 interface CounsellingManagementWorkspaceProps {
   facility: PharmacyTenant;
@@ -159,7 +161,10 @@ export const CounsellingManagementWorkspace: React.FC<CounsellingManagementWorks
     'counselling:overview': 'Counselling Services Overview',
     'counselling:rate_card': 'Dynamic Counselling Rate Card Management',
     'counselling:bookings': 'Client Counselling Bookings',
+    'counselling:reception': 'Physical Counselling Reception & Client Allocation',
+    'counselling:roster': 'Counsellor Duty Roster & Availability',
     'counselling:intake': 'Intake Counsellor Assessment Queue',
+    'counselling:clinical_notes': 'Confidential Counselling Clinical Documentation',
     'counselling:records': 'Counselling Client Registry',
     'counselling:consents': 'Consent Governance, NDA & ROI',
     'counselling:allocation': 'Clinical Review & Counsellor Allocation',
@@ -380,6 +385,20 @@ export const CounsellingManagementWorkspace: React.FC<CounsellingManagementWorks
           canManageEap={isAdminOrOwner || roleCode === 'corporate_account_manager' || roleCode === 'centre_finance_officer'}
           onRefresh={loadAll}
         />
+      )}
+
+      {/* COUNSELLING RECEPTION & DUTY ROSTER (§7.1 - §7.7) */}
+      {(activeTab === 'counselling:reception' || activeTab === 'counselling:roster') && (
+        <CounsellingReceptionAndRosterPanel
+          facility={facility}
+          professionals={professionals}
+          initialMode={activeTab === 'counselling:roster' ? 'roster' : 'reception'}
+        />
+      )}
+
+      {/* CONFIDENTIAL COUNSELLING CLINICAL DOCUMENTATION (§6.1 - §6.10, §13) */}
+      {activeTab === 'counselling:clinical_notes' && (
+        <CounsellingClinicalNotesPanel facility={facility} />
       )}
 
       {/* EMERGENCY SOS & SUICIDE CRISIS CENTRE */}

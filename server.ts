@@ -210,6 +210,8 @@ import {
 import { SUMMARY_MODEL, TRANSCRIPTION_MODEL } from './src/server/geminiConsultationAi.ts';
 import { counsellingRouter } from './src/server/counsellingRouter.ts';
 import { counsellingCrisisRouter } from './src/server/counsellingCrisisRouter.ts';
+import { clinicalIntakeTriageRouter } from './src/server/clinicalIntakeTriageRouter.ts';
+import { counsellingClinicalRouter } from './src/server/counsellingClinicalRouter.ts';
 import {
   stockIntelligenceRouter,
   appendStockMovementLedger,
@@ -1121,6 +1123,8 @@ app.use(clinicalContinuityRouter);
 app.use(consultationTranscriptionRouter);
 app.use(counsellingRouter);
 app.use(counsellingCrisisRouter);
+app.use(clinicalIntakeTriageRouter);
+app.use(counsellingClinicalRouter);
 app.use(stockIntelligenceRouter);
 
 // ==========================================

@@ -519,6 +519,12 @@ export const AppShell: React.FC<AppShellProps> = ({
         canCentre('practitioner_management', 'READ') || canCentre('appointments', 'READ')
           ? { id: 'centre:availability', label: 'Schedules & Rooms', icon: <Clock className="w-4 h-4" /> }
           : null,
+        canCentre('patient_registration', 'READ') || canCentre('appointments', 'READ')
+          ? { id: 'centre:reception', label: 'Medical Reception Desk', icon: <UserCheck className="w-4 h-4" /> }
+          : null,
+        canCentre('clinical_triage', 'READ')
+          ? { id: 'centre:triage', label: 'Clinical Triage Desk', icon: <Activity className="w-4 h-4" /> }
+          : null,
         canCentre('patient_registration', 'READ') || canCentre('patient_records', 'READ')
           ? { id: 'centre:patients', label: 'Patient Intake & Triage', icon: <Users className="w-4 h-4" /> }
           : null,
@@ -606,8 +612,17 @@ export const AppShell: React.FC<AppShellProps> = ({
         isCentreOwnerOrAdmin || isReceptionist || isIntakeStaff || isClinicalLead || isPractitionerStaff
           ? { id: 'counselling:bookings', label: 'Client Bookings', icon: <Calendar className="w-4 h-4" /> }
           : null,
+        isCentreOwnerOrAdmin || isReceptionist || isIntakeStaff || isClinicalLead
+          ? { id: 'counselling:reception', label: 'Counselling Reception & Queue', icon: <UserCheck className="w-4 h-4" /> }
+          : null,
+        isCentreOwnerOrAdmin || isReceptionist || isClinicalLead || isPractitionerStaff || isIntakeStaff
+          ? { id: 'counselling:roster', label: 'Counsellor Duty Roster', icon: <Clock className="w-4 h-4" /> }
+          : null,
         isIntakeStaff || isClinicalLead || isPractitionerStaff
           ? { id: 'counselling:intake', label: 'Intake Management', icon: <FileText className="w-4 h-4" /> }
+          : null,
+        isIntakeStaff || isClinicalLead || isPractitionerStaff
+          ? { id: 'counselling:clinical_notes', label: 'Counselling Clinical Notes', icon: <HeartPulse className="w-4 h-4" /> }
           : null,
         isIntakeStaff || isClinicalLead || isPractitionerStaff || isCentreOwnerOrAdmin
           ? { id: 'counselling:records', label: 'Client Records', icon: <Users className="w-4 h-4" /> }
