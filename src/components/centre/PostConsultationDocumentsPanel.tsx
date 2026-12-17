@@ -642,8 +642,8 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
 
       {/* Preview Modal Before Signing */}
       {previews && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="flex w-full flex-col rounded-xl border border-slate-200 bg-white shadow-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3.5">
               <h3 className="text-sm font-bold text-slate-900">Pre-Signature Clinical Document Preview ({previews.length})</h3>
               <button type="button" onClick={() => setPreviews(null)} className="rounded p-1 text-slate-500 hover:bg-slate-200">
@@ -701,8 +701,8 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
 
       {/* Audited Amendment Modal */}
       {amendingDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-5 shadow-xl space-y-4">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="w-full rounded-xl border border-slate-200 bg-white p-5 shadow-xl space-y-4 max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <h3 className="text-sm font-bold text-slate-900">Issue Audited Amendment ({amendingDoc.document_reference})</h3>
             <p className="text-xs text-slate-600">
               Original v{amendingDoc.version} remains permanently preserved in Document History for Kenya DPA audit compliance.
@@ -984,8 +984,8 @@ export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> 
 
       {/* Practitioner Review & Escalation Modal */}
       {selectedItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-6">
-          <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="flex w-full flex-col rounded-xl border border-slate-200 bg-white shadow-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-start justify-between border-b border-slate-200 bg-slate-50 px-5 py-4">
               <div>
                 <h3 className="text-base font-bold text-slate-900">

@@ -174,6 +174,7 @@ import { facilityRouter } from './src/server/facilityRouter.ts';
 import { financeRouter } from './src/server/financeRouter.ts';
 import { marketplaceBillingRouter } from './src/server/marketplace/marketplaceBillingRouter.ts';
 import { processVerifiedMarketplacePayment } from './src/server/marketplace/marketplaceOrchestrator.ts';
+import { SplitBillingService } from './src/server/marketplace/SplitBillingService.ts';
 import {
   ensureMarketplaceCollections,
   getProviderTaxProfile,
@@ -4924,8 +4925,39 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
       return res.status(404).json({ error: 'Booking / appointment not found.' });
     }
 
+    if (user.role === 'patient' && appt.customer_id && appt.customer_id !== user.id) {
+      return res.status(403).json({ error: 'Access denied for this consultation booking.' });
+    }
+
     const normalizedPhone = sasaPayService.normalizePhoneNumber(phone);
-    const chargeAmount = Number(amount || appt.total_payable_kes || 0);
+
+    // Authoritative server-side STK amount: ALWAYS serviceFee + platformFee (or copay if corporate split)
+    const medicalFeeKes = Math.max(
+      0,
+      Number(appt.medical_service_fee_kes || appt.gross_fee_kes || appt.fee_kes || 0)
+    );
+    const splitQuote = SplitBillingService.computeSplitQuote({
+      facility_id: appt.facility_id,
+      medical_service_amount_kes: medicalFeeKes,
+      service_category: appt.service_name || appt.professional_category,
+    });
+    const isCorporateSplit = Number(appt.corporate_covered_kes || 0) > 0 && Number(appt.customer_copay_kes || 0) > 0;
+    const authoritativeTotal = isCorporateSplit
+      ? Number(appt.customer_copay_kes)
+      : splitQuote.total_patient_payable_kes > 0
+        ? splitQuote.total_patient_payable_kes
+        : Number(appt.total_payable_kes || appt.fee_kes || 0);
+    const chargeAmount = Math.round(authoritativeTotal * 100) / 100;
+
+    if (chargeAmount <= 0) {
+      return res.status(400).json({ error: 'Calculated total payable amount must be greater than KES 0.' });
+    }
+    if (amount !== undefined && Math.abs(Number(amount) - chargeAmount) > 0.01) {
+      console.warn(
+        `[SasaPay STK] Client amount ${amount} overridden with authoritative totalPayable KES ${chargeAmount.toFixed(2)} for ${appt.appointment_number} (serviceFee=${medicalFeeKes}, platformFee=${splitQuote.platform_fee_gross_kes}).`
+      );
+    }
+
     const merchantTxnRef = `TXN-SASA-${appt.appointment_number}-${Date.now().toString().slice(-6)}`;
     const callbackUrl = process.env.SASAPAY_CALLBACK_URL || sasaPayService.getConfig().callback_url;
 
@@ -4942,6 +4974,13 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
     const cfgMerchantCode =
       process.env.SASAPAY_MERCHANT_CODE || sasaPayService.getConfig().merchant_code || '500467';
     const now = new Date().toISOString();
+    appt.medical_service_fee_kes = medicalFeeKes;
+    if (!isCorporateSplit) {
+      appt.platform_fee_kes = splitQuote.platform_fee_gross_kes;
+      appt.total_payable_kes = chargeAmount;
+    }
+    appt.amount_requested_kes = chargeAmount;
+    appt.reconciliation_status = 'PENDING';
     appt.payment_status = 'pending_verification';
     appt.status = 'pending_payment_verification';
     appt.payment_reference = sasapayResponse.MerchantTransactionReference || merchantTxnRef;
@@ -4978,6 +5017,10 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
         account_holder_name: appt.customer_name,
         payment_phone: normalizedPhone,
         amount_kes: chargeAmount,
+        amount_requested_kes: chargeAmount,
+        amount_paid_kes: 0,
+        shortfall_kes: 0,
+        reconciliation_status: 'PENDING',
         transaction_date: now.slice(0, 10),
         transaction_time: now.slice(11, 16),
         status: 'PENDING_VERIFICATION',
@@ -4989,7 +5032,7 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
             actor_id: user.id,
             actor_name: user.name || 'System',
             actor_role: user.role,
-            details: `Dispatched SasaPay STK push to ${normalizedPhone} for KES ${chargeAmount}. CheckoutID: ${sasapayResponse.CheckoutRequestID}`,
+            details: `Dispatched SasaPay STK push to ${normalizedPhone} for KES ${chargeAmount.toFixed(2)} (Service KES ${medicalFeeKes.toFixed(2)} + Platform KES ${(appt.platform_fee_kes || 0).toFixed(2)}). CheckoutID: ${sasapayResponse.CheckoutRequestID}`,
             timestamp: now,
           },
         ],
@@ -5005,6 +5048,8 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
       (submission as any).checkout_request_id = sasapayResponse.CheckoutRequestID;
       submission.payment_phone = normalizedPhone;
       submission.amount_kes = chargeAmount;
+      submission.amount_requested_kes = chargeAmount;
+      submission.reconciliation_status = 'PENDING';
       submission.rejection_reason = undefined;
       submission.status = 'PENDING_VERIFICATION';
       submission.updated_at = now;
@@ -5013,7 +5058,7 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
         actor_id: user.id,
         actor_name: user.name || 'System',
         actor_role: user.role,
-        details: `Dispatched SasaPay STK push to ${normalizedPhone} for KES ${chargeAmount}. CheckoutID: ${sasapayResponse.CheckoutRequestID}`,
+        details: `Dispatched SasaPay STK push to ${normalizedPhone} for KES ${chargeAmount.toFixed(2)} (Service KES ${medicalFeeKes.toFixed(2)} + Platform KES ${(appt.platform_fee_kes || 0).toFixed(2)}). CheckoutID: ${sasapayResponse.CheckoutRequestID}`,
         timestamp: now,
       });
     }
@@ -5027,7 +5072,11 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
       merchant_code: cfgMerchantCode,
       checkout_request_id: sasapayResponse.CheckoutRequestID,
       merchant_transaction_reference: sasapayResponse.MerchantTransactionReference || merchantTxnRef,
-      message: `SasaPay payment prompt dispatched to ${normalizedPhone}. Please check your phone and enter your M-Pesa PIN.`,
+      amount_requested_kes: chargeAmount,
+      total_payable_kes: chargeAmount,
+      service_fee_kes: medicalFeeKes,
+      platform_fee_kes: isCorporateSplit ? 0 : splitQuote.platform_fee_gross_kes,
+      message: `SasaPay payment prompt dispatched to ${normalizedPhone} for KES ${chargeAmount.toFixed(2)}. Please check your phone and enter your M-Pesa PIN.`,
     });
   } catch (err: any) {
     console.error('[SasaPay STK Push Error]', err);
@@ -5035,7 +5084,7 @@ app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res
   }
 });
 
-// Shared helper to finalize a consultation payment after genuine gateway confirmation
+// Shared helper to finalize or flag underpayment on a consultation payment after genuine gateway confirmation
 async function confirmConsultationPaymentFromGateway(params: {
   liveDb: ReturnType<typeof storageManager.getState>;
   appt: ConsultationAppointment;
@@ -5063,6 +5112,32 @@ async function confirmConsultationPaymentFromGateway(params: {
       (s) => s.appointment_id === appt.id || s.booking_reference === appt.appointment_number
     );
 
+  // Never assume totalPayable: parse strictly the actual amount received from the gateway callback/status
+  const parsedAmount =
+    amountVal !== undefined && amountVal !== null && String(amountVal).trim() !== ''
+      ? Number(amountVal)
+      : NaN;
+  const amountPaid = Number.isFinite(parsedAmount)
+    ? Math.max(0, Math.round(parsedAmount * 100) / 100)
+    : 0;
+  const amountRequested = Math.max(
+    0,
+    Math.round(
+      Number(
+        appt.amount_requested_kes ??
+          sub?.amount_requested_kes ??
+          appt.total_payable_kes ??
+          appt.customer_copay_kes ??
+          appt.fee_kes ??
+          0
+      ) * 100
+    ) / 100
+  );
+  const shortfall = Math.max(0, Math.round((amountRequested - amountPaid) * 100) / 100);
+  const isUnderpaid = amountRequested > 0 && shortfall > 0.01;
+  const reconStatus: 'MATCHED' | 'UNDERPAID' = isUnderpaid ? 'UNDERPAID' : 'MATCHED';
+  const payRefCode = cleanMpesa || gatewayRef || appt.payment_reference || appt.appointment_number;
+
   if (!sub) {
     sub = {
       id: `cpay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
@@ -5085,19 +5160,26 @@ async function confirmConsultationPaymentFromGateway(params: {
       sasapay_account: cfgAccount,
       checkout_request_id: checkoutRequestId || appt.checkout_request_id,
       mpesa_receipt_number: cleanMpesa || undefined,
-      transaction_reference: cleanMpesa || gatewayRef || appt.payment_reference || appt.appointment_number,
-      normalized_reference: (cleanMpesa || gatewayRef || appt.payment_reference || appt.appointment_number).toUpperCase(),
+      transaction_reference: payRefCode,
+      normalized_reference: payRefCode.toUpperCase(),
       account_holder_name: appt.customer_name,
       payment_phone: appt.customer_phone,
-      amount_kes: Number(amountVal || appt.total_payable_kes || 0),
+      amount_kes: amountPaid,
+      amount_requested_kes: amountRequested,
+      amount_paid_kes: amountPaid,
+      shortfall_kes: shortfall,
+      reconciliation_status: reconStatus,
       transaction_date: cbNow.slice(0, 10),
       transaction_time: cbNow.slice(11, 16),
-      status: 'VERIFIED',
+      status: isUnderpaid ? 'UNDERPAID' : 'VERIFIED',
       verification_mode: 'automated_callback',
       receipt_number: receiptNumber,
       reviewed_by_id: 'system-sasapay-callback',
       reviewed_by_name: actorName || 'SasaPay Automated Callback',
       reviewed_at: cbNow,
+      rejection_reason: isUnderpaid
+        ? `Underpaid: Received KES ${amountPaid.toFixed(2)} of KES ${amountRequested.toFixed(2)} requested (Shortfall KES ${shortfall.toFixed(2)}).`
+        : undefined,
       internal_notes: [],
       audit_trail: [],
       submitted_at: appt.created_at || cbNow,
@@ -5106,9 +5188,17 @@ async function confirmConsultationPaymentFromGateway(params: {
     liveDb.consultationPaymentSubmissions.unshift(sub);
     appt.payment_submission_id = sub.id;
   } else {
-    sub.status = 'VERIFIED';
+    sub.status = isUnderpaid ? 'UNDERPAID' : 'VERIFIED';
     sub.verification_mode = 'automated_callback';
     sub.receipt_number = sub.receipt_number || receiptNumber;
+    sub.amount_kes = amountPaid;
+    sub.amount_requested_kes = amountRequested;
+    sub.amount_paid_kes = amountPaid;
+    sub.shortfall_kes = shortfall;
+    sub.reconciliation_status = reconStatus;
+    sub.rejection_reason = isUnderpaid
+      ? `Underpaid: Received KES ${amountPaid.toFixed(2)} of KES ${amountRequested.toFixed(2)} requested (Shortfall KES ${shortfall.toFixed(2)}).`
+      : undefined;
     sub.reviewed_by_id = 'system-sasapay-callback';
     sub.reviewed_by_name = actorName || 'SasaPay Automated Callback';
     sub.reviewed_at = cbNow;
@@ -5124,16 +5214,20 @@ async function confirmConsultationPaymentFromGateway(params: {
   }
 
   sub.audit_trail.push({
-    action: 'PAYMENT_AUTO_VERIFIED_CALLBACK',
+    action: isUnderpaid ? 'PAYMENT_UNDERPAID_CALLBACK_FLAGGED' : 'PAYMENT_AUTO_VERIFIED_CALLBACK',
     actor_id: 'system-sasapay-callback',
     actor_name: actorName || 'SasaPay / M-Pesa Gateway',
     actor_role: 'system',
-    details: `Confirmed KES ${Number(amountVal || sub.amount_kes || 0)} via SasaPay (Acc: ${cfgAccount}${checkoutRequestId ? `, CheckoutID: ${checkoutRequestId}` : ''}${cleanMpesa ? `, M-Pesa: ${cleanMpesa}` : ''}). Receipt ${receiptNumber}.`,
+    details: isUnderpaid
+      ? `UNDERPAID callback: Gateway reported KES ${amountPaid.toFixed(2)} vs KES ${amountRequested.toFixed(2)} requested (Shortfall KES ${shortfall.toFixed(2)}) via SasaPay (Acc: ${cfgAccount}${checkoutRequestId ? `, CheckoutID: ${checkoutRequestId}` : ''}${cleanMpesa ? `, M-Pesa: ${cleanMpesa}` : ''}). Booking held for admin review.`
+      : `Confirmed KES ${amountPaid.toFixed(2)} via SasaPay (Acc: ${cfgAccount}${checkoutRequestId ? `, CheckoutID: ${checkoutRequestId}` : ''}${cleanMpesa ? `, M-Pesa: ${cleanMpesa}` : ''}). Receipt ${receiptNumber}.`,
     timestamp: cbNow,
   });
 
-  appt.payment_status = appt.corporate_covered_kes > 0 ? 'partial_paid' : 'paid';
-  appt.status = appt.status === 'in_progress' || appt.status === 'completed' ? appt.status : 'confirmed';
+  appt.amount_requested_kes = amountRequested;
+  appt.amount_paid_kes = amountPaid;
+  appt.shortfall_kes = shortfall;
+  appt.reconciliation_status = reconStatus;
   appt.payment_receipt_number = receiptNumber;
   appt.paybill_account = cfgAccount;
   appt.sasapay_account = cfgAccount;
@@ -5142,95 +5236,171 @@ async function confirmConsultationPaymentFromGateway(params: {
     appt.mpesa_receipt_number = cleanMpesa;
     appt.payment_reference = cleanMpesa;
   }
-  appt.reservation_expires_at = undefined;
   appt.updated_at = cbNow;
 
-  // Auto-create/link Patient Directory record on paid booking
-  ensurePatientRegistrationForBooking(liveDb, appt, { actorId: 'system-sasapay-callback' });
+  if (isUnderpaid) {
+    appt.payment_status = 'underpaid';
+    appt.status = 'pending_payment_verification';
 
-  (liveDb.customerNotifications || []).unshift({
-    id: `notif-cb-payok-${Date.now()}`,
-    customer_id: appt.customer_id,
-    category: 'payment',
-    title: `Payment Auto-Confirmed (${appt.appointment_number})`,
-    message: `Your payment (${cleanMpesa || sub.transaction_reference}) was confirmed via M-Pesa/SasaPay. Receipt: ${receiptNumber}. Consultation with ${appt.professional_name} is CONFIRMED.`,
-    timestamp: cbNow,
-    read: false,
-    reference_id: appt.id,
-  });
+    if (!Array.isArray(liveDb.reconciliationExceptions)) {
+      liveDb.reconciliationExceptions = [];
+    }
+    const existingExc = liveDb.reconciliationExceptions.find(
+      (e) =>
+        e.merchant_reference === appt.appointment_number ||
+        (cleanMpesa && e.sasapay_transaction_code === cleanMpesa)
+    );
+    if (!existingExc) {
+      const newExc: ReconciliationException = {
+        id: `exc-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        pharmacy_tenant_id: appt.facility_id,
+        transaction_id: sub.id,
+        merchant_reference: appt.appointment_number,
+        sasapay_transaction_code: payRefCode,
+        exception_type: 'AMOUNT_MISMATCH',
+        severity: 'HIGH',
+        amount_expected: amountRequested,
+        amount_received: amountPaid,
+        amount_requested: amountRequested,
+        amount_paid: amountPaid,
+        shortfall,
+        details: `Booking ${appt.appointment_number} (${payRefCode}): SasaPay/M-Pesa collected KES ${amountPaid.toFixed(2)}, requested KES ${amountRequested.toFixed(2)}. Shortfall KES ${shortfall.toFixed(2)}. Klinik platform fee eTIMS invoice held until balance collected.`,
+        status: 'OPEN',
+        created_at: cbNow,
+      };
+      liveDb.reconciliationExceptions.unshift(newExc);
+      if (!reconciliationExceptions.some((e) => e.id === newExc.id)) {
+        reconciliationExceptions.unshift(newExc);
+      }
+    }
 
-  syncNotificationLifecycle({
-    event_key: `pay_verify:${sub.id}`,
-    reference_id: sub.id,
-    notification_types: ['consultation_payment_verification'],
-    lifecycle_status: 'COMPLETED',
-    actor: { id: 'system-sasapay-callback', name: 'SasaPay / M-Pesa Gateway', role: 'system' },
-    details: `Payment auto-verified via SasaPay (${receiptNumber}${cleanMpesa ? `, M-Pesa ${cleanMpesa}` : ''}).`,
-  });
+    (liveDb.customerNotifications || []).unshift({
+      id: `notif-cb-underpaid-${Date.now()}`,
+      customer_id: appt.customer_id,
+      category: 'payment',
+      title: `Partial Payment Received (${appt.appointment_number})`,
+      message: `M-Pesa received KES ${amountPaid.toFixed(2)} for booking ${appt.appointment_number} (${payRefCode}), which is KES ${shortfall.toFixed(2)} short of KES ${amountRequested.toFixed(2)}. Our finance team is reviewing your payment.`,
+      timestamp: cbNow,
+      read: false,
+      reference_id: appt.id,
+    });
 
-  syncNotificationLifecycle({
-    event_key: `fac_pay_pending:${appt.id}`,
-    reference_id: appt.id,
-    lifecycle_status: 'COMPLETED',
-    actor: { id: 'system-sasapay-callback', name: 'SasaPay / M-Pesa Gateway', role: 'system' },
-    details: `Payment confirmed (${receiptNumber}).`,
-  });
+    dispatchNotification({
+      event_key: `pay_underpaid:${appt.id}:${payRefCode}`,
+      recipient_role: 'superadmin',
+      recipient_roles: ['superadmin', 'finance_officer'],
+      pharmacy_id: appt.facility_id,
+      category: 'urgent',
+      priority: 'urgent',
+      priority_level: 'HIGH',
+      module_category: 'Payments',
+      notification_type: 'consultation_payment_verification',
+      workflow_type: 'payment_verification',
+      title: `UNDERPAID PAYMENT FLAGGED: ${appt.appointment_number} (Shortfall KES ${shortfall.toFixed(2)})`,
+      message: `Gateway collected KES ${amountPaid.toFixed(2)} (${payRefCode}) vs KES ${amountRequested.toFixed(2)} requested. Marked UNDERPAID; Klinik eTIMS held.`,
+      target_tab: 'consultation_payments',
+      reference_id: sub.id,
+      reference_number: appt.appointment_number,
+      entity_name: `${appt.facility_name} · ${appt.professional_name}`,
+      primary_owner_role: 'Finance / Super Admin',
+      escalation_role: 'Finance Oversight',
+      required_action: `Resolve KES ${shortfall.toFixed(2)} shortfall before confirming booking or issuing Klinik platform fee eTIMS`,
+      action_label: 'Review Shortfall →',
+      disable_sms: true,
+    });
+  } else {
+    appt.payment_status = appt.corporate_covered_kes > 0 ? 'partial_paid' : 'paid';
+    appt.status = appt.status === 'in_progress' || appt.status === 'completed' ? appt.status : 'confirmed';
+    appt.reservation_expires_at = undefined;
 
-  const matchedProfObj = (liveDb.professionals || []).find((p) => p.id === appt.professional_id);
-  const matchedProfUser = (liveDb.users || []).find(
-    (u) =>
-      u.pharmacy_id === appt.facility_id &&
-      (u.id === matchedProfObj?.user_id ||
-        (matchedProfObj?.email && u.email?.toLowerCase() === matchedProfObj.email.toLowerCase()))
-  );
-  dispatchNotification({
-    event_key: `consult_paid:${appt.id}`,
-    recipient_role: 'professional',
-    recipient_roles: ['professional', 'admin', 'centre_admin', 'centre_owner', 'receptionist'],
-    recipient_professional_id: appt.professional_id,
-    recipient_user_id: matchedProfUser?.id,
-    pharmacy_id: appt.facility_id,
-    category: 'action_required',
-    priority: 'pending_review',
-    priority_level: 'HIGH',
-    module_category: 'Consultations',
-    notification_type: 'consultation_payment_verified',
-    workflow_type: 'consultation_request',
-    title: `NEW CONSULTATION RECEIVED (${appt.appointment_number})`,
-    message: `Payment verified for ${appt.appointment_number} (${appt.consultation_mode.toUpperCase()} · ${appt.scheduled_date} at ${appt.scheduled_time}). You may proceed with the consultation.`,
-    reference_id: appt.id,
-    reference_number: appt.appointment_number,
-    entity_name: `${appt.professional_name} · ${appt.facility_name}`,
-    primary_owner_role: 'Assigned Practitioner',
-    escalation_role: 'Clinical Operations',
-    required_action: 'Acknowledge & proceed with scheduled consultation',
-    action_label: 'View Ticket →',
-    target_tab: 'centre:appointments',
-    sms_event: 'consultation_payment_confirmed',
-    sms_payload: {
-      booking_ref: appt.appointment_number,
-      mode: appt.consultation_mode.toUpperCase(),
-      schedule_label: `${appt.scheduled_date} ${appt.scheduled_time}`,
-      patient_label: appt.customer_name.split(' ')[0] || 'Patient',
-    },
-    enable_escalation: true,
-    metadata: {
-      ticket_ref: appt.appointment_number,
-      patient_label: appt.customer_name,
-      service: appt.service_name || 'Consultation',
-      scheduled: `${appt.scheduled_date} ${appt.scheduled_time}`,
-      modality: appt.consultation_mode,
-      mpesa_receipt_number: cleanMpesa || undefined,
-      sasapay_account: cfgAccount,
-    },
-  });
+    // Auto-create/link Patient Directory record on paid booking
+    ensurePatientRegistrationForBooking(liveDb, appt, { actorId: 'system-sasapay-callback' });
+
+    (liveDb.customerNotifications || []).unshift({
+      id: `notif-cb-payok-${Date.now()}`,
+      customer_id: appt.customer_id,
+      category: 'payment',
+      title: `Payment Auto-Confirmed (${appt.appointment_number})`,
+      message: `Your payment (${cleanMpesa || sub.transaction_reference}) of KES ${amountPaid.toFixed(2)} was confirmed via M-Pesa/SasaPay. Receipt: ${receiptNumber}. Consultation with ${appt.professional_name} is CONFIRMED.`,
+      timestamp: cbNow,
+      read: false,
+      reference_id: appt.id,
+    });
+
+    syncNotificationLifecycle({
+      event_key: `pay_verify:${sub.id}`,
+      reference_id: sub.id,
+      notification_types: ['consultation_payment_verification'],
+      lifecycle_status: 'COMPLETED',
+      actor: { id: 'system-sasapay-callback', name: 'SasaPay / M-Pesa Gateway', role: 'system' },
+      details: `Payment auto-verified via SasaPay (${receiptNumber}${cleanMpesa ? `, M-Pesa ${cleanMpesa}` : ''}).`,
+    });
+
+    syncNotificationLifecycle({
+      event_key: `fac_pay_pending:${appt.id}`,
+      reference_id: appt.id,
+      lifecycle_status: 'COMPLETED',
+      actor: { id: 'system-sasapay-callback', name: 'SasaPay / M-Pesa Gateway', role: 'system' },
+      details: `Payment confirmed (${receiptNumber}).`,
+    });
+
+    const matchedProfObj = (liveDb.professionals || []).find((p) => p.id === appt.professional_id);
+    const matchedProfUser = (liveDb.users || []).find(
+      (u) =>
+        u.pharmacy_id === appt.facility_id &&
+        (u.id === matchedProfObj?.user_id ||
+          (matchedProfObj?.email && u.email?.toLowerCase() === matchedProfObj.email.toLowerCase()))
+    );
+    dispatchNotification({
+      event_key: `consult_paid:${appt.id}`,
+      recipient_role: 'professional',
+      recipient_roles: ['professional', 'admin', 'centre_admin', 'centre_owner', 'receptionist'],
+      recipient_professional_id: appt.professional_id,
+      recipient_user_id: matchedProfUser?.id,
+      pharmacy_id: appt.facility_id,
+      category: 'action_required',
+      priority: 'pending_review',
+      priority_level: 'HIGH',
+      module_category: 'Consultations',
+      notification_type: 'consultation_payment_verified',
+      workflow_type: 'consultation_request',
+      title: `NEW CONSULTATION RECEIVED (${appt.appointment_number})`,
+      message: `Payment verified for ${appt.appointment_number} (${appt.consultation_mode.toUpperCase()} · ${appt.scheduled_date} at ${appt.scheduled_time}). You may proceed with the consultation.`,
+      reference_id: appt.id,
+      reference_number: appt.appointment_number,
+      entity_name: `${appt.professional_name} · ${appt.facility_name}`,
+      primary_owner_role: 'Assigned Practitioner',
+      escalation_role: 'Clinical Operations',
+      required_action: 'Acknowledge & proceed with scheduled consultation',
+      action_label: 'View Ticket →',
+      target_tab: 'centre:appointments',
+      sms_event: 'consultation_payment_confirmed',
+      sms_payload: {
+        booking_ref: appt.appointment_number,
+        mode: appt.consultation_mode.toUpperCase(),
+        schedule_label: `${appt.scheduled_date} ${appt.scheduled_time}`,
+        patient_label: appt.customer_name.split(' ')[0] || 'Patient',
+      },
+      enable_escalation: true,
+      metadata: {
+        ticket_ref: appt.appointment_number,
+        patient_label: appt.customer_name,
+        service: appt.service_name || 'Consultation',
+        scheduled: `${appt.scheduled_date} ${appt.scheduled_time}`,
+        modality: appt.consultation_mode,
+        mpesa_receipt_number: cleanMpesa || undefined,
+        sasapay_account: cfgAccount,
+      },
+    });
+  }
 
   try {
     const fac = liveDb.pharmacies.find((f) => f.id === appt.facility_id);
     const splitMedicalKes =
       appt.medical_service_fee_kes ||
       appt.gross_fee_kes ||
-      sub.amount_kes;
+      amountRequested ||
+      amountPaid;
     await processVerifiedMarketplacePayment({
       source_payment_id: sub.id,
       booking_id: appt.id,
@@ -5247,15 +5417,20 @@ async function confirmConsultationPaymentFromGateway(params: {
       patient_phone: appt.customer_phone,
       patient_email: appt.customer_email,
       payment_method: 'M-Pesa (SasaPay)',
-      mpesa_transaction_code: cleanMpesa || gatewayRef || sub.transaction_reference,
+      mpesa_transaction_code: payRefCode,
       medical_service_amount_kes: splitMedicalKes,
+      actual_amount_paid_kes: amountPaid,
+      amount_requested_kes: amountRequested,
+      shortfall_kes: shortfall,
+      is_underpaid: isUnderpaid,
       receipt_number_override: receiptNumber,
+      auto_submit_etims: !isUnderpaid,
     });
   } catch (allocErr) {
     console.error('[SasaPay Consultation Auto-Allocation Warning]', allocErr);
   }
 
-  return { submission: sub, receiptNumber };
+  return { submission: sub, receiptNumber, isUnderpaid, amountRequested, amountPaid, shortfall };
 }
 
 // 5.d Check Payment Status Endpoint (queries live SasaPay status if still pending with a CheckoutRequestID)
@@ -5291,6 +5466,10 @@ app.get('/api/payments/status/:bookingId', async (req: AuthenticatedRequest, res
             (statusRes?.data as any)?.ThirdPartyTransID ||
             statusRes?.data?.TransactionCode ||
             '';
+          const gatewayAmount =
+            (statusRes?.data as any)?.TransactionAmount ??
+            (statusRes?.data as any)?.TransAmount ??
+            statusRes?.data?.Amount;
           const result = await confirmConsultationPaymentFromGateway({
             liveDb,
             appt,
@@ -5303,7 +5482,7 @@ app.get('/api/payments/status/:bookingId', async (req: AuthenticatedRequest, res
               process.env.SASAPAY_MERCHANT_CODE ||
               '500467',
             gatewayRef: statusRes?.data?.MerchantTransactionReference || appt.payment_reference,
-            amountVal: statusRes?.data?.Amount || appt.total_payable_kes,
+            amountVal: gatewayAmount,
             actorName: 'SasaPay Status Verification',
           });
           submission = result.submission;
@@ -5323,6 +5502,10 @@ app.get('/api/payments/status/:bookingId', async (req: AuthenticatedRequest, res
       sasapay_account: appt.sasapay_account || appt.paybill_account || submission?.sasapay_account,
       checkout_request_id: checkoutId,
       appointment_number: appt.appointment_number,
+      amount_requested_kes: appt.amount_requested_kes ?? appt.total_payable_kes ?? appt.fee_kes,
+      amount_paid_kes: appt.amount_paid_kes ?? 0,
+      shortfall_kes: appt.shortfall_kes ?? 0,
+      reconciliation_status: appt.reconciliation_status || submission?.reconciliation_status || 'PENDING',
       rejection_reason: submission?.rejection_reason,
     });
   } catch (err: any) {
@@ -5523,20 +5706,25 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
           matchedDirectAppt ||
           consultAppts.find((a) => a.id === matchedConsultSub!.appointment_id);
 
-        if (matchedConsultSub?.status === 'VERIFIED' || targetAppt?.payment_status === 'paid') {
+        if (
+          matchedConsultSub?.status === 'VERIFIED' ||
+          matchedConsultSub?.status === 'UNDERPAID' ||
+          targetAppt?.payment_status === 'paid' ||
+          targetAppt?.payment_status === 'underpaid'
+        ) {
           if (mpesaReceiptNumber && targetAppt && !targetAppt.mpesa_receipt_number) {
             targetAppt.mpesa_receipt_number = mpesaReceiptNumber.toUpperCase();
           }
           if (sasapayAccount && targetAppt && !targetAppt.sasapay_account) {
             targetAppt.sasapay_account = sasapayAccount;
           }
-          if (targetAppt) {
+          if (targetAppt && targetAppt.payment_status === 'paid') {
             ensurePatientRegistrationForBooking(liveDb, targetAppt, { actorId: 'system-sasapay-callback' });
             storageManager.saveImmediate();
           }
           return res.status(200).json({
             status: true,
-            message: 'Duplicate callback acknowledged safely. Consultation payment already verified.',
+            message: `Duplicate callback acknowledged safely. Consultation payment status: ${targetAppt?.payment_status || matchedConsultSub?.status}.`,
           });
         }
 
@@ -5568,13 +5756,27 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
           return res.status(200).json({
             status: true,
             response_code: '0',
-            message: 'Consultation payment automatically verified and appointment confirmed.',
+            message: confirmed.isUnderpaid
+              ? `Underpayment detected (paid KES ${confirmed.amountPaid.toFixed(2)} of KES ${confirmed.amountRequested.toFixed(2)}). Marked UNDERPAID for admin reconciliation.`
+              : 'Consultation payment automatically verified and appointment confirmed.',
           });
         } else if (isSuccess && matchedConsultSub) {
+          const subPaid = Number(amountVal);
+          const actualSubPaid = Number.isFinite(subPaid) ? Math.max(0, Math.round(subPaid * 100) / 100) : 0;
+          const expectedSubReq = Math.round(
+            Number(matchedConsultSub.amount_requested_kes ?? matchedConsultSub.amount_kes ?? 0) * 100
+          ) / 100;
+          const subShortfall = Math.max(0, Math.round((expectedSubReq - actualSubPaid) * 100) / 100);
+          const subUnderpaid = expectedSubReq > 0 && subShortfall > 0.01;
           const receiptNumber = `RCT-AC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
-          matchedConsultSub.status = 'VERIFIED';
+          matchedConsultSub.status = subUnderpaid ? 'UNDERPAID' : 'VERIFIED';
           matchedConsultSub.verification_mode = 'automated_callback';
           matchedConsultSub.receipt_number = receiptNumber;
+          matchedConsultSub.amount_kes = actualSubPaid;
+          matchedConsultSub.amount_requested_kes = expectedSubReq;
+          matchedConsultSub.amount_paid_kes = actualSubPaid;
+          matchedConsultSub.shortfall_kes = subShortfall;
+          matchedConsultSub.reconciliation_status = subUnderpaid ? 'UNDERPAID' : 'MATCHED';
           matchedConsultSub.sasapay_account = sasapayAccount;
           matchedConsultSub.paybill_account = sasapayAccount;
           if (checkoutRequestId) matchedConsultSub.checkout_request_id = checkoutRequestId;
@@ -5591,7 +5793,9 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
           return res.status(200).json({
             status: true,
             response_code: '0',
-            message: 'Consultation payment submission automatically verified.',
+            message: subUnderpaid
+              ? `Consultation payment underpaid (shortfall KES ${subShortfall.toFixed(2)}). Marked UNDERPAID.`
+              : 'Consultation payment submission automatically verified.',
           });
         } else {
           const reason = body.ResultDesc || stk?.ResultDesc || 'Payment failed or cancelled by gateway.';
@@ -5894,8 +6098,8 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
       return res.status(200).json({ status: true, message: 'Callback received and queued for reconciliation review.' });
     }
 
-    // Idempotency: Prevent duplicate payment processing if transaction already succeeded
-    if (matchedTxn.payment_status === 'SUCCEEDED') {
+    // Idempotency: Prevent duplicate payment processing if transaction already succeeded or flagged underpaid
+    if (matchedTxn.payment_status === 'SUCCEEDED' || matchedTxn.payment_status === 'underpaid') {
       const dupRecord: CallbackProcessingRecord = {
         id: `cb-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
         provider_name: 'SASAPAY',
@@ -5912,7 +6116,7 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
 
       return res.status(200).json({
         status: true,
-        message: 'Duplicate callback acknowledged safely. Transaction already confirmed.',
+        message: 'Duplicate callback acknowledged safely. Transaction already recorded.',
       });
     }
 
@@ -5930,17 +6134,55 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
     matchedTxn.provider_message = body.ResultDesc || stk?.ResultDesc || (isSuccess ? 'Success' : 'Payment Failed');
 
     if (isSuccess) {
-      matchedTxn.payment_status = 'SUCCEEDED';
+      const parsedTxnAmt = Number(amountVal);
+      const actualPaid = Number.isFinite(parsedTxnAmt) ? Math.max(0, Math.round(parsedTxnAmt * 100) / 100) : 0;
+      const requestedAmt = Math.round(Number(matchedTxn.amount_requested ?? matchedTxn.amount ?? 0) * 100) / 100;
+      const txnShortfall = Math.max(0, Math.round((requestedAmt - actualPaid) * 100) / 100);
+      const isTxnUnderpaid = requestedAmt > 0 && txnShortfall > 0.01;
+
+      matchedTxn.amount_requested = requestedAmt;
+      matchedTxn.amount_paid = actualPaid;
+      matchedTxn.shortfall = txnShortfall;
+      matchedTxn.reconciliation_status = isTxnUnderpaid ? 'UNDERPAID' : 'MATCHED';
+      matchedTxn.payment_status = isTxnUnderpaid ? 'underpaid' : 'SUCCEEDED';
       matchedTxn.verified_at = new Date().toISOString();
 
-      // Atomically update matching invoice
+      if (isTxnUnderpaid) {
+        if (!Array.isArray(liveDb.reconciliationExceptions)) {
+          liveDb.reconciliationExceptions = [];
+        }
+        const excItem: ReconciliationException = {
+          id: `exc-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+          pharmacy_tenant_id: matchedTxn.pharmacy_tenant_id,
+          transaction_id: matchedTxn.id,
+          invoice_id: matchedTxn.invoice_id,
+          merchant_reference: matchedTxn.merchant_transaction_reference,
+          sasapay_transaction_code: sasapayCode,
+          exception_type: 'AMOUNT_MISMATCH',
+          severity: 'HIGH',
+          amount_expected: requestedAmt,
+          amount_received: actualPaid,
+          amount_requested: requestedAmt,
+          amount_paid: actualPaid,
+          shortfall: txnShortfall,
+          details: `Invoice ${matchedTxn.invoice_number} underpaid: SasaPay collected KES ${actualPaid.toFixed(2)} vs KES ${requestedAmt.toFixed(2)} requested (Shortfall KES ${txnShortfall.toFixed(2)}).`,
+          status: 'OPEN',
+          created_at: new Date().toISOString(),
+        };
+        liveDb.reconciliationExceptions.unshift(excItem);
+        if (!reconciliationExceptions.some((e) => e.id === excItem.id)) {
+          reconciliationExceptions.unshift(excItem);
+        }
+      }
+
+      // Atomically update matching invoice strictly by actual amountPaid collected
       const matchingInvoice = invoices.find((i) => i.id === matchedTxn.invoice_id);
-      if (matchingInvoice) {
-        matchingInvoice.amount_paid_kes += matchedTxn.amount;
-        matchingInvoice.balance_due_kes = Math.max(0, matchingInvoice.total_kes - matchingInvoice.amount_paid_kes);
+      if (matchingInvoice && actualPaid > 0) {
+        matchingInvoice.amount_paid_kes = Math.round((matchingInvoice.amount_paid_kes + actualPaid) * 100) / 100;
+        matchingInvoice.balance_due_kes = Math.max(0, Math.round((matchingInvoice.total_kes - matchingInvoice.amount_paid_kes) * 100) / 100);
         matchingInvoice.updated_at = new Date().toISOString();
 
-        if (matchingInvoice.balance_due_kes <= 0) {
+        if (!isTxnUnderpaid && matchingInvoice.balance_due_kes <= 0) {
           matchingInvoice.status = 'PAID';
           matchingInvoice.paid_at = new Date().toISOString();
         } else {
@@ -5948,16 +6190,18 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
         }
       }
 
-      if (matchedTxn.pharmacy_tenant_id) {
+      if (matchedTxn.pharmacy_tenant_id && actualPaid > 0) {
         try {
           allocateVerifiedPaymentToWallet({
             source_payment_id: matchedTxn.id,
             source_type: 'sasapay_invoice',
             source_id: matchedTxn.invoice_id || matchedTxn.id,
             facility_id: matchedTxn.pharmacy_tenant_id,
-            gross_amount_kes: matchedTxn.amount,
+            gross_amount_kes: actualPaid,
             external_reference: sasapayCode || matchedTxn.merchant_transaction_reference,
-            narration: `SasaPay verified payment for invoice ${matchedTxn.invoice_number}`,
+            narration: isTxnUnderpaid
+              ? `SasaPay partial/underpaid collection KES ${actualPaid.toFixed(2)} (shortfall KES ${txnShortfall.toFixed(2)}) for invoice ${matchedTxn.invoice_number}`
+              : `SasaPay verified payment for invoice ${matchedTxn.invoice_number}`,
           });
         } catch (finErr) {
           console.error('[Finance SasaPay Allocation Warning]', finErr);
@@ -5969,9 +6213,11 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
         'sasapay-gateway',
         'SasaPay Provider',
         'admin',
-        'SETTINGS_UPDATED',
-        'info',
-        `SasaPay Payment Confirmed: KES ${matchedTxn.amount} for invoice ${matchedTxn.invoice_number}. SasaPay Code: ${sasapayCode}`
+        isTxnUnderpaid ? 'ACCESS_BLOCKED' : 'SETTINGS_UPDATED',
+        isTxnUnderpaid ? 'high' : 'info',
+        isTxnUnderpaid
+          ? `SasaPay UNDERPAID Payment Flagged: KES ${actualPaid.toFixed(2)} received vs KES ${requestedAmt.toFixed(2)} requested (Shortfall KES ${txnShortfall.toFixed(2)}) for invoice ${matchedTxn.invoice_number}.`
+          : `SasaPay Payment Confirmed: KES ${actualPaid.toFixed(2)} for invoice ${matchedTxn.invoice_number}. SasaPay Code: ${sasapayCode}`
       );
     } else {
       matchedTxn.payment_status = 'FAILED';
@@ -6045,25 +6291,69 @@ app.post('/api/payments/sasapay/check-status', async (req: AuthenticatedRequest,
         statusResponse.data?.ResultCode === 0 ||
         statusResponse.response_code === '0');
 
-    // If authoritative status is successful and transaction was pending, update atomically
-    if (isSuccess && txn.payment_status !== 'SUCCEEDED') {
-      txn.payment_status = 'SUCCEEDED';
+    // If authoritative status is successful and transaction was pending, update atomically from actual gateway amount
+    if (isSuccess && txn.payment_status !== 'SUCCEEDED' && txn.payment_status !== 'underpaid') {
+      const parsedStatusAmt = Number(
+        (statusResponse.data as any)?.TransactionAmount ??
+          (statusResponse.data as any)?.TransAmount ??
+          statusResponse.data?.Amount ??
+          0
+      );
+      const actualPaid = Number.isFinite(parsedStatusAmt) ? Math.max(0, Math.round(parsedStatusAmt * 100) / 100) : 0;
+      const requestedAmt = Math.round(Number(txn.amount_requested ?? txn.amount ?? 0) * 100) / 100;
+      const txnShortfall = Math.max(0, Math.round((requestedAmt - actualPaid) * 100) / 100);
+      const isTxnUnderpaid = requestedAmt > 0 && txnShortfall > 0.01;
+
+      txn.amount_requested = requestedAmt;
+      txn.amount_paid = actualPaid;
+      txn.shortfall = txnShortfall;
+      txn.reconciliation_status = isTxnUnderpaid ? 'UNDERPAID' : 'MATCHED';
+      txn.payment_status = isTxnUnderpaid ? 'underpaid' : 'SUCCEEDED';
       txn.verified_at = new Date().toISOString();
       txn.provider_transaction_code =
         statusResponse.data?.TransactionCode || txn.provider_transaction_code || `SASA${Date.now().toString().slice(-7)}`;
       txn.updated_at = new Date().toISOString();
 
       const matchingInvoice = invoices.find((i) => i.id === txn.invoice_id);
-      if (matchingInvoice && matchingInvoice.status !== 'PAID') {
-        matchingInvoice.amount_paid_kes += txn.amount;
-        matchingInvoice.balance_due_kes = Math.max(0, matchingInvoice.total_kes - matchingInvoice.amount_paid_kes);
+      if (matchingInvoice && matchingInvoice.status !== 'PAID' && actualPaid > 0) {
+        matchingInvoice.amount_paid_kes = Math.round((matchingInvoice.amount_paid_kes + actualPaid) * 100) / 100;
+        matchingInvoice.balance_due_kes = Math.max(0, Math.round((matchingInvoice.total_kes - matchingInvoice.amount_paid_kes) * 100) / 100);
         matchingInvoice.updated_at = new Date().toISOString();
 
-        if (matchingInvoice.balance_due_kes <= 0) {
+        if (!isTxnUnderpaid && matchingInvoice.balance_due_kes <= 0) {
           matchingInvoice.status = 'PAID';
           matchingInvoice.paid_at = new Date().toISOString();
         } else {
           matchingInvoice.status = 'PARTIALLY_PAID';
+        }
+      }
+
+      if (isTxnUnderpaid) {
+        const liveState = storageManager.getState();
+        if (!Array.isArray(liveState.reconciliationExceptions)) {
+          liveState.reconciliationExceptions = [];
+        }
+        const excItem: ReconciliationException = {
+          id: `exc-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+          pharmacy_tenant_id: txn.pharmacy_tenant_id,
+          transaction_id: txn.id,
+          invoice_id: txn.invoice_id,
+          merchant_reference: txn.merchant_transaction_reference,
+          sasapay_transaction_code: txn.provider_transaction_code,
+          exception_type: 'AMOUNT_MISMATCH',
+          severity: 'HIGH',
+          amount_expected: requestedAmt,
+          amount_received: actualPaid,
+          amount_requested: requestedAmt,
+          amount_paid: actualPaid,
+          shortfall: txnShortfall,
+          details: `Transaction ${txn.merchant_transaction_reference} underpaid via status check: received KES ${actualPaid.toFixed(2)} of KES ${requestedAmt.toFixed(2)} (Shortfall KES ${txnShortfall.toFixed(2)}).`,
+          status: 'OPEN',
+          created_at: new Date().toISOString(),
+        };
+        liveState.reconciliationExceptions.unshift(excItem);
+        if (!reconciliationExceptions.some((e) => e.id === excItem.id)) {
+          reconciliationExceptions.unshift(excItem);
         }
       }
 
@@ -6074,9 +6364,11 @@ app.post('/api/payments/sasapay/check-status', async (req: AuthenticatedRequest,
         user.id,
         user.name,
         user.role,
-        'SETTINGS_UPDATED',
-        'info',
-        `Transaction ${txn.merchant_transaction_reference} verified successful via SasaPay WAAS API check.`
+        isTxnUnderpaid ? 'ACCESS_BLOCKED' : 'SETTINGS_UPDATED',
+        isTxnUnderpaid ? 'high' : 'info',
+        isTxnUnderpaid
+          ? `Transaction ${txn.merchant_transaction_reference} flagged UNDERPAID (KES ${actualPaid.toFixed(2)} vs KES ${requestedAmt.toFixed(2)}) via SasaPay WAAS API check.`
+          : `Transaction ${txn.merchant_transaction_reference} verified successful via SasaPay WAAS API check.`
       );
     }
 
@@ -6177,12 +6469,36 @@ app.get('/api/payments/reconciliation', (req: AuthenticatedRequest, res: Respons
   const tenantId = user.role === 'superadmin' ? (req.query.pharmacy_id as string) || 'klinik_platform' : user.pharmacy_id;
 
   const result = sasaPayService.runReconciliation(paymentTransactions, invoices, tenantId);
+  const liveDb = storageManager.getState();
+  const persistedExceptions = (liveDb.reconciliationExceptions || []).filter((e) =>
+    !tenantId || tenantId === 'klinik_platform' ? true : e.pharmacy_tenant_id === tenantId
+  );
+  const combinedMap = new Map<string, ReconciliationException>();
+  for (const e of persistedExceptions) combinedMap.set(e.id, e);
+  for (const e of reconciliationExceptions) {
+    if (!tenantId || tenantId === 'klinik_platform' || e.pharmacy_tenant_id === tenantId) {
+      if (!combinedMap.has(e.id)) combinedMap.set(e.id, e);
+    }
+  }
+  for (const e of result.exceptions) {
+    if (!combinedMap.has(e.id)) combinedMap.set(e.id, e);
+  }
+  const mergedExceptions = Array.from(combinedMap.values());
+  const totalShortfallKes = mergedExceptions
+    .filter((e) => e.status === 'OPEN')
+    .reduce((sum, e) => sum + Number(e.shortfall ?? Math.max(0, (e.amount_expected || 0) - (e.amount_received || 0))), 0);
+
   const recentCallbacks = callbackProcessingRecords.slice(-25).reverse();
 
   res.json({
     success: true,
-    summary: result.summary,
-    exceptions: result.exceptions,
+    summary: {
+      ...result.summary,
+      exceptions_count: mergedExceptions.length,
+      open_exceptions_count: mergedExceptions.filter((e) => e.status === 'OPEN').length,
+      total_shortfall_kes: Math.round(totalShortfallKes * 100) / 100,
+    },
+    exceptions: mergedExceptions,
     recent_callbacks: recentCallbacks,
   });
 });
@@ -6195,15 +6511,28 @@ app.post('/api/payments/reconciliation/resolve', (req: AuthenticatedRequest, res
   }
 
   const { exception_id, resolution_notes } = req.body;
-  const exc = reconciliationExceptions.find((e) => e.id === exception_id);
+  const liveDb = storageManager.getState();
+  const exc =
+    (liveDb.reconciliationExceptions || []).find((e) => e.id === exception_id) ||
+    reconciliationExceptions.find((e) => e.id === exception_id);
   if (!exc) {
     return res.status(404).json({ error: 'Exception record not found.' });
   }
 
+  const resolvedAt = new Date().toISOString();
   exc.status = 'RESOLVED';
-  exc.resolved_at = new Date().toISOString();
+  exc.resolved_at = resolvedAt;
   exc.resolved_by = user.name;
   exc.resolution_notes = resolution_notes || 'Manually verified and resolved by authorized administrator.';
+  for (const list of [liveDb.reconciliationExceptions || [], reconciliationExceptions]) {
+    const peer = list.find((e) => e.id === exception_id);
+    if (peer && peer !== exc) {
+      peer.status = 'RESOLVED';
+      peer.resolved_at = resolvedAt;
+      peer.resolved_by = user.name;
+      peer.resolution_notes = exc.resolution_notes;
+    }
+  }
   storageManager.saveImmediate();
 
   logAuditEvent(

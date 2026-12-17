@@ -915,8 +915,8 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
 
       {/* Account Closure Modal */}
       {showDeleteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/80 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             {closureResult ? (
               <div className="space-y-4">
                 <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">

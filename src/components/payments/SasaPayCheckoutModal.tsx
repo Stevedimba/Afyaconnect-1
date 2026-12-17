@@ -192,8 +192,8 @@ export const SasaPayCheckoutModal: React.FC<SasaPayCheckoutModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-700/40 overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex justify-center animate-in fade-in items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+      <div className="bg-white shadow-2xl w-full border border-slate-700/40 flex flex-col rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
         {/* Header */}
         <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-emerald-950 text-white p-5 flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-3">
@@ -249,30 +249,30 @@ export const SasaPayCheckoutModal: React.FC<SasaPayCheckoutModalProps> = ({
                 </p>
               </div>
 
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-left space-y-1.5 max-w-md mx-auto">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Invoice:</span>
-                  <strong className="font-mono">{invoice.invoice_number}</strong>
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-left space-y-1.5 max-w-md mx-auto w-full">
+                <div className="flex justify-between gap-2 w-full">
+                  <span className="text-slate-500 min-w-0">Invoice:</span>
+                  <strong className="font-mono break-all text-right">{invoice.invoice_number}</strong>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">SasaPay Trans Code:</span>
-                  <strong className="font-mono text-emerald-800">
+                <div className="flex justify-between gap-2 w-full">
+                  <span className="text-slate-500 min-w-0">SasaPay Trans Code:</span>
+                  <strong className="font-mono text-emerald-800 break-all text-right">
                     {activeTransaction?.provider_transaction_code || 'SASA9482103'}
                   </strong>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Merchant Reference:</span>
-                  <span className="font-mono text-[11px] text-slate-700">
+                <div className="flex justify-between gap-2 w-full">
+                  <span className="text-slate-500 min-w-0">Merchant Reference:</span>
+                  <span className="font-mono text-[11px] text-slate-700 break-all text-right">
                     {activeTransaction?.merchant_transaction_reference}
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Customer:</span>
-                  <span>{invoice.customer_name} ({phoneNumber})</span>
+                <div className="flex justify-between gap-2 w-full">
+                  <span className="text-slate-500 min-w-0">Customer:</span>
+                  <span className="break-words text-right">{invoice.customer_name} ({phoneNumber})</span>
                 </div>
-                <div className="flex justify-between border-t border-slate-200 pt-1">
-                  <span className="text-slate-500">Updated Balance:</span>
-                  <strong className="text-emerald-700">
+                <div className="flex justify-between gap-2 w-full border-t border-slate-200 pt-1">
+                  <span className="text-slate-500 min-w-0">Updated Balance:</span>
+                  <strong className="text-emerald-700 whitespace-nowrap shrink-0">
                     KES {Math.max(0, invoice.balance_due_kes - (activeTransaction?.amount || 0)).toLocaleString()}
                   </strong>
                 </div>

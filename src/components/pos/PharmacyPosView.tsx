@@ -1534,8 +1534,8 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
 
       {/* RECEIPT MODAL (Thermal / Professional Print) */}
       {showReceiptModal && completedSale && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4">
-          <div className="bg-white rounded-t-2xl sm:rounded-xl shadow-2xl max-w-md w-full max-h-[92dvh] flex flex-col overflow-hidden border border-slate-200">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white shadow-2xl w-full max-h-[92dvh] flex flex-col border border-slate-200 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             {/* Modal Header */}
             <div className="p-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-2">

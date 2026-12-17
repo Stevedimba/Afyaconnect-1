@@ -41,6 +41,20 @@ export class BookingReceiptService {
     const receiptNumber = params.receipt_number_override || `AFC-${year}-${seq}`;
     const ts = nowIso();
 
+    const isUnderpaid =
+      params.allocation.payment_status === 'underpaid' ||
+      params.allocation.reconciliation_status === 'UNDERPAID' ||
+      (params.allocation.shortfall_kes || 0) > 0.01;
+    const actualPaidKes = Number(
+      (params.allocation.amount_paid_kes ?? params.allocation.total_collected_kes ?? 0).toFixed(2)
+    );
+    const amountRequestedKes = Number(
+      (params.allocation.amount_requested_kes ?? actualPaidKes).toFixed(2)
+    );
+    const shortfallKes = Number(
+      (params.allocation.shortfall_kes ?? Math.max(0, amountRequestedKes - actualPaidKes)).toFixed(2)
+    );
+
     const receipt: ConsolidatedBookingReceipt = {
       id: `BKR-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       receipt_number: receiptNumber,
@@ -73,7 +87,11 @@ export class BookingReceiptService {
           amount_kes: params.allocation.platform_fee_gross_kes,
         },
       ],
-      total_paid_kes: params.allocation.total_collected_kes,
+      total_paid_kes: actualPaidKes,
+      amount_requested_kes: amountRequestedKes,
+      amount_paid_kes: actualPaidKes,
+      shortfall_kes: shortfallKes,
+      reconciliation_status: isUnderpaid ? 'UNDERPAID' : 'MATCHED',
       medical_service_amount_kes: params.allocation.provider_gross_kes,
       platform_fee_kes: params.allocation.platform_fee_gross_kes,
       provider_payable_kes: params.allocation.provider_payable_kes,
@@ -81,7 +99,7 @@ export class BookingReceiptService {
       klinik_vat_inclusive: true,
       payment_method: params.allocation.payment_method,
       mpesa_transaction_code: params.allocation.mpesa_transaction_code,
-      payment_status: 'Successful',
+      payment_status: isUnderpaid ? 'Underpaid' : 'Successful',
       terms_notice: AFYACONNECT_MARKETPLACE_TERMS_NOTICE,
       provider_tax_invoice_id: params.provider_tax_invoice_id,
       klinik_tax_invoice_id: params.klinik_tax_invoice_id,
@@ -101,8 +119,12 @@ export class BookingReceiptService {
         id: `notif-bkr-${Date.now()}-${Math.floor(10 + Math.random() * 89)}`,
         customer_id: params.allocation.patient_id,
         category: 'payment',
-        title: `Booking Receipt Ready (${receipt.receipt_number})`,
-        message: `Your consolidated AfyaConnect booking receipt ${receipt.receipt_number} for KES ${receipt.total_paid_kes.toLocaleString('en-KE', { minimumFractionDigits: 2 })} is available in Payment History & Consultations.`,
+        title: isUnderpaid
+          ? `Partial Payment Receipt (${receipt.receipt_number} — Shortfall KES ${shortfallKes.toFixed(2)})`
+          : `Booking Receipt Ready (${receipt.receipt_number})`,
+        message: isUnderpaid
+          ? `Received KES ${actualPaidKes.toLocaleString('en-KE', { minimumFractionDigits: 2 })} out of KES ${amountRequestedKes.toLocaleString('en-KE', { minimumFractionDigits: 2 })} requested for ${params.allocation.booking_reference}. Shortfall: KES ${shortfallKes.toFixed(2)}.`
+          : `Your consolidated AfyaConnect booking receipt ${receipt.receipt_number} for KES ${receipt.total_paid_kes.toLocaleString('en-KE', { minimumFractionDigits: 2 })} is available in Payment History & Consultations.`,
         timestamp: ts,
         read: false,
         reference_id: params.allocation.booking_id,

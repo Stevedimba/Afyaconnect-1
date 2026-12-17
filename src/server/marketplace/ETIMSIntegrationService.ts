@@ -492,6 +492,458 @@ export function ensureMarketplaceCollections() {
     migrated = true;
   }
 
+  // 7b. Mark historical underpayment incident ULH915X7CE / AC-2026-0103 (M-Pesa collected KES 2.00 vs 2.30 requested, shortfall KES 0.30)
+  if (!Array.isArray(db.consultationPaymentSubmissions)) db.consultationPaymentSubmissions = [];
+  if (!Array.isArray(db.reconciliationExceptions)) db.reconciliationExceptions = [];
+
+  const existingReconExc0103 = db.reconciliationExceptions.find(
+    (e) =>
+      e.id === 'exc-ulh915x7ce-ac-2026-0103' ||
+      String(e.sasapay_transaction_code || '').toUpperCase() === 'ULH915X7CE' ||
+      String(e.merchant_reference || '').toUpperCase() === 'AC-2026-0103'
+  );
+
+  let appt0103 = db.consultationAppointments.find(
+    (a) =>
+      a.appointment_number === 'AC-2026-0103' ||
+      String(a.mpesa_receipt_number || '').toUpperCase() === 'ULH915X7CE'
+  );
+  if (!appt0103) {
+    appt0103 = {
+      id: 'appt-ac-2026-0103',
+      appointment_number: 'AC-2026-0103',
+      facility_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+      facility_name: 'Test Medical Center',
+      professional_id: tmcProfId,
+      professional_name: tmcProfName,
+      professional_category: 'General Practitioner',
+      professional_reg_number: 'KMPDC/A12345/2026',
+      service_name: 'General Practitioner Consultation',
+      customer_id: 'cust-tester-3',
+      customer_name: 'Tester 3',
+      customer_phone: '0700000005',
+      customer_email: 'stevedimba+test3@gmail.com',
+      consultation_mode: 'physical',
+      scheduled_date: '2026-12-16',
+      scheduled_time: '09:00',
+      duration_minutes: 30,
+      fee_kes: 2.3,
+      gross_fee_kes: 2.0,
+      medical_service_fee_kes: 2.0,
+      platform_fee_kes: 0.3,
+      total_payable_kes: 2.3,
+      amount_requested_kes: 2.3,
+      amount_paid_kes: 2.0,
+      shortfall_kes: 0.3,
+      reconciliation_status: 'UNDERPAID',
+      payment_method: 'personal_mpesa',
+      payment_provider: 'SasaPay',
+      paybill_number: '756756',
+      paybill_account: '500467',
+      sasapay_account: '500467',
+      payment_status: 'underpaid',
+      status: 'pending_payment_verification',
+      payment_reference: 'ULH915X7CE',
+      mpesa_receipt_number: 'ULH915X7CE',
+      booking_receipt_id: 'BKR-AC-2026-0103',
+      booking_receipt_number: 'AFC-2026-000103',
+      provider_tax_invoice_id: 'PINV-AC-2026-0103',
+      klinik_tax_invoice_id: 'KINV-AC-2026-0103',
+      seller_allocation_id: 'ALLOC-AC-2026-0103',
+      patient_id: tester3Id,
+      corporate_covered_kes: 0,
+      customer_copay_kes: 2.3,
+      created_at: tsNow,
+      updated_at: tsNow,
+    };
+    db.consultationAppointments.push(appt0103);
+    migrated = true;
+  } else if (existingReconExc0103?.status !== 'RESOLVED' && (appt0103.payment_status !== 'underpaid' || appt0103.shortfall_kes !== 0.3)) {
+    appt0103.medical_service_fee_kes = appt0103.medical_service_fee_kes ?? 2.0;
+    appt0103.platform_fee_kes = appt0103.platform_fee_kes ?? 0.3;
+    appt0103.total_payable_kes = 2.3;
+    appt0103.amount_requested_kes = 2.3;
+    appt0103.amount_paid_kes = 2.0;
+    appt0103.shortfall_kes = 0.3;
+    appt0103.reconciliation_status = 'UNDERPAID';
+    appt0103.payment_status = 'underpaid';
+    appt0103.mpesa_receipt_number = appt0103.mpesa_receipt_number || 'ULH915X7CE';
+    appt0103.payment_reference = appt0103.payment_reference || 'ULH915X7CE';
+    if (appt0103.status === 'confirmed') appt0103.status = 'pending_payment_verification';
+    migrated = true;
+  }
+
+  let sub0103 = db.consultationPaymentSubmissions.find(
+    (s) =>
+      s.appointment_id === appt0103!.id ||
+      s.booking_reference === 'AC-2026-0103' ||
+      String(s.mpesa_receipt_number || '').toUpperCase() === 'ULH915X7CE'
+  );
+  if (!sub0103) {
+    sub0103 = {
+      id: 'cpay-ac-2026-0103',
+      booking_reference: appt0103.appointment_number,
+      appointment_id: appt0103.id,
+      facility_id: appt0103.facility_id,
+      facility_name: appt0103.facility_name,
+      professional_id: appt0103.professional_id,
+      professional_name: appt0103.professional_name,
+      service_name: appt0103.service_name || 'General Practitioner Consultation',
+      consultation_mode: appt0103.consultation_mode,
+      scheduled_date: appt0103.scheduled_date,
+      scheduled_time: appt0103.scheduled_time,
+      customer_id: appt0103.customer_id,
+      customer_name: appt0103.customer_name,
+      payment_method: 'personal_mpesa',
+      payment_provider: 'SasaPay',
+      paybill_number: '756756',
+      paybill_account: '500467',
+      sasapay_account: '500467',
+      mpesa_receipt_number: 'ULH915X7CE',
+      transaction_reference: 'ULH915X7CE',
+      normalized_reference: 'ULH915X7CE',
+      account_holder_name: appt0103.customer_name,
+      payment_phone: appt0103.customer_phone,
+      amount_kes: 2.0,
+      amount_requested_kes: 2.3,
+      amount_paid_kes: 2.0,
+      shortfall_kes: 0.3,
+      reconciliation_status: 'UNDERPAID',
+      transaction_date: appt0103.scheduled_date || tsNow.slice(0, 10),
+      transaction_time: appt0103.scheduled_time || tsNow.slice(11, 16),
+      status: 'UNDERPAID',
+      verification_mode: 'automated_callback',
+      receipt_number: 'AFC-2026-000103',
+      rejection_reason:
+        'Underpayment detected on M-Pesa ULH915X7CE: collected KES 2.00 instead of KES 2.30 requested (shortfall KES 0.30 platform fee).',
+      audit_trail: [
+        {
+          action: 'PAYMENT_UNDERPAID_RECONCILED',
+          actor_id: 'system-reconciliation',
+          actor_name: 'Automated Payment Reconciliation',
+          actor_role: 'system',
+          details: 'M-Pesa ULH915X7CE collected KES 2.00 vs KES 2.30 requested (shortfall KES 0.30). Flagged UNDERPAID and Klinik eTIMS held.',
+          timestamp: tsNow,
+        },
+      ],
+      submitted_at: appt0103.created_at || tsNow,
+      updated_at: tsNow,
+    };
+    db.consultationPaymentSubmissions.unshift(sub0103);
+    appt0103.payment_submission_id = sub0103.id;
+    migrated = true;
+  } else if (existingReconExc0103?.status !== 'RESOLVED' && (sub0103.status !== 'UNDERPAID' || sub0103.shortfall_kes !== 0.3)) {
+    sub0103.status = 'UNDERPAID';
+    sub0103.amount_kes = 2.0;
+    sub0103.amount_requested_kes = 2.3;
+    sub0103.amount_paid_kes = 2.0;
+    sub0103.shortfall_kes = 0.3;
+    sub0103.reconciliation_status = 'UNDERPAID';
+    migrated = true;
+  }
+
+  let alloc0103 = db.sellerAllocations.find(
+    (a) => a.booking_id === appt0103!.id || a.booking_reference === 'AC-2026-0103'
+  );
+  if (!alloc0103) {
+    alloc0103 = {
+      id: 'ALLOC-AC-2026-0103',
+      allocation_number: 'SAL-2026-000103',
+      source_payment_id: sub0103.id,
+      booking_id: appt0103.id,
+      booking_reference: 'AC-2026-0103',
+      source_type: 'consultation_appointment',
+      facility_id: appt0103.facility_id,
+      facility_name: appt0103.facility_name,
+      facility_type: 'professional_centre',
+      service_category: 'General Practitioner',
+      patient_id: appt0103.customer_id,
+      patient_name: appt0103.customer_name,
+      patient_phone: appt0103.customer_phone,
+      patient_email: appt0103.customer_email,
+      payment_method: 'M-Pesa (SasaPay)',
+      mpesa_transaction_code: 'ULH915X7CE',
+      normalized_mpesa_code: 'ULH915X7CE',
+      payment_status: 'underpaid',
+      fee_collection_model: 'patient_surcharge',
+      total_collected_kes: 2.0,
+      amount_requested_kes: 2.3,
+      amount_paid_kes: 2.0,
+      shortfall_kes: 0.3,
+      reconciliation_status: 'UNDERPAID',
+      provider_gross_kes: 2.0,
+      provider_net_ex_vat_kes: 2.0,
+      provider_vat_kes: 0,
+      provider_payable_kes: 2.0,
+      platform_fee_gross_kes: 0,
+      platform_fee_ex_vat_kes: 0,
+      platform_output_vat_kes: 0,
+      gateway_fee_kes: 0,
+      sellers: [
+        {
+          seller_type: 'provider',
+          seller_id: appt0103.facility_id,
+          seller_name: 'Test Medical Center',
+          seller_pin: 'PENDING_PIN',
+          gross_amount_kes: 2.0,
+          net_amount_ex_vat_kes: 2.0,
+          vat_amount_kes: 0,
+          vat_rate_pct: 0,
+          vat_code: 'EX',
+          etims_provider_status: 'Not Configured',
+          accounting_category: 'provider_payable',
+        },
+        {
+          seller_type: 'platform',
+          seller_id: 'klinik',
+          seller_name: 'Klinik Telehealth Ltd',
+          seller_pin: 'P052243106M',
+          gross_amount_kes: 0,
+          net_amount_ex_vat_kes: 0,
+          vat_amount_kes: 0,
+          vat_rate_pct: 16,
+          vat_code: 'B_16',
+          etims_provider_status: 'Not Configured',
+          accounting_category: 'platform_revenue',
+        },
+      ],
+      receipt_id: 'BKR-AC-2026-0103',
+      receipt_number: 'AFC-2026-000103',
+      provider_tax_invoice_id: 'PINV-AC-2026-0103',
+      klinik_tax_invoice_id: 'KINV-AC-2026-0103',
+      is_historical_migration: true,
+      created_at: tsNow,
+      updated_at: tsNow,
+    };
+    db.sellerAllocations.unshift(alloc0103);
+    migrated = true;
+  } else if (existingReconExc0103?.status !== 'RESOLVED' && (alloc0103.payment_status !== 'underpaid' || alloc0103.shortfall_kes !== 0.3)) {
+    alloc0103.payment_status = 'underpaid';
+    alloc0103.total_collected_kes = 2.0;
+    alloc0103.amount_requested_kes = 2.3;
+    alloc0103.amount_paid_kes = 2.0;
+    alloc0103.shortfall_kes = 0.3;
+    alloc0103.reconciliation_status = 'UNDERPAID';
+    alloc0103.provider_gross_kes = 2.0;
+    alloc0103.provider_net_ex_vat_kes = 2.0;
+    alloc0103.provider_payable_kes = 2.0;
+    alloc0103.platform_fee_gross_kes = 0;
+    alloc0103.platform_fee_ex_vat_kes = 0;
+    alloc0103.platform_output_vat_kes = 0;
+    migrated = true;
+  }
+
+  let rcpt0103 = db.bookingReceipts.find(
+    (r) => r.booking_id === appt0103!.id || r.booking_reference === 'AC-2026-0103'
+  );
+  if (!rcpt0103) {
+    rcpt0103 = {
+      id: 'BKR-AC-2026-0103',
+      receipt_number: 'AFC-2026-000103',
+      is_tax_invoice: false,
+      issued_at: tsNow,
+      booking_id: appt0103.id,
+      booking_reference: 'AC-2026-0103',
+      source_type: 'consultation_appointment',
+      allocation_id: alloc0103.id,
+      patient_id: appt0103.customer_id,
+      patient_name: appt0103.customer_name,
+      patient_phone: appt0103.customer_phone,
+      patient_email: appt0103.customer_email,
+      provider_id: appt0103.facility_id,
+      provider_display_name: 'Test Medical Center',
+      provider_legal_name: 'Test Medical Center',
+      service_description: 'General Practitioner Consultation',
+      appointment_datetime_label: `${appt0103.scheduled_date} ${appt0103.scheduled_time}`,
+      line_items: [
+        {
+          description: 'General Practitioner Consultation - Medical Service',
+          seller_name: 'Test Medical Center',
+          seller_type: 'provider',
+          amount_kes: 2.0,
+        },
+        {
+          description: 'AfyaConnect Platform Fee - Booking, Payment & Matching Service',
+          seller_name: 'Klinik Ltd',
+          seller_type: 'platform',
+          amount_kes: 0,
+        },
+      ],
+      total_paid_kes: 2.0,
+      amount_requested_kes: 2.3,
+      amount_paid_kes: 2.0,
+      shortfall_kes: 0.3,
+      reconciliation_status: 'UNDERPAID',
+      medical_service_amount_kes: 2.0,
+      platform_fee_kes: 0,
+      provider_payable_kes: 2.0,
+      klinik_platform_revenue_kes: 0,
+      klinik_vat_inclusive: true,
+      payment_method: 'M-Pesa (SasaPay)',
+      mpesa_transaction_code: 'ULH915X7CE',
+      payment_status: 'Underpaid',
+      terms_notice:
+        'AfyaConnect is a healthcare marketplace operated by Klinik Telehealth. Klinik does not directly provide medical services.',
+      provider_tax_invoice_id: 'PINV-AC-2026-0103',
+      klinik_tax_invoice_id: 'KINV-AC-2026-0103',
+      created_at: tsNow,
+    };
+    db.bookingReceipts.unshift(rcpt0103);
+    migrated = true;
+  } else if (existingReconExc0103?.status !== 'RESOLVED' && (rcpt0103.payment_status !== 'Underpaid' || rcpt0103.total_paid_kes !== 2.0)) {
+    rcpt0103.total_paid_kes = 2.0;
+    rcpt0103.amount_requested_kes = 2.3;
+    rcpt0103.amount_paid_kes = 2.0;
+    rcpt0103.shortfall_kes = 0.3;
+    rcpt0103.reconciliation_status = 'UNDERPAID';
+    rcpt0103.payment_status = 'Underpaid';
+    rcpt0103.platform_fee_kes = 0;
+    rcpt0103.klinik_platform_revenue_kes = 0;
+    migrated = true;
+  }
+
+  let provInv0103 = db.sellerTaxInvoices.find(
+    (i) => i.issuer_type === 'provider' && (i.booking_id === appt0103!.id || i.booking_reference === 'AC-2026-0103')
+  );
+  if (!provInv0103) {
+    provInv0103 = {
+      id: 'PINV-AC-2026-0103',
+      issuer_type: 'provider',
+      seller_id: appt0103.facility_id,
+      seller_legal_name: 'Test Medical Center',
+      seller_trading_name: 'Test Medical Center',
+      seller_kra_pin: 'PENDING_PIN',
+      seller_address: 'Nairobi, Kenya',
+      booking_id: appt0103.id,
+      booking_reference: 'AC-2026-0103',
+      receipt_id: rcpt0103.id,
+      receipt_number: rcpt0103.receipt_number,
+      allocation_id: alloc0103.id,
+      bill_to_name: appt0103.customer_name,
+      bill_to_phone: appt0103.customer_phone,
+      bill_to_email: appt0103.customer_email,
+      issue_date: tsNow.slice(0, 10),
+      line_items: [
+        {
+          description: 'General Practitioner Consultation',
+          quantity: 1,
+          unit_price_kes: 2.0,
+          subtotal_ex_vat_kes: 2.0,
+          vat_rate_pct: 0,
+          vat_amount_kes: 0,
+          total_kes: 2.0,
+          vat_classification: 'EX',
+        },
+      ],
+      subtotal_ex_vat_kes: 2.0,
+      vat_amount_kes: 0,
+      total_kes: 2.0,
+      vat_classification: 'EX',
+      vat_classification_label: 'Exempt Medical Services (EX)',
+      mpesa_reference: 'ULH915X7CE',
+      seller_note: 'Medical service invoice for independent healthcare provider Test Medical Center.',
+      status: 'PENDING_ETIMS_ISSUANCE',
+      retry_count: 0,
+      is_immutable: false,
+      version: 1,
+      credit_note_ids: [],
+      audit_history: [],
+      created_at: tsNow,
+      updated_at: tsNow,
+    };
+    db.sellerTaxInvoices.unshift(provInv0103);
+    migrated = true;
+  }
+
+  let klinikInv0103 = db.sellerTaxInvoices.find(
+    (i) => i.issuer_type === 'platform' && (i.booking_id === appt0103!.id || i.booking_reference === 'AC-2026-0103')
+  );
+  if (!klinikInv0103) {
+    klinikInv0103 = {
+      id: 'KINV-AC-2026-0103',
+      issuer_type: 'platform',
+      seller_id: 'klinik',
+      seller_legal_name: 'KLINIK TELEHEALTH LTD',
+      seller_trading_name: 'AfyaConnect Marketplace',
+      seller_kra_pin: 'P052243106M',
+      seller_address: 'Nairobi, Kenya',
+      invoice_number: undefined,
+      etims_control_unit_number: undefined,
+      etims_qr_payload: undefined,
+      booking_id: appt0103.id,
+      booking_reference: 'AC-2026-0103',
+      receipt_id: rcpt0103.id,
+      receipt_number: rcpt0103.receipt_number,
+      allocation_id: alloc0103.id,
+      bill_to_name: appt0103.customer_name,
+      bill_to_phone: appt0103.customer_phone,
+      bill_to_email: appt0103.customer_email,
+      issue_date: tsNow.slice(0, 10),
+      line_items: [
+        {
+          description: 'AfyaConnect Platform Fee (Held — Shortfall KES 0.30 uncollected)',
+          quantity: 1,
+          unit_price_kes: 0,
+          subtotal_ex_vat_kes: 0,
+          vat_rate_pct: 16,
+          vat_amount_kes: 0,
+          total_kes: 0,
+          vat_classification: 'B_16',
+        },
+      ],
+      subtotal_ex_vat_kes: 0,
+      vat_amount_kes: 0,
+      total_kes: 0,
+      vat_classification: 'B_16',
+      vat_classification_label: 'Standard Rate 16% VAT (B)',
+      mpesa_reference: 'ULH915X7CE',
+      seller_note: 'Held until AfyaConnect platform fee (KES 0.30) is collected.',
+      status: 'PENDING_ETIMS_ISSUANCE',
+      failure_reason:
+        'Held: Platform fee KES 0.30 not collected (M-Pesa ULH915X7CE collected KES 2.00 of KES 2.30 requested).',
+      retry_count: 0,
+      is_immutable: false,
+      version: 1,
+      credit_note_ids: [],
+      audit_history: [],
+      created_at: tsNow,
+      updated_at: tsNow,
+    };
+    db.sellerTaxInvoices.unshift(klinikInv0103);
+    migrated = true;
+  } else if (existingReconExc0103?.status !== 'RESOLVED' && klinikInv0103.status === 'ISSUED') {
+    klinikInv0103.status = 'PENDING_ETIMS_ISSUANCE';
+    klinikInv0103.invoice_number = undefined;
+    klinikInv0103.etims_control_unit_number = undefined;
+    klinikInv0103.etims_qr_payload = undefined;
+    klinikInv0103.is_immutable = false;
+    klinikInv0103.failure_reason =
+      'Held: Platform fee KES 0.30 not collected (M-Pesa ULH915X7CE collected KES 2.00 of KES 2.30 requested).';
+    migrated = true;
+  }
+
+  if (!existingReconExc0103) {
+    db.reconciliationExceptions.unshift({
+      id: 'exc-ulh915x7ce-ac-2026-0103',
+      pharmacy_tenant_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+      transaction_id: sub0103.id,
+      merchant_reference: 'AC-2026-0103',
+      sasapay_transaction_code: 'ULH915X7CE',
+      exception_type: 'AMOUNT_MISMATCH',
+      severity: 'HIGH',
+      amount_expected: 2.3,
+      amount_received: 2.0,
+      amount_requested: 2.3,
+      amount_paid: 2.0,
+      shortfall: 0.3,
+      details:
+        'STK Push for AC-2026-0103 sent service fee KES 2.00 only instead of KES 2.30 (2.00 + 0.30 platform fee). M-Pesa ULH915X7CE collected KES 2.00 — Shortfall KES 0.30. Klinik eTIMS held.',
+      status: 'OPEN',
+      created_at: tsNow,
+    });
+    migrated = true;
+  }
+
   // 8. Sync to Supabase public.facilities if configured
   if (supabaseRepository.isConfigured()) {
     supabaseRepository
@@ -916,6 +1368,29 @@ export class ETIMSIntegrationService {
     }
     if (invoice.status === 'ISSUED') {
       return { invoice, issued: true };
+    }
+
+    // Hard gate: Do NOT issue Klinik platform fee eTIMS invoice until platform fee is actually collected
+    if (invoice.issuer_type === 'platform') {
+      const linkedAlloc = db.sellerAllocations!.find(
+        (a) => a.id === invoice.allocation_id || (a.booking_id === invoice.booking_id && a.booking_reference === invoice.booking_reference)
+      );
+      const linkedAppt = (db.consultationAppointments || []).find(
+        (a) => a.id === invoice.booking_id || a.appointment_number === invoice.booking_reference
+      );
+      const isUnderpaid =
+        linkedAlloc?.payment_status === 'underpaid' ||
+        linkedAlloc?.reconciliation_status === 'UNDERPAID' ||
+        (linkedAlloc?.shortfall_kes || 0) > 0.01 ||
+        linkedAppt?.payment_status === 'underpaid' ||
+        (linkedAppt?.shortfall_kes || 0) > 0.01;
+      if (isUnderpaid || invoice.total_kes <= 0) {
+        invoice.status = 'PENDING_ETIMS_ISSUANCE';
+        invoice.failure_reason = `Held: Klinik platform fee has not been collected (${linkedAlloc?.shortfall_kes ? `Shortfall KES ${linkedAlloc.shortfall_kes.toFixed(2)}` : 'Underpaid'}). Do not issue eTIMS invoice until collected.`;
+        invoice.updated_at = nowIso();
+        storageManager.saveImmediate();
+        return { invoice, issued: false };
+      }
     }
 
     const ts = nowIso();

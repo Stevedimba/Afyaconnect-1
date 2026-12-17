@@ -1997,8 +1997,8 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
 
       {/* Modal: Explicit Publish Confirmation */}
       {confirmPublishModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-5 space-y-4 max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <h3 className="text-sm font-bold text-slate-900">
               Confirm Public Policy Publication
             </h3>
@@ -2033,7 +2033,7 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
 
       {/* Modal: Confirm Refund Payout with Mandatory Tx Reference */}
       {confirmPayoutRefund && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
           <form
             ref={payoutForm.formRef}
             onSubmit={handleConfirmPayout}

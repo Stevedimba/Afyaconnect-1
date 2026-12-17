@@ -2217,8 +2217,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
 
       {/* Dispense Modal with FEFO & Batch Capture */}
       {showDispenseModal && selectedRxForDispense && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-slate-200">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full p-6 space-y-4 border border-slate-200 max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Controlled Medication Dispensing</h3>
@@ -2321,8 +2321,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
 
       {/* Record Vitals Modal */}
       {showAddVitalModal && selectedPatient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-slate-200">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full p-6 space-y-4 border border-slate-200 max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-slate-900">
                 Record Clinical Vitals — {selectedPatient.name}
@@ -2435,8 +2435,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
 
       {/* Break Glass Modal */}
       {showBreakGlassModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 border-2 border-amber-500">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full p-6 space-y-4 border-2 border-amber-500 max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center gap-2 text-amber-700">
               <ShieldAlert className="w-5 h-5" />
               <h3 className="text-sm font-bold uppercase">Break-Glass Emergency Protocol</h3>
@@ -2478,8 +2478,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
 
       {/* Schedule New Courier Delivery Modal for Pharmacist */}
       {showScheduleDeliveryModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] sm:max-h-[85vh] flex flex-col border border-slate-200 overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full flex flex-col border border-slate-200 max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70 shrink-0">
               <div className="flex items-center gap-2">
                 <Truck className="w-4 h-4 text-emerald-600" />
@@ -2719,8 +2719,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       />
       {/* Delivery Task Rider Handover OTP Validation Modal */}
       {taskOtpModalTask && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-cyan-600" />
@@ -2799,8 +2799,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
 
       {/* OTC Order Courier Attachment Modal */}
       {orderCourierModalOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 <Truck className="w-4 h-4 text-purple-600" />
@@ -2861,8 +2861,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
 
       {/* OTC Order Pickup / Rider OTP Validation Modal */}
       {orderOtpModalOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />

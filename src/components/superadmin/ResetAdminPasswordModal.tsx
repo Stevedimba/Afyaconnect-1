@@ -208,8 +208,8 @@ Notice: Share securely with authorized administrator only.`;
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 md:p-6 overflow-y-auto animate-in fade-in duration-150">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-xl w-full max-h-[96vh] sm:max-h-[90vh] flex flex-col border border-slate-200 overflow-hidden my-auto">
+    <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+      <div className="bg-white shadow-2xl w-full flex flex-col border border-slate-200 my-auto rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
         {/* Header */}
         <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5">

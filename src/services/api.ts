@@ -1681,6 +1681,10 @@ export const api = {
     merchant_code?: string;
     checkout_request_id: string;
     merchant_transaction_reference: string;
+    amount_requested_kes?: number;
+    service_fee_kes?: number;
+    platform_fee_kes?: number;
+    total_payable_kes?: number;
     message: string;
   }> {
     const res = await fetch('/api/payments/sasapay/stk-push', {
@@ -1702,6 +1706,10 @@ export const api = {
     receipt_number?: string;
     appointment_number?: string;
     rejection_reason?: string;
+    amount_requested_kes?: number;
+    amount_paid_kes?: number;
+    shortfall_kes?: number;
+    reconciliation_status?: string;
   }> {
     const res = await fetch(`/api/payments/status/${bookingId}`, {
       headers: getHeaders(),
@@ -9739,6 +9747,26 @@ export const api = {
 
   getPrescriptionPdfUrl(rxId: string): string {
     return `/api/consultations/prescriptions/${encodeURIComponent(rxId)}/pdf`;
+  },
+
+  async downloadPrescriptionPdf(rxId: string, customFilename?: string): Promise<void> {
+    const url = this.getPrescriptionPdfUrl(rxId);
+    const res = await fetch(url, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(errJson.error || `Failed to download PDF (${res.status})`);
+    }
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = customFilename || `DOC-RX-${Date.now().toString().slice(-6)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(blobUrl);
   },
 
   async sharePrescriptionWithPharmacy(

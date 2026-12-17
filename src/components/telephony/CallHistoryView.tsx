@@ -534,8 +534,8 @@ export const CallHistoryView: React.FC<CallHistoryViewProps> = ({
 
       {/* Follow-up Note Modal */}
       {editingCall && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-60 flex justify-center bg-slate-900/40 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white shadow-2xl border border-slate-200 w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b pb-3 border-slate-100">
               <div>
                 <h4 className="text-sm font-bold text-slate-900">Clinical Consultation Follow-up</h4>

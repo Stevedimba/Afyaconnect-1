@@ -1563,12 +1563,12 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
 
       {/* Add SOAP Note Modal */}
       {showAddNoteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
           <form
             ref={soapFormHook.formRef}
             noValidate
             onSubmit={handleAddClinicalNote}
-            className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-2xl w-full p-4 sm:p-5 space-y-4 border border-slate-200 max-h-[96vh] overflow-y-auto my-auto"
+            className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-2xl w-full p-4 sm:p-5 space-y-4 border border-slate-200 max-h-[96dvh] overflow-y-auto my-auto"
           >
             <h3 className="text-sm font-bold text-slate-900">Add Clinical Consultation Note (SOAP)</h3>
             <ConsultationAudioScribePanel
@@ -1704,12 +1704,12 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
 
       {/* Schedule Follow-up Modal */}
       {showFollowUpModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
           <form
             ref={followUpFormHook.formRef}
             noValidate
             onSubmit={handleAddFollowUp}
-            className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-md w-full p-4 sm:p-5 space-y-4 border border-slate-200 max-h-[96vh] overflow-y-auto my-auto"
+            className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-md w-full p-4 sm:p-5 space-y-4 border border-slate-200 max-h-[96dvh] overflow-y-auto my-auto"
           >
             <h3 className="text-sm font-bold text-slate-900">Schedule Chronic Follow-Up Date</h3>
             <FormBannerError message={followUpFormHook.fieldErrors.form} />
@@ -1792,7 +1792,7 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
 
       {/* Prescription Verification / Completion Note Modal */}
       {rxActionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
           <form
             ref={rxActionFormHook.formRef}
             noValidate

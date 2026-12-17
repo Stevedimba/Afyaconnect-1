@@ -73,24 +73,33 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
         receiptLookupId: null as string | null,
       };
     }),
-    ...appointments.map((a) => ({
-      id: a.id,
-      ref: a.booking_receipt_number || a.payment_reference || a.appointment_number,
-      title: `Consultation with ${a.professional_name} (${a.facility_name})`,
-      subtitle: a.corporate_client_name
-        ? `${a.consultation_mode.toUpperCase()} · Corporate (${a.corporate_client_name}) Covered KES ${(a.corporate_covered_kes || 0).toLocaleString()} / Co-pay KES ${(a.customer_copay_kes || 0).toLocaleString()}`
-        : `${a.consultation_mode.toUpperCase()} · ${a.professional_category}${
-            a.medical_service_fee_kes !== undefined && a.platform_fee_kes !== undefined
-              ? ` · Medical: KES ${Number(a.medical_service_fee_kes).toLocaleString()} · Platform Fee: KES ${Number(a.platform_fee_kes).toLocaleString()}`
-              : ''
-          }`,
-      type: a.corporate_client_name ? 'Consultation (Corporate)' : 'Consultation Fee',
-      amount: a.total_payable_kes ?? a.fee_kes ?? 0,
-      status: ['paid', 'corporate_billed', 'partial_paid'].includes(a.payment_status) ? 'Completed' : 'Pending',
-      date: a.created_at,
-      receiptLookupId:
-        a.booking_receipt_id || ['paid', 'corporate_billed', 'partial_paid'].includes(a.payment_status) ? a.id : null,
-    })),
+    ...appointments.map((a) => {
+      const isUnderpaid = a.payment_status === 'underpaid' || Number(a.shortfall_kes || 0) > 0.01;
+      const isPaidStatus = ['paid', 'corporate_billed', 'partial_paid'].includes(a.payment_status);
+      const displayPaid = isUnderpaid
+        ? Number(a.amount_paid_kes ?? 0)
+        : Number(a.amount_paid_kes ?? a.total_payable_kes ?? a.fee_kes ?? 0);
+      return {
+        id: a.id,
+        ref: a.booking_receipt_number || a.payment_reference || a.appointment_number,
+        title: `Consultation with ${a.professional_name} (${a.facility_name})`,
+        subtitle: a.corporate_client_name
+          ? `${a.consultation_mode.toUpperCase()} · Corporate (${a.corporate_client_name}) Covered KES ${(a.corporate_covered_kes || 0).toLocaleString()} / Co-pay KES ${(a.customer_copay_kes || 0).toLocaleString()}`
+          : isUnderpaid
+            ? `Requested: KES ${Number(a.amount_requested_kes ?? a.total_payable_kes ?? 0).toFixed(2)} · Paid: KES ${displayPaid.toFixed(2)} · Shortfall: KES ${Number(a.shortfall_kes || 0).toFixed(2)}`
+            : `${a.consultation_mode.toUpperCase()} · ${a.professional_category}${
+                a.medical_service_fee_kes !== undefined && a.platform_fee_kes !== undefined
+                  ? ` · Medical: KES ${Number(a.medical_service_fee_kes).toLocaleString()} · Platform Fee: KES ${Number(a.platform_fee_kes).toLocaleString()}`
+                  : ''
+              }`,
+        type: a.corporate_client_name ? 'Consultation (Corporate)' : 'Consultation Fee',
+        amount: displayPaid > 0 ? displayPaid : (a.total_payable_kes ?? a.fee_kes ?? 0),
+        status: isUnderpaid ? 'Underpaid' : isPaidStatus ? 'Completed' : 'Pending',
+        date: a.created_at,
+        receiptLookupId:
+          a.booking_receipt_id || isPaidStatus || isUnderpaid ? a.id : null,
+      };
+    }),
     ...consultations.map((c) => ({
       id: c.id,
       ref: `SASAPAY-${c.id.slice(0, 8).toUpperCase()}`,
@@ -111,7 +120,7 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
   );
 
   const totalSpent = transactions
-    .filter((t) => t.status === 'Completed')
+    .filter((t) => t.status === 'Completed' || t.status === 'Underpaid')
     .reduce((sum, t) => sum + (t.amount || 0), 0);
 
   return (
@@ -204,7 +213,11 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
                     <td className="py-3 px-4 font-extrabold text-slate-900 font-mono tabular-nums">KES {t.amount.toLocaleString()}</td>
                     <td className="py-3 px-4">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                        t.status === 'Completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                        t.status === 'Completed'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : t.status === 'Underpaid'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
                       }`}>
                         {t.status}
                       </span>

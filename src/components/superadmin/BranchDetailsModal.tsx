@@ -44,8 +44,8 @@ export const BranchDetailsModal: React.FC<BranchDetailsModalProps> = ({
       'Designated Pharmacist';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-2xl w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[96vh] sm:max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+      <div className="bg-white shadow-2xl sm:max-w-2xl w-full border border-slate-200 animate-in fade-in zoom-in-95 duration-150 my-auto flex flex-col rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <Building2 className="w-5 h-5 text-emerald-400 shrink-0" />

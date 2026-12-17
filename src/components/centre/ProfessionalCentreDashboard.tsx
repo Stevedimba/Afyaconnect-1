@@ -3030,8 +3030,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
       {/* MODAL: ADD PRACTITIONER */}
       {showProfModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">Add Healthcare Professional to Centre</h3>
               <button type="button" onClick={() => setShowProfModal(false)} className="text-slate-500 cursor-pointer">
@@ -3224,8 +3224,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
       {/* MODAL: UPLOAD CREDENTIAL */}
       {credModalProf && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 text-xs max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">Upload Credential · {credModalProf.full_name}</h3>
               <button type="button" onClick={() => setCredModalProf(null)} className="text-slate-500 cursor-pointer">
@@ -3359,8 +3359,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
       {/* MODAL: ADD SERVICE */}
       {showServiceModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">Add Clinical Service</h3>
               <button type="button" onClick={() => setShowServiceModal(false)} className="text-slate-500 cursor-pointer">
@@ -3466,8 +3466,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         const isPrescribingDenied = ['Counsellor', 'Psychologist', 'Nutritionist & Dietitian'].includes(disciplineName);
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto text-xs">
+          <div className="fixed inset-0 z-50 bg-slate-950/75 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+            <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -3959,14 +3959,21 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-slate-700">Issued Prescriptions:</span>
                         {activeEncounterAppt.prescription_ids.map((rxId, ridx) => (
-                          <a
+                          <button
                             key={rxId}
-                            href={api.getPrescriptionPdfUrl(rxId)}
-                            download
-                            className="px-2.5 py-1 border border-emerald-300 text-emerald-800 rounded font-semibold"
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await api.downloadPrescriptionPdf(rxId, `DOC-RX-2026-0101.pdf`);
+                                emitAppToast(`Successfully downloaded prescription #${ridx + 1} PDF`, 'success');
+                              } catch (err: any) {
+                                emitAppToast(sanitizeFriendlyErrorMessage(err?.message) || 'Authentication required / download failed', 'error');
+                              }
+                            }}
+                            className="px-2.5 py-1 border border-emerald-300 bg-emerald-50 text-emerald-800 rounded font-semibold cursor-pointer text-xs hover:bg-emerald-100 transition-colors"
                           >
                             Download Rx #{ridx + 1} PDF
-                          </a>
+                          </button>
                         ))}
                       </div>
                     )}
@@ -4044,8 +4051,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
       {/* MODAL: EDIT PRACTITIONER PROFILE */}
       {editingProf && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">Edit Practitioner Profile · {editingProf.full_name}</h3>
               <button type="button" onClick={() => setEditingProf(null)} className="text-slate-500 cursor-pointer">
@@ -4209,8 +4216,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
       {/* MODAL: ORGANISATION GOVERNANCE (ADMINISTRATOR & CLINICAL DIRECTOR) */}
       {showGovModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Organisation Governance &amp; Clinical Oversight</h3>
@@ -4386,8 +4393,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
       {/* MODAL: PRACTITIONER ACTIVATION INVITE (MODULE 4 — NO PLAINTEXT PASSWORDS) */}
       {activationInviteInfo && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">
                 Practitioner Activation Invite · {activationInviteInfo.practitioner_name}
@@ -4433,8 +4440,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
       {/* MODAL: CREDENTIAL PREVIEW (SIGNED URL) */}
       {credPreviewDoc && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-5 space-y-3 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-5 space-y-3 text-xs max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-slate-900">{credPreviewDoc.title}</h3>
               <div className="flex items-center gap-2">
@@ -4455,8 +4462,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               </div>
             </div>
             {credPreviewDoc.mime && credPreviewDoc.mime.startsWith('image/') ? (
-              <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70vh] overflow-auto">
-                <img src={credPreviewDoc.url} alt={credPreviewDoc.title} loading="lazy" decoding="async" className="max-h-[65vh] object-contain" />
+              <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70dvh] overflow-auto">
+                <img src={credPreviewDoc.url} alt={credPreviewDoc.title} loading="lazy" decoding="async" className="max-h-[65dvh] object-contain" />
               </div>
             ) : (
               <iframe
@@ -4471,8 +4478,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
       {/* MODAL: READ-ONLY CLIENT CLINICAL HISTORY (MODULE 8) */}
       {clientHistoryModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">

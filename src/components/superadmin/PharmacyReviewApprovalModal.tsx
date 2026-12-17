@@ -429,8 +429,8 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full border border-slate-200 overflow-hidden my-6">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex justify-center animate-in fade-in items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+      <div className="bg-white shadow-2xl w-full border border-slate-200 my-6 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
         {/* Modal Header */}
         <div className="p-5 sm:p-6 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white flex items-center justify-between border-b border-slate-700">
           <div className="flex items-center gap-3">
@@ -507,7 +507,7 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
         </div>
 
         {/* Modal Body */}
-        <div className="p-5 sm:p-6 space-y-5 max-h-[70vh] overflow-y-auto">
+        <div className="p-5 sm:p-6 space-y-5 max-h-[70dvh] overflow-y-auto">
           {errorMsg && (
             <div className="p-3.5 bg-rose-50 border border-rose-300 rounded-xl text-rose-900 text-xs flex items-start gap-2.5 animate-in fade-in">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -1423,8 +1423,8 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
 
       {/* DOCUMENT PREVIEW MODAL */}
       {previewDoc && (
-        <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full border border-slate-300 overflow-hidden">
+        <div className="fixed inset-0 z-60 bg-black/80 flex justify-center animate-in fade-in items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full border border-slate-300 max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-emerald-400" />
@@ -1441,15 +1441,15 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
               </button>
             </div>
 
-            <div className="p-4 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+            <div className="p-4 sm:p-6 space-y-4 max-h-[82dvh] overflow-y-auto">
               {previewDoc.dataUrl && (previewDoc.dataUrl.startsWith('data:image/') || previewDoc.mimeType?.startsWith('image/')) ? (
-                <div className="max-h-[58vh] overflow-auto flex items-center justify-center p-3 bg-slate-100 rounded-xl border border-slate-200">
+                <div className="max-h-[58dvh] overflow-auto flex items-center justify-center p-3 bg-slate-100 rounded-xl border border-slate-200">
                   <img
                     src={previewDoc.dataUrl}
                     alt={previewDoc.fileName}
                     loading="lazy"
                     decoding="async"
-                    className="max-h-[52vh] max-w-full object-contain rounded-lg shadow-sm"
+                    className="max-h-[52dvh] max-w-full object-contain rounded-lg shadow-sm"
                   />
                 </div>
               ) : previewDoc.dataUrl && (previewDoc.dataUrl.startsWith('data:application/pdf') || previewDoc.fileName.toLowerCase().endsWith('.pdf')) ? (

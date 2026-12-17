@@ -109,8 +109,8 @@ export const PatientAssignmentModal: React.FC<PatientAssignmentModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-y-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-full sm:max-w-xl w-full text-slate-800 space-y-0 max-h-[96vh] sm:max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 my-auto">
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+      <div className="bg-white border border-slate-200 shadow-2xl w-full text-slate-800 space-y-0 flex flex-col animate-in fade-in zoom-in-95 my-auto rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">

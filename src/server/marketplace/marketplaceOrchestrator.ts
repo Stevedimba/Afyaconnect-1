@@ -34,6 +34,10 @@ export interface ProcessVerifiedPaymentInput {
   payment_method: string;
   mpesa_transaction_code: string;
   medical_service_amount_kes: number;
+  actual_amount_paid_kes?: number;
+  amount_requested_kes?: number;
+  shortfall_kes?: number;
+  is_underpaid?: boolean;
   gateway_fee_kes?: number;
   receipt_number_override?: string;
   split_override?: Partial<SplitQuoteResult>;
@@ -50,7 +54,7 @@ export interface ProcessVerifiedPaymentOutput {
 
 /**
  * Orchestrates the complete Multi-Seller Invoicing, Split Billing, Double-Entry Ledger,
- * Wallet Allocation, and eTIMS Dispatch pipeline on verified payment confirmation.
+ * Wallet Allocation, and eTIMS Dispatch pipeline on verified or partial payment confirmation.
  */
 export async function processVerifiedMarketplacePayment(
   input: ProcessVerifiedPaymentInput
@@ -74,6 +78,10 @@ export async function processVerifiedMarketplacePayment(
     payment_method: input.payment_method,
     mpesa_transaction_code: input.mpesa_transaction_code,
     medical_service_amount_kes: input.medical_service_amount_kes,
+    actual_amount_paid_kes: input.actual_amount_paid_kes,
+    amount_requested_kes: input.amount_requested_kes,
+    shortfall_kes: input.shortfall_kes,
+    is_underpaid: input.is_underpaid,
     gateway_fee_kes: input.gateway_fee_kes,
     split_override: input.split_override,
   });
@@ -106,22 +114,34 @@ export async function processVerifiedMarketplacePayment(
   klinikInv.receipt_id = receipt.id;
   klinikInv.receipt_number = receipt.receipt_number;
 
-  // 4. Double-Entry Financial Subledger Journal
+  // 4. Double-Entry Financial Subledger Journal (strictly for actual collected amountPaid)
   FinancialLedgerService.postBookingPaymentJournal(allocation);
 
-  // 5. Provider Settlement Wallet Allocation (strictly provider_payable_kes only!)
+  // 5. Provider Settlement Wallet Allocation (strictly <= amountPaid collected)
   ProviderSettlementService.allocateFromSplit({
     allocation,
     narration: `${input.service_description} (${receipt.receipt_number})`,
   });
 
+  const isUnderpaid =
+    allocation.payment_status === 'underpaid' ||
+    allocation.reconciliation_status === 'UNDERPAID' ||
+    (allocation.shortfall_kes || 0) > 0.01;
+
   // 6. Link IDs onto ConsultationAppointment if applicable
   if (input.source_type === 'consultation_appointment') {
     const appt = (db.consultationAppointments || []).find((a) => a.id === input.booking_id);
     if (appt) {
-      appt.medical_service_fee_kes = allocation.provider_gross_kes;
-      appt.platform_fee_kes = allocation.platform_fee_gross_kes;
-      appt.total_payable_kes = allocation.total_collected_kes;
+      if (!isUnderpaid) {
+        appt.medical_service_fee_kes = allocation.provider_gross_kes;
+        appt.platform_fee_kes = allocation.platform_fee_gross_kes;
+        appt.total_payable_kes = allocation.total_collected_kes;
+      } else {
+        appt.amount_requested_kes = allocation.amount_requested_kes ?? appt.total_payable_kes;
+        appt.amount_paid_kes = allocation.amount_paid_kes ?? allocation.total_collected_kes;
+        appt.shortfall_kes = allocation.shortfall_kes ?? 0;
+        appt.reconciliation_status = 'UNDERPAID';
+      }
       appt.booking_receipt_id = receipt.id;
       appt.booking_receipt_number = receipt.receipt_number;
       appt.provider_tax_invoice_id = provInv.id;
@@ -130,12 +150,19 @@ export async function processVerifiedMarketplacePayment(
     }
   }
 
-  // 7. Dispatch to KRA eTIMS if auto_submit_etims !== false (fails gracefully to Pending eTIMS Issuance)
+  // 7. Dispatch to KRA eTIMS if auto_submit_etims !== false
+  // CRITICAL: Do NOT issue Klinik platform fee eTIMS invoice until platform fee is actually collected
   if (!duplicateBooking && input.auto_submit_etims !== false) {
-    await Promise.all([
-      ETIMSIntegrationService.submitInvoiceToEtims(provInv.id).catch(() => null),
-      ETIMSIntegrationService.submitInvoiceToEtims(klinikInv.id).catch(() => null),
-    ]);
+    const etimsTasks: Array<Promise<any>> = [];
+    if (allocation.provider_payable_kes > 0) {
+      etimsTasks.push(ETIMSIntegrationService.submitInvoiceToEtims(provInv.id).catch(() => null));
+    }
+    if (!isUnderpaid && allocation.platform_fee_gross_kes > 0) {
+      etimsTasks.push(ETIMSIntegrationService.submitInvoiceToEtims(klinikInv.id).catch(() => null));
+    }
+    if (etimsTasks.length > 0) {
+      await Promise.all(etimsTasks);
+    }
   }
 
   storageManager.saveImmediate();

@@ -898,8 +898,8 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
 
       {/* MODAL: SUICIDE RISK ASSESSMENT, 10 QUICK TIPS & COLLABORATIVE SAFETY PLAN */}
       {showSuicideModal && (
-        <div className="fixed inset-0 z-[60] bg-slate-950/80 flex items-center justify-center p-3 sm:p-5">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-5xl w-full max-h-[94vh] overflow-y-auto p-5 space-y-4 text-xs">
+        <div className="fixed inset-0 z-[60] bg-slate-950/80 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-5 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-5xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700">

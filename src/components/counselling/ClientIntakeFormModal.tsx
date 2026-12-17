@@ -201,8 +201,8 @@ export const ClientIntakeFormModal: React.FC<ClientIntakeFormModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl max-w-5xl w-full h-[90vh] flex flex-col overflow-hidden text-xs">
+    <div className="fixed inset-0 z-50 bg-slate-950/75 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+      <div className="bg-white border border-slate-200 rounded-xl w-full h-[90vh] flex flex-col text-xs max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-5xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div>

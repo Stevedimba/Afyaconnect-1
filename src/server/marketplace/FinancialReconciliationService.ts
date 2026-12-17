@@ -47,6 +47,10 @@ export interface EightPointTraceRow {
   payment_method: string;
   mpesa_reference: string;
   total_collected_kes: number;
+  amount_requested_kes: number;
+  amount_paid_kes: number;
+  shortfall_kes: number;
+  payment_status: string;
   provider_payable_kes: number;
   platform_fee_gross_kes: number;
   platform_fee_ex_vat_kes: number;
@@ -142,12 +146,25 @@ export class FinancialReconciliationService {
 
       const sumCheckCents = toCents(alloc.provider_payable_kes) + toCents(alloc.platform_fee_gross_kes);
       const totalCents = toCents(alloc.total_collected_kes);
-      const splitMatches =
-        alloc.fee_collection_model === 'patient_surcharge'
-          ? sumCheckCents === totalCents
-          : sumCheckCents === totalCents;
+      const splitMatches = sumCheckCents === totalCents;
+
+      const amountRequestedKes = Number(
+        (alloc.amount_requested_kes ?? alloc.total_collected_kes ?? 0).toFixed(2)
+      );
+      const amountPaidKes = Number(
+        (alloc.amount_paid_kes ?? alloc.total_collected_kes ?? 0).toFixed(2)
+      );
+      const shortfallKes = Number(
+        (alloc.shortfall_kes ?? Math.max(0, amountRequestedKes - amountPaidKes)).toFixed(2)
+      );
+      const isUnderpaid = alloc.payment_status === 'underpaid' || alloc.reconciliation_status === 'UNDERPAID' || shortfallKes > 0.01;
 
       const discrepancies: string[] = [];
+      if (isUnderpaid) {
+        discrepancies.push(
+          `UNDERPAID: Collected KES ${amountPaidKes.toFixed(2)} of KES ${amountRequestedKes.toFixed(2)} requested (Shortfall KES ${shortfallKes.toFixed(2)})`
+        );
+      }
       if (!splitMatches) discrepancies.push('Split allocation sum does not match total collected');
       if (!receipt) discrepancies.push('Missing Consolidated Booking Receipt');
       if (!provInv) discrepancies.push('Missing Provider Tax Invoice record');
@@ -160,7 +177,7 @@ export class FinancialReconciliationService {
       const isIssuedValid = (st?: string) =>
         st === 'ISSUED' || st === 'PARTIALLY_CREDITED' || st === 'CREDIT_NOTE_ISSUED';
       let reconStatus: EightPointTraceRow['reconciliation_status'] = 'Matched';
-      if (!receipt || !provInv || !klinikInv || !journal || !journal.is_balanced || !splitMatches) {
+      if (isUnderpaid || !receipt || !provInv || !klinikInv || !journal || !journal.is_balanced || !splitMatches) {
         reconStatus = 'Unreconciled';
       } else if (discrepancies.length > 0 || !isIssuedValid(provInv.status) || !isIssuedValid(klinikInv.status)) {
         reconStatus = 'Needs Review';
@@ -178,7 +195,11 @@ export class FinancialReconciliationService {
         service_category: alloc.service_category,
         payment_method: alloc.payment_method,
         mpesa_reference: alloc.mpesa_transaction_code,
-        total_collected_kes: alloc.total_collected_kes,
+        total_collected_kes: amountPaidKes,
+        amount_requested_kes: amountRequestedKes,
+        amount_paid_kes: amountPaidKes,
+        shortfall_kes: shortfallKes,
+        payment_status: alloc.payment_status,
         provider_payable_kes: alloc.provider_payable_kes,
         platform_fee_gross_kes: alloc.platform_fee_gross_kes,
         platform_fee_ex_vat_kes: alloc.platform_fee_ex_vat_kes,
@@ -277,9 +298,13 @@ export class FinancialReconciliationService {
         provider_payouts_completed_kes: fromCents(paidPayoutsCents),
         refunds_and_credit_notes_kes: fromCents(refundsCents),
         pending_etims_invoices_count: pendingEtimsCount,
-        reconciliation_exceptions_count: trace.filter((r) => r.reconciliation_status === 'Unreconciled').length,
+        reconciliation_exceptions_count:
+          trace.filter((r) => r.reconciliation_status === 'Unreconciled').length +
+          (db.reconciliationExceptions || []).filter((e) => e.status === 'OPEN').length,
+        total_shortfall_kes: fromCents(trace.reduce((s, r) => s + toCents(r.shortfall_kes || 0), 0)),
         total_transactions_count: trace.length,
       },
+      reconciliation_exceptions: db.reconciliationExceptions || [],
       trace,
     };
   }

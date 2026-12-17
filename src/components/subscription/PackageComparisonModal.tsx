@@ -280,8 +280,8 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[96vh] sm:max-h-[92vh] flex flex-col overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-150 my-auto">
+    <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+      <div className="bg-white border border-slate-200 shadow-2xl w-full flex flex-col text-slate-800 animate-in fade-in zoom-in-95 duration-150 my-auto rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-5xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
         {/* Header */}
         <div className="p-4 sm:p-6 border-b border-slate-200 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between shrink-0">
           <div className="min-w-0 pr-2">
@@ -622,7 +622,7 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
         )}
 
         {/* Pricing Cards Row */}
-        <div className="p-3.5 sm:p-6 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 shrink-0 overflow-y-auto max-h-[35vh] sm:max-h-none">
+        <div className="p-3.5 sm:p-6 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 shrink-0 overflow-y-auto max-h-[35dvh] sm:max-h-none">
           {/* BASIC CARD */}
           <div className={`p-4 rounded-xl border-2 flex flex-col justify-between transition-all ${
             currentPlan === 'basic' ? 'border-slate-900 bg-white shadow-sm' : 'border-slate-200 bg-white'

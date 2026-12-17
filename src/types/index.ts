@@ -2363,6 +2363,10 @@ export interface PaymentTransaction {
   source_id?: string;
   gross_amount_cents?: number;
   amount: number;
+  amount_requested?: number;
+  amount_paid?: number;
+  shortfall?: number;
+  reconciliation_status?: 'MATCHED' | 'UNDERPAID' | 'OVERPAID' | 'PENDING';
   currency: string;
   payment_channel: SasaPayChannelCode | 'manual_mpesa' | string;
   payment_status:
@@ -2371,6 +2375,7 @@ export interface PaymentTransaction {
     | 'verified'
     | 'rejected'
     | 'amount_mismatch'
+    | 'underpaid'
     | 'paid';
   payment_provider?: string;
   paybill_number?: string;
@@ -2415,6 +2420,9 @@ export interface ReconciliationException {
   severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   amount_expected?: number;
   amount_received?: number;
+  amount_requested?: number;
+  amount_paid?: number;
+  shortfall?: number;
   details: string;
   status: 'OPEN' | 'INVESTIGATING' | 'RESOLVED' | 'IGNORED';
   created_at: string;
@@ -4504,7 +4512,7 @@ export interface ConsultationAppointment {
   corporate_member_id?: string;
   corporate_covered_kes: number;
   customer_copay_kes: number;
-  payment_status: 'pending' | 'pending_verification' | 'paid' | 'rejected' | 'corporate_billed' | 'partial_paid' | 'refunded';
+  payment_status: 'pending' | 'pending_verification' | 'paid' | 'underpaid' | 'rejected' | 'corporate_billed' | 'partial_paid' | 'refunded';
   payment_reference?: string;
   payment_provider?: string;
   paybill_number?: string;
@@ -4545,6 +4553,10 @@ export interface ConsultationAppointment {
   medical_service_fee_kes?: number;
   platform_fee_kes?: number;
   total_payable_kes?: number;
+  amount_requested_kes?: number;
+  amount_paid_kes?: number;
+  shortfall_kes?: number;
+  reconciliation_status?: 'MATCHED' | 'UNDERPAID' | 'OVERPAID' | 'PENDING';
   booking_receipt_id?: string;
   booking_receipt_number?: string;
   provider_tax_invoice_id?: string;
@@ -4620,6 +4632,10 @@ export interface ConsultationPaymentSubmission {
   account_holder_name: string;
   payment_phone: string;
   amount_kes: number;
+  amount_requested_kes?: number;
+  amount_paid_kes?: number;
+  shortfall_kes?: number;
+  reconciliation_status?: 'MATCHED' | 'UNDERPAID' | 'OVERPAID' | 'PENDING';
   transaction_date: string;
   transaction_time: string;
   attachment_name?: string;
@@ -4628,7 +4644,7 @@ export interface ConsultationPaymentSubmission {
   attachment_data_url?: string;
   signed_attachment_preview_url?: string;
   signed_attachment_download_url?: string;
-  status: 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED';
+  status: 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED' | 'UNDERPAID';
   verification_mode: 'manual' | 'automated_callback';
   receipt_number?: string;
   reviewed_by_id?: string;
@@ -8484,9 +8500,13 @@ export interface SellerAllocationRecord {
   payment_method: string;
   mpesa_transaction_code: string;
   normalized_mpesa_code: string;
-  payment_status: 'pending_verification' | 'succeeded' | 'failed' | 'refunded' | 'partially_refunded' | 'disputed';
+  payment_status: 'pending_verification' | 'succeeded' | 'underpaid' | 'failed' | 'refunded' | 'partially_refunded' | 'disputed';
   fee_collection_model: SplitCollectionModel;
   total_collected_kes: number;
+  amount_requested_kes?: number;
+  amount_paid_kes?: number;
+  shortfall_kes?: number;
+  reconciliation_status?: 'MATCHED' | 'UNDERPAID' | 'OVERPAID' | 'PENDING';
   provider_gross_kes: number;
   provider_net_ex_vat_kes: number;
   provider_vat_kes: number;
@@ -8532,6 +8552,10 @@ export interface ConsolidatedBookingReceipt {
     amount_kes: number;
   }>;
   total_paid_kes: number;
+  amount_requested_kes?: number;
+  amount_paid_kes?: number;
+  shortfall_kes?: number;
+  reconciliation_status?: 'MATCHED' | 'UNDERPAID' | 'OVERPAID' | 'PENDING';
   medical_service_amount_kes: number;
   platform_fee_kes: number;
   provider_payable_kes: number;
@@ -8539,7 +8563,7 @@ export interface ConsolidatedBookingReceipt {
   klinik_vat_inclusive: boolean;
   payment_method: string;
   mpesa_transaction_code: string;
-  payment_status: 'Successful' | 'Pending' | 'Refunded' | 'Partially Refunded';
+  payment_status: 'Successful' | 'Pending' | 'Underpaid' | 'Refunded' | 'Partially Refunded';
   terms_notice: string;
   provider_tax_invoice_id: string;
   klinik_tax_invoice_id: string;

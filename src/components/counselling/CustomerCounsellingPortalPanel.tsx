@@ -685,8 +685,8 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
 
         {/* 3-WAY CLASSIFICATION COUNSELLING BOOKING MODAL */}
         {bookingService && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto">
-            <div className="bg-white rounded-xl border border-slate-200 max-w-2xl w-full p-6 space-y-4 my-8 max-h-[90vh] overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/70 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+            <div className="bg-white rounded-xl border border-slate-200 w-full p-6 space-y-4 my-8 max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
               <div className="flex items-start justify-between pb-3 border-b border-slate-200">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">Counselling Booking &amp; Intake Registration</h3>
@@ -1528,8 +1528,8 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
 
       {/* VERIFY ADULT MODAL */}
       {verifyTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 max-w-md w-full p-5 space-y-3">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/70 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl border border-slate-200 w-full p-5 space-y-3 max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between">
               <h4 className="font-bold text-slate-900">Adult Client Participation Verification</h4>
               <button onClick={() => setVerifyTarget(null)} className="text-slate-400 cursor-pointer">
@@ -1569,7 +1569,7 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
 
       {/* SIGN CONSENT / ROI MODAL */}
       {consentTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/70 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
           <form
             ref={consentFormHook.formRef}
             noValidate
@@ -1689,8 +1689,8 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
 
       {/* REVOKE CONSENT MODAL */}
       {revokeTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 max-w-md w-full p-5 space-y-3">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/70 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl border border-slate-200 w-full p-5 space-y-3 max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <h4 className="font-bold text-rose-900">Revoke Consent (Kenya DPA 2019)</h4>
             <p className="text-slate-600">
               Withdrawing active consent pauses non-emergency counselling allocation until new consent is executed.
@@ -1737,7 +1737,7 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
 
       {/* SUBMIT M-PESA PAYBILL PAYMENT MODAL */}
       {payModalCase && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/70 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
           <form
             ref={payModalFormHook.formRef}
             noValidate

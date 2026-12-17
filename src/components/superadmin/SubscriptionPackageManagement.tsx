@@ -2170,8 +2170,8 @@ export const SubscriptionPackageManagement: React.FC<SubscriptionPackageManageme
       {/* 4. EDIT PACKAGE & PRICING MODAL */}
       {/* ========================================================================= */}
       {editingPackage && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full p-6 text-slate-800 space-y-5 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 shadow-2xl w-full p-6 text-slate-800 space-y-5 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <div className="flex items-center gap-2">
@@ -2762,8 +2762,8 @@ export const SubscriptionPackageManagement: React.FC<SubscriptionPackageManageme
       {/* 4B. CREATE NEW PACKAGE MODAL */}
       {/* ========================================================================= */}
       {creatingPackage && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 text-slate-800 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 shadow-2xl w-full p-6 text-slate-800 space-y-4 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Create New Software Package</h3>
@@ -2777,7 +2777,7 @@ export const SubscriptionPackageManagement: React.FC<SubscriptionPackageManageme
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs max-h-[70vh] overflow-y-auto pr-1">
+            <div className="grid grid-cols-2 gap-3 text-xs max-h-[70dvh] overflow-y-auto pr-1">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Package Name</label>
                 <input
@@ -3029,8 +3029,8 @@ export const SubscriptionPackageManagement: React.FC<SubscriptionPackageManageme
       {/* 4C. EDIT PROVIDER BOUQUET MODAL (Requirement 3: Configure Provider-Specific Bouquets) */}
       {/* ========================================================================= */}
       {editingBouquet && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full p-6 text-slate-800 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 shadow-2xl w-full p-6 text-slate-800 space-y-4 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <div className="flex items-center gap-2">
@@ -3272,8 +3272,8 @@ export const SubscriptionPackageManagement: React.FC<SubscriptionPackageManageme
       {/* 4D. CREATE PROVIDER BOUQUET MODAL */}
       {/* ========================================================================= */}
       {creatingBouquet && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 text-slate-800 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 shadow-2xl w-full p-6 text-slate-800 space-y-4 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Add New Provider Bouquet</h3>
@@ -3374,8 +3374,8 @@ export const SubscriptionPackageManagement: React.FC<SubscriptionPackageManageme
       {/* 4E. MANAGE TENANT PLAN & INDEPENDENT BOUQUET MODAL (Requirement 3 & 4) */}
       {/* ========================================================================= */}
       {tenantPlanModal.open && tenantPlanModal.pharmacy && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 text-slate-800 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 shadow-2xl w-full p-6 text-slate-800 space-y-4 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <div className="flex items-center gap-2">

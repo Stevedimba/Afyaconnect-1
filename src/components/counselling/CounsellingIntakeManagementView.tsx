@@ -439,8 +439,8 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
 
       {/* CRISIS / SOS & SUICIDE RISK PROTOCOL MODAL FOR CASE */}
       {crisisBooking && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-5 space-y-3">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-5 space-y-3 max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
               <div>
                 <p className="font-mono text-[11px] font-bold text-rose-700">{crisisBooking.booking_reference}</p>
@@ -487,7 +487,7 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
 
       {/* LOG CONTACT / INTERVIEW MODAL */}
       {contactBooking && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
           <form
             ref={contactFormHook.formRef}
             noValidate
@@ -557,7 +557,7 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
 
       {/* CLINICAL MANAGER REVIEW MODAL */}
       {reviewBooking && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
           <form
             ref={reviewFormHook.formRef}
             noValidate
@@ -633,7 +633,7 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
 
       {/* COUNSELLOR ALLOCATION MODAL */}
       {allocBooking && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
           <form
             ref={allocFormHook.formRef}
             noValidate
@@ -716,7 +716,7 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
 
       {/* PAYMENT VERIFICATION MODAL */}
       {payVerifyBooking && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
           <form
             ref={payVerifyFormHook.formRef}
             noValidate

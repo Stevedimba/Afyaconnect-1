@@ -253,8 +253,8 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 md:p-6 overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-4xl w-full max-h-[96vh] sm:max-h-[92vh] flex flex-col border border-slate-200 overflow-hidden my-auto">
+    <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs animate-in fade-in zoom-in-95 duration-150 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+      <div className="bg-white shadow-2xl w-full flex flex-col border border-slate-200 my-auto rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-4xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
         {/* Header */}
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">

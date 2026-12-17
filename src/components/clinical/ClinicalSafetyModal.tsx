@@ -44,8 +44,8 @@ export const ClinicalSafetyModal: React.FC<ClinicalSafetyModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full border border-rose-300 overflow-hidden my-8">
+    <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/70 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+      <div className="bg-white rounded-xl shadow-2xl w-full border border-rose-300 my-8 max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
         {/* Header */}
         <div className="bg-rose-50 border-b border-rose-200 px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">

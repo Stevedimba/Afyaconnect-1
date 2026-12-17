@@ -769,8 +769,8 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
 
       {/* Partner Facility Directory & Consent Modal */}
       {partnerModalDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-6">
-          <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="flex w-full flex-col rounded-xl border border-slate-200 bg-white shadow-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-4">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Send to AfyaConnect Partner Facility</h3>
@@ -987,8 +987,8 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
 
       {/* GET SERVICE OUTSIDE AFYACONNECT & Upload Offline Results Modal */}
       {offlineModalDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-6">
-          <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="flex w-full flex-col rounded-xl border border-slate-200 bg-white shadow-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-4">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Get Service Outside AfyaConnect & Upload Results</h3>
@@ -1171,8 +1171,8 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
 
       {/* SEND RESULTS TO MY PRACTITIONER Modal */}
       {sendPractitionerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-6">
-          <div className="w-full max-w-lg overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="w-full rounded-xl border border-slate-200 bg-white shadow-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-4">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Send Results to My Practitioner</h3>

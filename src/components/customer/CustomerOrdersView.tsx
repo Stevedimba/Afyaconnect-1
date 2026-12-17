@@ -1252,8 +1252,8 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 
       {/* Request Return / Report Issue Modal */}
       {showReturnModal && selectedOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200 my-8">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/70 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl border border-slate-200 my-8 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">

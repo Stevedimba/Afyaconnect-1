@@ -671,8 +671,8 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
       )}
 
       {previewDoc && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 text-slate-900">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex justify-center text-slate-900 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 w-full flex flex-col shadow-2xl rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold">
                 <FileText className="w-4 h-4 text-[#00A3FF]" />
@@ -702,7 +702,7 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
                 </div>
               ))}
             </div>
-            <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+            <div className="sticky bottom-0 z-10 px-4 sm:px-5 py-3 border-t border-slate-200 bg-white flex justify-end shrink-0">
               <button
                 type="button"
                 onClick={() => setPreviewDoc(null)}

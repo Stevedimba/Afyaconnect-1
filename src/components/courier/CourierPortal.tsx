@@ -1567,8 +1567,8 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
 
       {/* MODAL 1: REJECT OFFER MODAL */}
       {showRejectModal && selectedTaskForAction && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-slate-900 border border-slate-800 w-full p-6 space-y-4 animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-sm">Reject Delivery Offer</h3>
               <button onClick={() => setShowRejectModal(false)} className="text-slate-400 hover:text-white">
@@ -1627,8 +1627,8 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
 
       {/* MODAL 2: 4-DIGIT PICKUP CODE VERIFICATION */}
       {showPickupVerifyModal && selectedTaskForAction && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-slate-900 border border-slate-800 w-full p-6 space-y-4 animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-sm">Dispensary Pickup Verification</h3>
               <button onClick={() => setShowPickupVerifyModal(false)} className="text-slate-400 hover:text-white">
@@ -1692,8 +1692,8 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
 
       {/* MODAL 3: PROOF OF DELIVERY (CUSTOMER OTP) */}
       {showPodModal && selectedTaskForAction && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-slate-900 border border-slate-800 w-full p-6 space-y-4 animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-sm">Proof of Delivery (Mandatory POD)</h3>
               <button onClick={() => setShowPodModal(false)} className="text-slate-400 hover:text-white">
@@ -1820,8 +1820,8 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
 
       {/* MODAL 4: REPORT DELIVERY EXCEPTION */}
       {showExceptionModal && selectedTaskForAction && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-slate-900 border border-slate-800 w-full p-6 space-y-4 animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-sm">Report Delivery Exception</h3>
               <button onClick={() => setShowExceptionModal(false)} className="text-slate-400 hover:text-white">
@@ -1915,8 +1915,8 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
 
       {/* MODAL 5: MANDATORY FIRST LOGIN PASSWORD RESET */}
       {showPasswordModal && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-slate-900 border border-slate-800 w-full p-6 space-y-4 animate-in fade-in zoom-in-95 shadow-2xl rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center gap-2.5 pb-3 border-b border-slate-800">
               <ShieldCheck className="w-5 h-5 text-orange-400" />
               <div>

@@ -1092,8 +1092,8 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
       {/* MODAL 1: ADD SPONSOR MODAL */}
       {/* ========================================================================= */}
       {showAddSponsorModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150 max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <span className="text-lg">💼</span>
@@ -1265,8 +1265,8 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
       {/* MODAL 2: ADD PAYER MODAL */}
       {/* ========================================================================= */}
       {showAddPayerModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150 max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <span className="text-lg">🏛️</span>
@@ -1406,8 +1406,8 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
       {/* MODAL 3: ADD CAREGIVER MODAL */}
       {/* ========================================================================= */}
       {showAddCaregiverModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150 max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <span className="text-lg">🩺</span>
@@ -1575,8 +1575,8 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
       {/* MODAL 4: INSPECT CARE CIRCLE DOSSIER */}
       {/* ========================================================================= */}
       {selectedCircleForDossier && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-xl w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150 max-w-[calc(100vw-1rem)] sm:max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
@@ -1668,8 +1668,8 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
       {/* MODAL 5: KENYA DATA PROTECTION ACT (DPA 2019) CONSENT VERIFICATION MODAL */}
       {/* ========================================================================= */}
       {dpaModalData && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl shadow-2xl border-2 border-rose-500 max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl border-2 border-rose-500 w-full p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150 max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-rose-100 pb-3">
               <div className="flex items-center gap-2">
                 <span className="p-1.5 rounded-lg bg-rose-100 text-rose-700">

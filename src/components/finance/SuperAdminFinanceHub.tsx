@@ -40,6 +40,7 @@ import {
   WithdrawalRequest,
   ConsultationPaymentSubmission,
   SuspiciousPaymentFlag,
+  ReconciliationException,
 } from '../../types';
 import { CorporateClientPortalView } from './CorporateClientPortalView';
 import { SuperAdminMarketplaceFinanceSuite } from './SuperAdminMarketplaceFinanceSuite';
@@ -174,13 +175,14 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
   const [consultPaymentsData, setConsultPaymentsData] = useState<{
     submissions: ConsultationPaymentSubmission[];
     suspicious_flags: SuspiciousPaymentFlag[];
-    summary: { pending_count: number; verified_count: number; rejected_count: number; flagged_count?: number; flagged_duplicates_count?: number };
+    summary: { pending_count: number; underpaid_count?: number; verified_count: number; rejected_count: number; flagged_count?: number; flagged_duplicates_count?: number };
   }>({
     submissions: [],
     suspicious_flags: [],
-    summary: { pending_count: 0, verified_count: 0, rejected_count: 0, flagged_count: 0 },
+    summary: { pending_count: 0, underpaid_count: 0, verified_count: 0, rejected_count: 0, flagged_count: 0 },
   });
-  const [consultPayStatusFilter, setConsultPayStatusFilter] = useState<'ALL' | 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED'>('ALL');
+  const [gatewayReconExceptions, setGatewayReconExceptions] = useState<ReconciliationException[]>([]);
+  const [consultPayStatusFilter, setConsultPayStatusFilter] = useState<'ALL' | 'PENDING_VERIFICATION' | 'UNDERPAID' | 'VERIFIED' | 'REJECTED'>('ALL');
   const [consultPayDetailTarget, setConsultPayDetailTarget] = useState<ConsultationPaymentSubmission | null>(null);
   const [consultPayRejectTarget, setConsultPayRejectTarget] = useState<ConsultationPaymentSubmission | null>(null);
   const [consultPayRejectReason, setConsultPayRejectReason] = useState('');
@@ -213,7 +215,12 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
 
   const isConsultSubmissionActionable = (status?: string) => {
     const normalized = String(status || '').toUpperCase();
-    return normalized === 'PENDING_VERIFICATION' || normalized === 'PENDING_APPROVAL' || normalized === 'SUBMITTED';
+    return (
+      normalized === 'PENDING_VERIFICATION' ||
+      normalized === 'PENDING_APPROVAL' ||
+      normalized === 'SUBMITTED' ||
+      normalized === 'UNDERPAID'
+    );
   };
 
   useEffect(() => {
@@ -257,12 +264,16 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
       setReportsData(repRes);
 
       try {
-        const cpRes = await api.getSuperAdminConsultationPayments();
+        const [cpRes, gwRecon] = await Promise.all([
+          api.getSuperAdminConsultationPayments(),
+          api.getReconciliationReport(),
+        ]);
         setConsultPaymentsData({
           submissions: cpRes.submissions || [],
           suspicious_flags: cpRes.suspicious_flags || [],
-          summary: cpRes.summary || { pending_count: 0, verified_count: 0, rejected_count: 0, flagged_count: 0 },
+          summary: cpRes.summary || { pending_count: 0, underpaid_count: 0, verified_count: 0, rejected_count: 0, flagged_count: 0 },
         });
+        setGatewayReconExceptions(gwRecon?.exceptions || []);
       } catch {
         // fallback cleanly
       }
@@ -832,7 +843,7 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
             >
               <span className="text-slate-500">Unmatched Reconciliation Alerts</span>
               <p className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
-                {overview.counters?.unmatched_reconciliation_count || 0}
+                {(overview.counters?.unmatched_reconciliation_count || 0) + gatewayReconExceptions.filter((e) => e.status === 'OPEN').length}
               </p>
             </button>
           </div>
@@ -1743,72 +1754,175 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
         </div>
       )}
 
-      {/* 10. 12-RULE RECONCILIATION ENGINE */}
+      {/* 10. 12-RULE & GATEWAY RECONCILIATION ENGINE */}
       {subTab === 'finance:reconciliation' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden text-xs">
-          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">12-Rule Financial Reconciliation Exceptions</h2>
-            <button
-              type="button"
-              onClick={handleRunRecon}
-              className="px-3 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-            >
-              Run 12-Rule Verification
-            </button>
-          </div>
-          {reconItems.length === 0 ? (
-            <div className="p-8 text-center text-emerald-700 font-semibold">
-              All 12 financial reconciliation checks are clean. Zero unmatched variances.
+        <div className="space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden text-xs">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  SasaPay / M-Pesa Payment Shortfall &amp; Reconciliation Exceptions ({gatewayReconExceptions.filter((e) => e.status === 'OPEN').length} open)
+                </h2>
+                <p className="text-slate-500 mt-0.5">
+                  Flags any booking or invoice where gateway amountPaid differed from amountRequested (including UNDERPAID shortfalls).
+                </p>
+              </div>
             </div>
-          ) : (
-            <table className="w-full text-left">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-2.5 px-4 font-semibold">Ref</th>
-                  <th className="py-2.5 px-4 font-semibold">Discrepancy Type</th>
-                  <th className="py-2.5 px-4 font-semibold">Summary</th>
-                  <th className="py-2.5 px-4 font-semibold text-right">Variance</th>
-                  <th className="py-2.5 px-4 font-semibold">Status</th>
-                  <th className="py-2.5 px-4 font-semibold text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {reconItems.map((item) => (
-                  <tr key={item.id}>
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900">{item.reconciliation_ref}</td>
-                    <td className="py-3 px-4 font-mono">{item.discrepancy_type}</td>
-                    <td className="py-3 px-4">{item.details}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-rose-700 font-bold">
-                      {fmtKes(item.variance_kes)}
-                    </td>
-                    <td className="py-3 px-4 uppercase font-bold">{item.status}</td>
-                    <td className="py-3 px-4 text-right">
-                      {item.status === 'Unmatched' && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await api.resolveFinanceReconciliationItem(item.id, 'Investigated and reconciled by Finance Officer');
-                              notify(`Resolved reconciliation item ${item.reconciliation_ref}`);
-                              emitAppToast(`Resolved reconciliation item ${item.reconciliation_ref}`, 'success');
-                              loadAll();
-                            } catch (err: any) {
-                              const msg = sanitizeFriendlyErrorMessage(err?.message);
-                              setErrorMsg(msg);
-                              emitAppToast(msg, 'error');
-                            }
-                          }}
-                          className="px-2.5 py-1 bg-slate-900 text-white rounded font-semibold cursor-pointer"
-                        >
-                          Mark Resolved
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+            {gatewayReconExceptions.length === 0 ? (
+              <div className="p-6 text-center text-emerald-700 font-semibold">
+                No SasaPay or consultation payment shortfall exceptions detected.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-4 font-semibold">Booking / Ref</th>
+                      <th className="py-2.5 px-4 font-semibold">M-Pesa / SasaPay Code</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Requested</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Paid</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Shortfall</th>
+                      <th className="py-2.5 px-4 font-semibold">Details</th>
+                      <th className="py-2.5 px-4 font-semibold">Status</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {gatewayReconExceptions.map((exc) => {
+                      const reqAmt = exc.amount_requested ?? exc.amount_expected ?? 0;
+                      const paidAmt = exc.amount_paid ?? exc.amount_received ?? 0;
+                      const shortfallAmt = exc.shortfall ?? Math.max(0, Math.round((reqAmt - paidAmt) * 100) / 100);
+                      return (
+                        <tr key={exc.id} className={exc.status === 'OPEN' ? 'bg-rose-50/40' : ''}>
+                          <td className="py-3 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
+                            {exc.merchant_reference || exc.transaction_id || exc.id}
+                          </td>
+                          <td className="py-3 px-4 font-mono font-semibold text-slate-800 whitespace-nowrap">
+                            {exc.sasapay_transaction_code || '—'}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                            {fmtKes(reqAmt)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                            {fmtKes(paidAmt)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-rose-700 font-bold whitespace-nowrap">
+                            {fmtKes(shortfallAmt)}
+                          </td>
+                          <td className="py-3 px-4 text-slate-700 min-w-[220px]">{exc.details}</td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span
+                              className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${
+                                exc.status === 'OPEN'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {exc.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            {exc.status === 'OPEN' ? (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await api.resolveReconciliationException(
+                                      exc.id,
+                                      'Shortfall verified and reconciled by SuperAdmin'
+                                    );
+                                    notify(`Resolved exception ${exc.merchant_reference || exc.id}`);
+                                    await loadAll();
+                                  } catch (err: any) {
+                                    const msg = sanitizeFriendlyErrorMessage(err?.message);
+                                    setErrorMsg(msg);
+                                    emitAppToast(msg, 'error');
+                                  }
+                                }}
+                                className="px-2.5 py-1 bg-slate-900 text-white rounded font-semibold cursor-pointer"
+                              >
+                                Mark Resolved
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-500">Resolved</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden text-xs">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">12-Rule Financial Reconciliation Exceptions</h2>
+              <button
+                type="button"
+                onClick={handleRunRecon}
+                className="px-3 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
+              >
+                Run 12-Rule Verification
+              </button>
+            </div>
+            {reconItems.length === 0 ? (
+              <div className="p-8 text-center text-emerald-700 font-semibold">
+                All 12 financial reconciliation checks are clean. Zero unmatched variances.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-4 font-semibold">Ref</th>
+                      <th className="py-2.5 px-4 font-semibold">Discrepancy Type</th>
+                      <th className="py-2.5 px-4 font-semibold">Summary</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Variance</th>
+                      <th className="py-2.5 px-4 font-semibold">Status</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {reconItems.map((item) => (
+                      <tr key={item.id}>
+                        <td className="py-3 px-4 font-mono font-bold text-slate-900">{item.reconciliation_ref}</td>
+                        <td className="py-3 px-4 font-mono">{item.discrepancy_type}</td>
+                        <td className="py-3 px-4">{item.details}</td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-rose-700 font-bold">
+                          {fmtKes(item.variance_kes)}
+                        </td>
+                        <td className="py-3 px-4 uppercase font-bold">{item.status}</td>
+                        <td className="py-3 px-4 text-right">
+                          {item.status === 'Unmatched' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await api.resolveFinanceReconciliationItem(item.id, 'Investigated and reconciled by Finance Officer');
+                                  notify(`Resolved reconciliation item ${item.reconciliation_ref}`);
+                                  emitAppToast(`Resolved reconciliation item ${item.reconciliation_ref}`, 'success');
+                                  loadAll();
+                                } catch (err: any) {
+                                  const msg = sanitizeFriendlyErrorMessage(err?.message);
+                                  setErrorMsg(msg);
+                                  emitAppToast(msg, 'error');
+                                }
+                              }}
+                              className="px-2.5 py-1 bg-slate-900 text-white rounded font-semibold cursor-pointer"
+                            >
+                              Mark Resolved
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -2029,8 +2143,8 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                {(['ALL', 'PENDING_VERIFICATION', 'VERIFIED', 'REJECTED'] as const).map((st) => (
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                {(['ALL', 'PENDING_VERIFICATION', 'UNDERPAID', 'VERIFIED', 'REJECTED'] as const).map((st) => (
                   <button
                     key={st}
                     type="button"
@@ -2054,11 +2168,17 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
             <div className="bg-white border border-slate-200 rounded-xl p-4">
               <span className="text-slate-500">Pending Verification</span>
               <p className="text-lg font-bold font-mono tabular-nums text-amber-700 mt-1">
                 {consultPaymentsData.summary?.pending_count || 0}
+              </p>
+            </div>
+            <div className="bg-white border border-rose-200 rounded-xl p-4">
+              <span className="text-rose-700 font-semibold">Underpaid / Shortfall</span>
+              <p className="text-lg font-bold font-mono tabular-nums text-rose-700 mt-1">
+                {consultPaymentsData.summary?.underpaid_count || 0}
               </p>
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-4">
@@ -2188,13 +2308,18 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                           </td>
                           <td className="py-3 px-3 align-top">
                             <p className="font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
-                              {fmtKes(sub.amount_kes)}
+                              {fmtKes(sub.amount_paid_kes ?? sub.amount_kes)}
                             </p>
+                            {sub.amount_requested_kes !== undefined && (sub.shortfall_kes || 0) > 0.01 && (
+                              <p className="font-mono tabular-nums text-[10px] text-rose-700 font-semibold whitespace-nowrap">
+                                Req: {fmtKes(sub.amount_requested_kes)} · Shortfall: {fmtKes(sub.shortfall_kes)}
+                              </p>
+                            )}
                             <p
                               className={`font-bold uppercase text-[11px] mt-0.5 whitespace-nowrap ${
                                 sub.status === 'VERIFIED'
                                   ? 'text-emerald-700'
-                                  : sub.status === 'REJECTED'
+                                  : sub.status === 'REJECTED' || sub.status === 'UNDERPAID'
                                   ? 'text-rose-700'
                                   : 'text-amber-700'
                               }`}
@@ -2302,8 +2427,8 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
 
       {/* MODAL: VERIFY & ALLOCATE FACILITY INVOICE PAYMENT */}
       {verifyModalSub && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-start justify-center sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-slate-900">
                 Verify Facility Payment · {verifyModalSub.submission_ref}
@@ -2389,54 +2514,67 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
 
       {/* MODAL: CONSULTATION PAYMENT DETAILS & AUDIT TRAIL */}
       {consultPayDetailTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-start justify-center sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4 text-xs">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-bold text-slate-900 break-words">
                   Consultation Payment Record · {consultPayDetailTarget.booking_reference}
                 </h3>
-                <p className="text-slate-500">
+                <p className="text-slate-500 break-words">
                   {consultPayDetailTarget.customer_name} · {consultPayDetailTarget.facility_name} ·{' '}
-                  {fmtKes(consultPayDetailTarget.amount_kes)}
+                  {fmtKes(consultPayDetailTarget.amount_paid_kes ?? consultPayDetailTarget.amount_kes)}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setConsultPayDetailTarget(null)}
-                className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+                className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer shrink-0"
               >
                 Close
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 border-b border-slate-200 pb-4">
-              <div>
-                <span className="text-slate-500">Transaction Reference</span>
-                <p className="font-mono font-bold text-slate-900 mt-0.5">{consultPayDetailTarget.transaction_reference}</p>
+            {(consultPayDetailTarget.status === 'UNDERPAID' || (consultPayDetailTarget.shortfall_kes || 0) > 0.01) && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-900 space-y-1">
+                <p className="font-bold">
+                  UNDERPAID SHORTFALL FLAGGED: {fmtKes(consultPayDetailTarget.shortfall_kes)}
+                </p>
+                <p>
+                  Requested: <span className="font-mono font-semibold">{fmtKes(consultPayDetailTarget.amount_requested_kes)}</span>{' '}
+                  · Collected: <span className="font-mono font-semibold">{fmtKes(consultPayDetailTarget.amount_paid_kes ?? consultPayDetailTarget.amount_kes)}</span>{' '}
+                  · Shortfall: <span className="font-mono font-bold text-rose-700">{fmtKes(consultPayDetailTarget.shortfall_kes)}</span>
+                </p>
               </div>
-              <div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-b border-slate-200 pb-4">
+              <div className="min-w-0">
+                <span className="text-slate-500">Transaction Reference</span>
+                <p className="font-mono font-bold text-slate-900 mt-0.5 break-all">{consultPayDetailTarget.transaction_reference}</p>
+              </div>
+              <div className="min-w-0">
                 <span className="text-slate-500">Payment Method</span>
                 <p className="font-semibold text-slate-900 mt-0.5">{consultPayDetailTarget.payment_method}</p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-slate-500">Payment Phone / Account</span>
-                <p className="font-mono text-slate-900 mt-0.5">{consultPayDetailTarget.payment_phone || consultPayDetailTarget.account_holder_name || '—'}</p>
+                <p className="font-mono text-slate-900 mt-0.5 break-all">{consultPayDetailTarget.payment_phone || consultPayDetailTarget.account_holder_name || '—'}</p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-slate-500">Transaction Date &amp; Time</span>
                 <p className="font-mono tabular-nums text-slate-900 mt-0.5">
                   {consultPayDetailTarget.transaction_date} {consultPayDetailTarget.transaction_time || ''}
                 </p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-slate-500">Verification Status</span>
                 <p className="font-bold text-slate-900 mt-0.5">{consultPayDetailTarget.status}</p>
               </div>
               {consultPayDetailTarget.receipt_number && (
-                <div>
+                <div className="min-w-0">
                   <span className="text-slate-500">Issued Receipt</span>
-                  <p className="font-mono font-bold text-emerald-700 mt-0.5">{consultPayDetailTarget.receipt_number}</p>
+                  <p className="font-mono font-bold text-emerald-700 mt-0.5 break-all">{consultPayDetailTarget.receipt_number}</p>
                 </div>
               )}
             </div>
@@ -2608,10 +2746,10 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
 
       {/* MODAL: REJECT CONSULTATION PAYMENT */}
       {consultPayRejectTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-start justify-center sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900 break-all">
                 Reject Payment · {consultPayRejectTarget.transaction_reference}
               </h3>
               <button
@@ -2620,7 +2758,7 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                   setConsultPayRejectTarget(null);
                   consultRejectFormHook.resetFormState();
                 }}
-                className="text-slate-500 cursor-pointer"
+                className="text-slate-500 cursor-pointer shrink-0"
               >
                 Close
               </button>
@@ -2671,8 +2809,8 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
 
       {/* MODAL: SIGNED ATTACHMENT PREVIEW */}
       {consultPayPreviewDoc && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-5 space-y-3 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-start justify-center sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-5 space-y-3 text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-slate-900">{consultPayPreviewDoc.title}</h3>
               <div className="flex items-center gap-2">
@@ -2693,8 +2831,8 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
               </div>
             </div>
             {consultPayPreviewDoc.mime && consultPayPreviewDoc.mime.startsWith('image/') ? (
-              <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70vh] overflow-auto">
-                <img src={consultPayPreviewDoc.url} alt={consultPayPreviewDoc.title} loading="lazy" decoding="async" className="max-h-[65vh] object-contain" />
+              <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70dvh] overflow-auto">
+                <img src={consultPayPreviewDoc.url} alt={consultPayPreviewDoc.title} loading="lazy" decoding="async" className="max-h-[65dvh] object-contain" />
               </div>
             ) : (
               <iframe

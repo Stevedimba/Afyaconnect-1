@@ -795,8 +795,8 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
 
       {/* Self-Log Modal if opened from top button */}
       {showLogVitalModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-slate-200">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full p-6 space-y-4 border border-slate-200 max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-semibold text-slate-900">Log Home Health Readings</h3>
               <button onClick={() => setShowLogVitalModal(false)}>✕</button>

@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-12-16T23:51:39.939Z",
+  "last_updated_at": "2026-12-17T08:01:58.889Z",
   "pharmacies": [
     {
       "id": "e332394b-09bf-462d-8089-b192c096a4dc",
@@ -710,7 +710,25 @@
   "sasapayConfigs": [],
   "paymentTransactions": [],
   "callbackProcessingRecords": [],
-  "reconciliationExceptions": [],
+  "reconciliationExceptions": [
+    {
+      "id": "exc-ulh915x7ce-ac-2026-0103",
+      "pharmacy_tenant_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "transaction_id": "cpay-ac-2026-0103",
+      "merchant_reference": "AC-2026-0103",
+      "sasapay_transaction_code": "ULH915X7CE",
+      "exception_type": "AMOUNT_MISMATCH",
+      "severity": "HIGH",
+      "amount_expected": 2.3,
+      "amount_received": 2,
+      "amount_requested": 2.3,
+      "amount_paid": 2,
+      "shortfall": 0.3,
+      "details": "STK Push for AC-2026-0103 sent service fee KES 2.00 only instead of KES 2.30 (2.00 + 0.30 platform fee). M-Pesa ULH915X7CE collected KES 2.00 — Shortfall KES 0.30. Klinik eTIMS held.",
+      "status": "OPEN",
+      "created_at": "2026-12-17T04:39:46.777Z"
+    }
+  ],
   "paymentSubmissions": [],
   "platformPaymentConfig": {
     "mpesa_paybill": {
@@ -5249,6 +5267,54 @@
       "customer_copay_kes": 2.3,
       "created_at": "2026-12-16T23:02:44.134Z",
       "updated_at": "2026-12-16T23:02:44.134Z"
+    },
+    {
+      "id": "appt-ac-2026-0103",
+      "appointment_number": "AC-2026-0103",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_name": "Test Medical Center",
+      "professional_id": "prof-tmc-gp-1797411770277",
+      "professional_name": "Dr. Test Medical Practitioner, MD",
+      "professional_category": "General Practitioner",
+      "professional_reg_number": "KMPDC/A12345/2026",
+      "service_name": "General Practitioner Consultation",
+      "customer_id": "cust-tester-3",
+      "customer_name": "Tester 3",
+      "customer_phone": "0700000005",
+      "customer_email": "stevedimba+test3@gmail.com",
+      "consultation_mode": "physical",
+      "scheduled_date": "2026-12-16",
+      "scheduled_time": "09:00",
+      "duration_minutes": 30,
+      "fee_kes": 2.3,
+      "gross_fee_kes": 2,
+      "medical_service_fee_kes": 2,
+      "platform_fee_kes": 0.3,
+      "total_payable_kes": 2.3,
+      "amount_requested_kes": 2.3,
+      "amount_paid_kes": 2,
+      "shortfall_kes": 0.3,
+      "reconciliation_status": "UNDERPAID",
+      "payment_method": "personal_mpesa",
+      "payment_provider": "SasaPay",
+      "paybill_number": "756756",
+      "paybill_account": "500467",
+      "sasapay_account": "500467",
+      "payment_status": "underpaid",
+      "status": "pending_payment_verification",
+      "payment_reference": "ULH915X7CE",
+      "mpesa_receipt_number": "ULH915X7CE",
+      "booking_receipt_id": "BKR-AC-2026-0103",
+      "booking_receipt_number": "AFC-2026-000103",
+      "provider_tax_invoice_id": "PINV-AC-2026-0103",
+      "klinik_tax_invoice_id": "KINV-AC-2026-0103",
+      "seller_allocation_id": "ALLOC-AC-2026-0103",
+      "patient_id": "patient-tester-3-tmc",
+      "corporate_covered_kes": 0,
+      "customer_copay_kes": 2.3,
+      "created_at": "2026-12-17T04:39:46.777Z",
+      "updated_at": "2026-12-17T04:39:46.777Z",
+      "payment_submission_id": "cpay-ac-2026-0103"
     }
   ],
   "consultationSessions": [],
@@ -6100,7 +6166,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-12-16T23:51:39.687Z"
+      "updated_at": "2026-12-17T07:54:46.806Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -7417,7 +7483,7 @@
       "assigned_by_id": "system-migration",
       "assigned_by_name": "AfyaConnect RBAC Migration",
       "created_at": "2026-12-16T23:00:48.998Z",
-      "updated_at": "2026-12-16T23:51:39.933Z"
+      "updated_at": "2026-12-17T08:01:58.885Z"
     },
     {
       "id": "fua-mig-user-tmc-admin-2026-e332394b-09bf-462d-8089-b192c096a4dc",
@@ -7432,7 +7498,7 @@
       "assigned_by_id": "system-migration",
       "assigned_by_name": "AfyaConnect RBAC Migration",
       "created_at": "2026-12-16T23:00:48.998Z",
-      "updated_at": "2026-12-16T23:51:39.939Z"
+      "updated_at": "2026-12-17T08:01:58.889Z"
     }
   ],
   "sensitiveRoleChangeRequests": [],
@@ -7444,7 +7510,56 @@
   "centreCounsellingRecords": [],
   "corporateWellnessPackages": [],
   "centreRbacAuditLogs": [],
-  "consultationPaymentSubmissions": [],
+  "consultationPaymentSubmissions": [
+    {
+      "id": "cpay-ac-2026-0103",
+      "booking_reference": "AC-2026-0103",
+      "appointment_id": "appt-ac-2026-0103",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_name": "Test Medical Center",
+      "professional_id": "prof-tmc-gp-1797411770277",
+      "professional_name": "Dr. Test Medical Practitioner, MD",
+      "service_name": "General Practitioner Consultation",
+      "consultation_mode": "physical",
+      "scheduled_date": "2026-12-16",
+      "scheduled_time": "09:00",
+      "customer_id": "cust-tester-3",
+      "customer_name": "Tester 3",
+      "payment_method": "personal_mpesa",
+      "payment_provider": "SasaPay",
+      "paybill_number": "756756",
+      "paybill_account": "500467",
+      "sasapay_account": "500467",
+      "mpesa_receipt_number": "ULH915X7CE",
+      "transaction_reference": "ULH915X7CE",
+      "normalized_reference": "ULH915X7CE",
+      "account_holder_name": "Tester 3",
+      "payment_phone": "0700000005",
+      "amount_kes": 2,
+      "amount_requested_kes": 2.3,
+      "amount_paid_kes": 2,
+      "shortfall_kes": 0.3,
+      "reconciliation_status": "UNDERPAID",
+      "transaction_date": "2026-12-16",
+      "transaction_time": "09:00",
+      "status": "UNDERPAID",
+      "verification_mode": "automated_callback",
+      "receipt_number": "AFC-2026-000103",
+      "rejection_reason": "Underpayment detected on M-Pesa ULH915X7CE: collected KES 2.00 instead of KES 2.30 requested (shortfall KES 0.30 platform fee).",
+      "audit_trail": [
+        {
+          "action": "PAYMENT_UNDERPAID_RECONCILED",
+          "actor_id": "system-reconciliation",
+          "actor_name": "Automated Payment Reconciliation",
+          "actor_role": "system",
+          "details": "M-Pesa ULH915X7CE collected KES 2.00 vs KES 2.30 requested (shortfall KES 0.30). Flagged UNDERPAID and Klinik eTIMS held.",
+          "timestamp": "2026-12-17T04:39:46.777Z"
+        }
+      ],
+      "submitted_at": "2026-12-17T04:39:46.777Z",
+      "updated_at": "2026-12-17T04:39:46.777Z"
+    }
+  ],
   "suspiciousPaymentFlags": [],
   "consultationPrescriptions": [],
   "prescriptionFulfilmentRequests": [],
@@ -11085,11 +11200,337 @@
   "consultationTranscriptNotes": [],
   "providerTaxProfiles": [],
   "taxProfileAuditLogs": [],
-  "sellerAllocations": [],
-  "bookingReceipts": [],
-  "sellerTaxInvoices": [],
+  "sellerAllocations": [
+    {
+      "id": "ALLOC-AC-2026-0103",
+      "allocation_number": "SAL-2026-000103",
+      "source_payment_id": "cpay-ac-2026-0103",
+      "booking_id": "appt-ac-2026-0103",
+      "booking_reference": "AC-2026-0103",
+      "source_type": "consultation_appointment",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_name": "Test Medical Center",
+      "facility_type": "professional_centre",
+      "service_category": "General Practitioner",
+      "patient_id": "cust-tester-3",
+      "patient_name": "Tester 3",
+      "patient_phone": "0700000005",
+      "patient_email": "stevedimba+test3@gmail.com",
+      "payment_method": "M-Pesa (SasaPay)",
+      "mpesa_transaction_code": "ULH915X7CE",
+      "normalized_mpesa_code": "ULH915X7CE",
+      "payment_status": "underpaid",
+      "fee_collection_model": "patient_surcharge",
+      "total_collected_kes": 2,
+      "amount_requested_kes": 2.3,
+      "amount_paid_kes": 2,
+      "shortfall_kes": 0.3,
+      "reconciliation_status": "UNDERPAID",
+      "provider_gross_kes": 2,
+      "provider_net_ex_vat_kes": 2,
+      "provider_vat_kes": 0,
+      "provider_payable_kes": 2,
+      "platform_fee_gross_kes": 0,
+      "platform_fee_ex_vat_kes": 0,
+      "platform_output_vat_kes": 0,
+      "gateway_fee_kes": 0,
+      "sellers": [
+        {
+          "seller_type": "provider",
+          "seller_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+          "seller_name": "Test Medical Center",
+          "seller_pin": "PENDING_PIN",
+          "gross_amount_kes": 2,
+          "net_amount_ex_vat_kes": 2,
+          "vat_amount_kes": 0,
+          "vat_rate_pct": 0,
+          "vat_code": "EX",
+          "etims_provider_status": "Not Configured",
+          "accounting_category": "provider_payable"
+        },
+        {
+          "seller_type": "platform",
+          "seller_id": "klinik",
+          "seller_name": "Klinik Telehealth Ltd",
+          "seller_pin": "P052243106M",
+          "gross_amount_kes": 0,
+          "net_amount_ex_vat_kes": 0,
+          "vat_amount_kes": 0,
+          "vat_rate_pct": 16,
+          "vat_code": "B_16",
+          "etims_provider_status": "Not Configured",
+          "accounting_category": "platform_revenue"
+        }
+      ],
+      "receipt_id": "BKR-AC-2026-0103",
+      "receipt_number": "AFC-2026-000103",
+      "provider_tax_invoice_id": "PINV-AC-2026-0103",
+      "klinik_tax_invoice_id": "KINV-AC-2026-0103",
+      "is_historical_migration": true,
+      "created_at": "2026-12-17T04:39:46.777Z",
+      "updated_at": "2026-12-17T04:39:46.777Z"
+    }
+  ],
+  "bookingReceipts": [
+    {
+      "id": "BKR-AC-2026-0103",
+      "receipt_number": "AFC-2026-000103",
+      "is_tax_invoice": false,
+      "issued_at": "2026-12-17T04:39:46.777Z",
+      "booking_id": "appt-ac-2026-0103",
+      "booking_reference": "AC-2026-0103",
+      "source_type": "consultation_appointment",
+      "allocation_id": "ALLOC-AC-2026-0103",
+      "patient_id": "cust-tester-3",
+      "patient_name": "Tester 3",
+      "patient_phone": "0700000005",
+      "patient_email": "stevedimba+test3@gmail.com",
+      "provider_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "provider_display_name": "Test Medical Center",
+      "provider_legal_name": "Test Medical Center",
+      "service_description": "General Practitioner Consultation",
+      "appointment_datetime_label": "2026-12-16 09:00",
+      "line_items": [
+        {
+          "description": "General Practitioner Consultation - Medical Service",
+          "seller_name": "Test Medical Center",
+          "seller_type": "provider",
+          "amount_kes": 2
+        },
+        {
+          "description": "AfyaConnect Platform Fee - Booking, Payment & Matching Service",
+          "seller_name": "Klinik Ltd",
+          "seller_type": "platform",
+          "amount_kes": 0
+        }
+      ],
+      "total_paid_kes": 2,
+      "amount_requested_kes": 2.3,
+      "amount_paid_kes": 2,
+      "shortfall_kes": 0.3,
+      "reconciliation_status": "UNDERPAID",
+      "medical_service_amount_kes": 2,
+      "platform_fee_kes": 0,
+      "provider_payable_kes": 2,
+      "klinik_platform_revenue_kes": 0,
+      "klinik_vat_inclusive": true,
+      "payment_method": "M-Pesa (SasaPay)",
+      "mpesa_transaction_code": "ULH915X7CE",
+      "payment_status": "Underpaid",
+      "terms_notice": "AfyaConnect is a healthcare marketplace operated by Klinik Telehealth. Klinik does not directly provide medical services.",
+      "provider_tax_invoice_id": "PINV-AC-2026-0103",
+      "klinik_tax_invoice_id": "KINV-AC-2026-0103",
+      "created_at": "2026-12-17T04:39:46.777Z"
+    }
+  ],
+  "sellerTaxInvoices": [
+    {
+      "id": "KINV-AC-2026-0103",
+      "issuer_type": "platform",
+      "seller_id": "klinik",
+      "seller_legal_name": "KLINIK TELEHEALTH LTD",
+      "seller_trading_name": "AfyaConnect Marketplace",
+      "seller_kra_pin": "P052243106M",
+      "seller_address": "Nairobi, Kenya",
+      "booking_id": "appt-ac-2026-0103",
+      "booking_reference": "AC-2026-0103",
+      "receipt_id": "BKR-AC-2026-0103",
+      "receipt_number": "AFC-2026-000103",
+      "allocation_id": "ALLOC-AC-2026-0103",
+      "bill_to_name": "Tester 3",
+      "bill_to_phone": "0700000005",
+      "bill_to_email": "stevedimba+test3@gmail.com",
+      "issue_date": "2026-12-17",
+      "line_items": [
+        {
+          "description": "AfyaConnect Platform Fee (Held — Shortfall KES 0.30 uncollected)",
+          "quantity": 1,
+          "unit_price_kes": 0,
+          "subtotal_ex_vat_kes": 0,
+          "vat_rate_pct": 16,
+          "vat_amount_kes": 0,
+          "total_kes": 0,
+          "vat_classification": "B_16"
+        }
+      ],
+      "subtotal_ex_vat_kes": 0,
+      "vat_amount_kes": 0,
+      "total_kes": 0,
+      "vat_classification": "B_16",
+      "vat_classification_label": "Standard Rate 16% VAT (B)",
+      "mpesa_reference": "ULH915X7CE",
+      "seller_note": "Held until AfyaConnect platform fee (KES 0.30) is collected.",
+      "status": "PENDING_ETIMS_ISSUANCE",
+      "failure_reason": "Held: Platform fee KES 0.30 not collected (M-Pesa ULH915X7CE collected KES 2.00 of KES 2.30 requested).",
+      "retry_count": 0,
+      "is_immutable": false,
+      "version": 1,
+      "credit_note_ids": [],
+      "audit_history": [],
+      "created_at": "2026-12-17T04:39:46.777Z",
+      "updated_at": "2026-12-17T04:39:46.777Z"
+    },
+    {
+      "id": "PINV-AC-2026-0103",
+      "issuer_type": "provider",
+      "seller_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "seller_legal_name": "Test Medical Center",
+      "seller_trading_name": "Test Medical Center",
+      "seller_kra_pin": "PENDING_PIN",
+      "seller_address": "Nairobi, Kenya",
+      "booking_id": "appt-ac-2026-0103",
+      "booking_reference": "AC-2026-0103",
+      "receipt_id": "BKR-AC-2026-0103",
+      "receipt_number": "AFC-2026-000103",
+      "allocation_id": "ALLOC-AC-2026-0103",
+      "bill_to_name": "Tester 3",
+      "bill_to_phone": "0700000005",
+      "bill_to_email": "stevedimba+test3@gmail.com",
+      "issue_date": "2026-12-17",
+      "line_items": [
+        {
+          "description": "General Practitioner Consultation",
+          "quantity": 1,
+          "unit_price_kes": 2,
+          "subtotal_ex_vat_kes": 2,
+          "vat_rate_pct": 0,
+          "vat_amount_kes": 0,
+          "total_kes": 2,
+          "vat_classification": "EX"
+        }
+      ],
+      "subtotal_ex_vat_kes": 2,
+      "vat_amount_kes": 0,
+      "total_kes": 2,
+      "vat_classification": "EX",
+      "vat_classification_label": "Exempt Medical Services (EX)",
+      "mpesa_reference": "ULH915X7CE",
+      "seller_note": "Medical service invoice for independent healthcare provider Test Medical Center.",
+      "status": "PENDING_ETIMS_ISSUANCE",
+      "retry_count": 0,
+      "is_immutable": false,
+      "version": 1,
+      "credit_note_ids": [],
+      "audit_history": [],
+      "created_at": "2026-12-17T04:39:46.777Z",
+      "updated_at": "2026-12-17T04:39:46.777Z"
+    }
+  ],
   "etimsTransmissions": [],
-  "glAccounts": [],
+  "glAccounts": [
+    {
+      "code": "1010",
+      "name": "M-Pesa Clearing",
+      "account_type": "ASSET",
+      "normal_balance": "DEBIT",
+      "description": "Mobile money customer collections awaiting bank settlement"
+    },
+    {
+      "code": "1020",
+      "name": "Bank Clearing",
+      "account_type": "ASSET",
+      "normal_balance": "DEBIT",
+      "description": "Bank transfers and settled marketplace funds"
+    },
+    {
+      "code": "1030",
+      "name": "Payment Gateway Clearing",
+      "account_type": "ASSET",
+      "normal_balance": "DEBIT",
+      "description": "SasaPay / card / payment aggregator clearing balance"
+    },
+    {
+      "code": "2010",
+      "name": "Provider Payable",
+      "account_type": "LIABILITY",
+      "normal_balance": "CREDIT",
+      "description": "Funds collected on behalf of independent healthcare providers payable to providers"
+    },
+    {
+      "code": "2020",
+      "name": "Provider Trust / Collection Liability",
+      "account_type": "LIABILITY",
+      "normal_balance": "CREDIT",
+      "description": "Segregated client trust liability held on behalf of providers during settlement hold"
+    },
+    {
+      "code": "2030",
+      "name": "Refund Payable",
+      "account_type": "LIABILITY",
+      "normal_balance": "CREDIT",
+      "description": "Approved refunds awaiting customer disbursement"
+    },
+    {
+      "code": "2040",
+      "name": "Klinik Output VAT Payable",
+      "account_type": "LIABILITY",
+      "normal_balance": "CREDIT",
+      "description": "Output VAT collected on AfyaConnect platform services payable to KRA"
+    },
+    {
+      "code": "2050",
+      "name": "Payment Dispute Liability",
+      "account_type": "LIABILITY",
+      "normal_balance": "CREDIT",
+      "description": "Funds frozen under active payment or clinical dispute review"
+    },
+    {
+      "code": "4010",
+      "name": "Platform Fee Revenue",
+      "account_type": "REVENUE",
+      "normal_balance": "CREDIT",
+      "description": "AfyaConnect platform service revenue (net of VAT)"
+    },
+    {
+      "code": "4020",
+      "name": "Booking Facilitation Revenue",
+      "account_type": "REVENUE",
+      "normal_balance": "CREDIT",
+      "description": "Marketplace booking facilitation revenue (net of VAT)"
+    },
+    {
+      "code": "4030",
+      "name": "Payment Facilitation Revenue",
+      "account_type": "REVENUE",
+      "normal_balance": "CREDIT",
+      "description": "Payment collection facilitation revenue (net of VAT)"
+    },
+    {
+      "code": "4040",
+      "name": "Other Approved Platform Revenue",
+      "account_type": "REVENUE",
+      "normal_balance": "CREDIT",
+      "description": "Other verified platform revenue streams"
+    },
+    {
+      "code": "5010",
+      "name": "Payment Gateway Charges",
+      "account_type": "EXPENSE",
+      "normal_balance": "DEBIT",
+      "description": "SasaPay / M-Pesa / Card gateway processing charges"
+    },
+    {
+      "code": "5020",
+      "name": "SMS and Notification Charges",
+      "account_type": "EXPENSE",
+      "normal_balance": "DEBIT",
+      "description": "Patient & provider SMS/WhatsApp/Email dispatch expenses"
+    },
+    {
+      "code": "5030",
+      "name": "Refund Processing Costs",
+      "account_type": "EXPENSE",
+      "normal_balance": "DEBIT",
+      "description": "Transaction reversal charges incurred on refunds"
+    },
+    {
+      "code": "5040",
+      "name": "Operational Expenses",
+      "account_type": "EXPENSE",
+      "normal_balance": "DEBIT",
+      "description": "Marketplace operational and compliance expenses"
+    }
+  ],
   "glJournalEntries": [],
   "splitRefunds": [],
   "taxCreditNotes": [],

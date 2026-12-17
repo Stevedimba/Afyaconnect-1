@@ -818,8 +818,8 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
 
       {/* MODAL: COMPARE & UPGRADE / RENEW */}
       {showUpgradeModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
@@ -1035,8 +1035,8 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
 
       {/* MODAL: ADD-ON SEATS / BRANCHES */}
       {showAddonModal && subscription && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">Purchase Extra Seats or Branches</h3>
               <button type="button" onClick={() => setShowAddonModal(false)} className="text-slate-500 cursor-pointer">
@@ -1159,8 +1159,8 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
 
       {/* MODAL: SCHEDULE DOWNGRADE */}
       {showDowngradeModal && subscription && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">Schedule End-of-Cycle Downgrade</h3>
               <button type="button" onClick={() => setShowDowngradeModal(false)} className="text-slate-500 cursor-pointer">
@@ -1236,8 +1236,8 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
 
       {/* MODAL: SUBMIT PAYMENT REFERENCE FOR INVOICE */}
       {payInvoiceTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">
                 Submit Payment · {payInvoiceTarget.invoice_number}
@@ -1344,8 +1344,8 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
 
       {/* MODAL: VIEW & DOWNLOAD PRINTABLE INVOICE */}
       {viewInvoice && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full p-6 space-y-4 text-xs max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <p className="font-mono font-bold text-slate-900">{viewInvoice.invoice_number}</p>

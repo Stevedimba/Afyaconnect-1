@@ -3877,6 +3877,10 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
       account_holder_name: String(account_holder_name || resolvedCustomerName).trim(),
       payment_phone: String(payment_phone || resolvedCustomerPhone).trim(),
       amount_kes: expectedAmount,
+      amount_requested_kes: expectedAmount,
+      amount_paid_kes: 0,
+      shortfall_kes: 0,
+      reconciliation_status: 'PENDING',
       transaction_date: transaction_date || now.slice(0, 10),
       transaction_time: transaction_time || now.slice(11, 16),
       attachment_name: attachment_name || undefined,
@@ -3936,6 +3940,10 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     medical_service_fee_kes: splitQuote.medical_service_gross_kes,
     platform_fee_kes: isCorporateAttempt ? 0 : splitQuote.platform_fee_gross_kes,
     total_payable_kes: finalFee,
+    amount_requested_kes: finalFee,
+    amount_paid_kes: isCorporateAttempt && customerCopayKes === 0 ? finalFee : 0,
+    shortfall_kes: 0,
+    reconciliation_status: isCorporateAttempt && customerCopayKes === 0 ? 'MATCHED' : 'PENDING',
     payment_method: effectivePaymentMethod,
     corporate_client_id: corporateClientId,
     corporate_client_name: corporateClientName,
@@ -4371,23 +4379,36 @@ facilityRouter.get('/api/superadmin/consultation-payments', (req: AuthedReq, res
     submissions = submissions.filter((s) => s.status === statusFilter);
   }
 
-  const enriched = submissions.map((s) => ({
-    ...s,
-    signed_attachment_preview_url: s.attachment_data_url
-      ? `/api/documents/signed/${createSignedDocToken({
-          docType: 'payment_attachment',
-          docId: s.id,
-          userId: actor.id,
-        })}`
-      : undefined,
-    signed_attachment_download_url: s.attachment_data_url
-      ? `/api/documents/signed/${createSignedDocToken({
-          docType: 'payment_attachment',
-          docId: s.id,
-          userId: actor.id,
-        })}?download=1`
-      : undefined,
-  }));
+  const enriched = submissions.map((s) => {
+    const linkedAppt = db.consultationAppointments.find((a) => a.id === s.appointment_id);
+    const reqAmt = s.amount_requested_kes ?? linkedAppt?.amount_requested_kes ?? linkedAppt?.total_payable_kes ?? s.amount_kes;
+    const paidAmt = s.amount_paid_kes ?? linkedAppt?.amount_paid_kes ?? (s.status === 'VERIFIED' ? s.amount_kes : 0);
+    const shortfallAmt = s.shortfall_kes ?? linkedAppt?.shortfall_kes ?? Math.max(0, Math.round((Number(reqAmt || 0) - Number(paidAmt || 0)) * 100) / 100);
+    return {
+      ...s,
+      amount_requested_kes: reqAmt,
+      amount_paid_kes: paidAmt,
+      shortfall_kes: s.status === 'PENDING_VERIFICATION' ? 0 : shortfallAmt,
+      reconciliation_status:
+        s.reconciliation_status ||
+        linkedAppt?.reconciliation_status ||
+        (s.status === 'UNDERPAID' ? 'UNDERPAID' : s.status === 'VERIFIED' ? 'MATCHED' : 'PENDING'),
+      signed_attachment_preview_url: s.attachment_data_url
+        ? `/api/documents/signed/${createSignedDocToken({
+            docType: 'payment_attachment',
+            docId: s.id,
+            userId: actor.id,
+          })}`
+        : undefined,
+      signed_attachment_download_url: s.attachment_data_url
+        ? `/api/documents/signed/${createSignedDocToken({
+            docType: 'payment_attachment',
+            docId: s.id,
+            userId: actor.id,
+          })}?download=1`
+        : undefined,
+    };
+  });
 
   res.json({
     submissions: enriched,
@@ -4395,6 +4416,7 @@ facilityRouter.get('/api/superadmin/consultation-payments', (req: AuthedReq, res
     platform_payment_config: db.platformPaymentConfig,
     summary: {
       pending_count: db.consultationPaymentSubmissions.filter((s) => s.status === 'PENDING_VERIFICATION').length,
+      underpaid_count: db.consultationPaymentSubmissions.filter((s) => s.status === 'UNDERPAID').length,
       verified_count: db.consultationPaymentSubmissions.filter((s) => s.status === 'VERIFIED').length,
       rejected_count: db.consultationPaymentSubmissions.filter((s) => s.status === 'REJECTED').length,
       flagged_duplicates_count: db.suspiciousPaymentFlags.filter((f) => f.status === 'open').length,
@@ -4460,14 +4482,37 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', async (
       '500467'
   ).trim();
 
+  const requestedTotal = Math.round(
+    Number(sub.amount_requested_kes ?? appt.amount_requested_kes ?? appt.total_payable_kes ?? sub.amount_kes ?? 0) * 100
+  ) / 100;
+  const collectedPaid =
+    req.body?.amount_paid_kes !== undefined
+      ? Math.round(Number(req.body.amount_paid_kes) * 100) / 100
+      : sub.status === 'UNDERPAID'
+        ? Number(sub.amount_paid_kes ?? 0)
+        : requestedTotal;
+
+  if (requestedTotal > 0 && collectedPaid + 0.01 < requestedTotal) {
+    return res.status(400).json({
+      error: `Cannot mark as full PAID: Collected KES ${collectedPaid.toFixed(2)} is KES ${(requestedTotal - collectedPaid).toFixed(2)} short of requested KES ${requestedTotal.toFixed(2)}. Collect full balance or supply amount_paid_kes >= ${requestedTotal.toFixed(2)}.`,
+      code: 'UNDERPAID_BALANCE_REMAINING',
+    });
+  }
+
   const now = new Date().toISOString();
-  const receiptNumber = `RCT-AC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+  const receiptNumber = sub.receipt_number || `RCT-AC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
   sub.status = 'VERIFIED';
   sub.verification_mode = 'manual';
   sub.receipt_number = receiptNumber;
   sub.mpesa_receipt_number = verifiedCode;
   sub.transaction_reference = verifiedCode;
   sub.normalized_reference = verifiedCode;
+  sub.amount_kes = collectedPaid;
+  sub.amount_requested_kes = requestedTotal;
+  sub.amount_paid_kes = collectedPaid;
+  sub.shortfall_kes = 0;
+  sub.reconciliation_status = 'MATCHED';
+  sub.rejection_reason = undefined;
   sub.sasapay_account = resolvedSasaPayAccount;
   sub.paybill_account = resolvedSasaPayAccount;
   sub.reviewed_by_id = actor.id;
@@ -4479,7 +4524,7 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', async (
     actor_id: actor.id,
     actor_name: actor.name,
     actor_role: actor.role,
-    details: `Manually verified M-Pesa/Payment code ${verifiedCode} (SasaPay Acc: ${resolvedSasaPayAccount}). Receipt ${receiptNumber} issued.${req.body?.notes ? ` Note: ${req.body.notes}` : ''}`,
+    details: `Manually verified M-Pesa/Payment code ${verifiedCode} for KES ${collectedPaid.toFixed(2)} (SasaPay Acc: ${resolvedSasaPayAccount}). Receipt ${receiptNumber} issued.${req.body?.notes ? ` Note: ${req.body.notes}` : ''}`,
     timestamp: now,
   });
 
@@ -4488,10 +4533,26 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', async (
   appt.payment_receipt_number = receiptNumber;
   appt.mpesa_receipt_number = verifiedCode;
   appt.payment_reference = verifiedCode;
+  appt.amount_requested_kes = requestedTotal;
+  appt.amount_paid_kes = collectedPaid;
+  appt.shortfall_kes = 0;
+  appt.reconciliation_status = 'MATCHED';
   appt.sasapay_account = resolvedSasaPayAccount;
   appt.paybill_account = resolvedSasaPayAccount;
   appt.reservation_expires_at = undefined;
   appt.updated_at = now;
+
+  // Mark any open reconciliation exception for this booking as resolved when full balance verified
+  if (Array.isArray(db.reconciliationExceptions)) {
+    for (const exc of db.reconciliationExceptions) {
+      if (exc.merchant_reference === appt.appointment_number && exc.status === 'OPEN') {
+        exc.status = 'RESOLVED';
+        exc.resolved_at = now;
+        exc.resolved_by = actor.name;
+        exc.resolution_notes = req.body?.notes || `Full balance KES ${collectedPaid.toFixed(2)} manually verified (${verifiedCode}).`;
+      }
+    }
+  }
 
   // Auto-create/link Patient Directory record when booking payment is verified
   ensurePatientRegistrationForBooking(db, appt, { actorId: actor.id });
@@ -4614,6 +4675,10 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', async (
       payment_method: sub.payment_method === 'personal_dtb' ? 'DTB Bank Transfer' : 'M-Pesa',
       mpesa_transaction_code: sub.transaction_reference,
       medical_service_amount_kes: medicalAmountKes,
+      actual_amount_paid_kes: collectedPaid,
+      amount_requested_kes: requestedTotal,
+      shortfall_kes: 0,
+      is_underpaid: false,
       receipt_number_override: receiptNumber,
     });
   } catch (finErr) {

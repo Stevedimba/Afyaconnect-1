@@ -309,7 +309,7 @@ export const PublicLegalPage: React.FC<PublicLegalPageProps> = ({
                 <BookOpen className="w-3.5 h-3.5 text-[#00A3FF]" />
                 <span>Table of Contents</span>
               </div>
-              <nav className="space-y-1 max-h-[45vh] overflow-y-auto pr-1">
+              <nav className="space-y-1 max-h-[45dvh] overflow-y-auto pr-1">
                 {doc.sections.map((sec) => (
                   <a
                     key={sec.id}

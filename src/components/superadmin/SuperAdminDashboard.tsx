@@ -1262,8 +1262,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           )}
 
           {saCredPreview && (
-            <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4">
-              <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-5 space-y-3 text-xs">
+            <div className="fixed inset-0 z-50 bg-slate-950/80 flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+              <div className="bg-white border border-slate-200 rounded-xl w-full p-5 space-y-3 text-xs max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                   <h3 className="text-sm font-bold text-slate-900">{saCredPreview.title}</h3>
                   <div className="flex items-center gap-2">
@@ -1284,8 +1284,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   </div>
                 </div>
                 {saCredPreview.mime && saCredPreview.mime.startsWith('image/') ? (
-                  <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70vh] overflow-auto">
-                    <img src={saCredPreview.url} alt={saCredPreview.title} loading="lazy" decoding="async" className="max-h-[65vh] object-contain" />
+                  <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70dvh] overflow-auto">
+                    <img src={saCredPreview.url} alt={saCredPreview.title} loading="lazy" decoding="async" className="max-h-[65dvh] object-contain" />
                   </div>
                 ) : (
                   <iframe
@@ -2440,8 +2440,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
       {/* MODAL 4: Patient Notice Modal (Rule 15: SuperAdmin does not expose clinical features directly) */}
       {showPatientNoticeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150 p-6 space-y-4">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full border border-slate-200 animate-in fade-in zoom-in-95 duration-150 p-6 space-y-4 max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center gap-2 text-slate-900">
               <ShieldCheck className="w-5 h-5 text-emerald-600" />
               <h3 className="text-sm font-bold tracking-tight">Clinical Tenancy Boundary Enforcement</h3>

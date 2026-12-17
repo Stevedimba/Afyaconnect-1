@@ -748,8 +748,8 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
 
       {/* Inspector & Decision Modal */}
       {activeSubmission && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden text-xs animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full shadow-2xl border border-slate-200 text-xs animate-in fade-in zoom-in-95 duration-150 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             {/* Header */}
             <div className="p-5 bg-slate-900 text-white flex items-center justify-between">
               <div>
@@ -775,7 +775,7 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
             </div>
 
             {/* Content Body */}
-            <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+            <div className="p-6 space-y-5 max-h-[75dvh] overflow-y-auto">
               {/* Target Package Banner */}
               <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200 flex items-center justify-between">
                 <div>
@@ -1089,8 +1089,8 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
 
       {/* RECEIPT / PROOF PREVIEW MODAL */}
       {previewReceiptUrl && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-blue-600" />
@@ -1104,14 +1104,14 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
               </button>
             </div>
 
-            <div className="max-h-[70vh] overflow-y-auto flex items-center justify-center bg-slate-50 rounded-xl p-3 border border-slate-200">
+            <div className="max-h-[70dvh] overflow-y-auto flex items-center justify-center bg-slate-50 rounded-xl p-3 border border-slate-200">
               {previewReceiptUrl.startsWith('data:image/') || previewReceiptUrl.startsWith('http') ? (
                 <img
                   src={previewReceiptUrl}
                   alt="Payment Receipt Slip"
                   loading="lazy"
                   decoding="async"
-                  className="max-h-[60vh] max-w-full rounded-lg object-contain shadow-xs"
+                  className="max-h-[60dvh] max-w-full rounded-lg object-contain shadow-xs"
                 />
               ) : (
                 <div className="p-8 text-center space-y-3">

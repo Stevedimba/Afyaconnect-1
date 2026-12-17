@@ -443,8 +443,8 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
 
       {/* View Printable Invoice Slip Modal */}
       {viewingInvoice && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full border border-slate-200 overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white shadow-2xl w-full border border-slate-200 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="bg-slate-900 text-white p-5 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-emerald-400" />
@@ -458,30 +458,30 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
               </button>
             </div>
 
-            <div className="p-6 space-y-4 text-xs">
-              <div className="flex justify-between border-b border-slate-200 pb-3">
-                <div>
-                  <h4 className="font-bold text-sm text-slate-900">{viewingInvoice.pharmacy_name}</h4>
+            <div className="p-4 sm:p-6 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+              <div className="flex flex-wrap justify-between gap-2 border-b border-slate-200 pb-3">
+                <div className="min-w-0 flex-1">
+                  <h4 className="font-bold text-sm text-slate-900 break-words">{viewingInvoice.pharmacy_name}</h4>
                   <p className="text-slate-500 text-[11px]">PPB Registered Facility · Kenya ODPC Compliant</p>
                 </div>
-                <div className="text-right">
-                  <div className="font-mono font-bold text-slate-800">{viewingInvoice.invoice_number}</div>
+                <div className="text-right shrink-0">
+                  <div className="font-mono font-bold text-slate-800 break-all">{viewingInvoice.invoice_number}</div>
                   <div className="text-[11px] text-slate-500">
                     Date: {new Date(viewingInvoice.created_at).toLocaleDateString()}
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 text-xs">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="min-w-0">
                   <span className="text-slate-500 font-semibold">Billed To:</span>
-                  <div className="font-bold text-slate-900">{viewingInvoice.customer_name}</div>
-                  <div className="text-slate-600">{viewingInvoice.customer_phone}</div>
+                  <div className="font-bold text-slate-900 break-words">{viewingInvoice.customer_name}</div>
+                  <div className="text-slate-600 break-all">{viewingInvoice.customer_phone}</div>
                   {viewingInvoice.customer_email && (
-                    <div className="text-slate-500">{viewingInvoice.customer_email}</div>
+                    <div className="text-slate-500 break-all">{viewingInvoice.customer_email}</div>
                   )}
                 </div>
-                <div className="text-right">
+                <div className="sm:text-right min-w-0">
                   <span className="text-slate-500 font-semibold">Payment Status:</span>
                   <div className="font-bold uppercase text-emerald-700">{viewingInvoice.status}</div>
                   {viewingInvoice.paid_at && (
@@ -494,22 +494,28 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
 
               {/* Items Table */}
               <div className="border border-slate-200 rounded-xl overflow-hidden mt-2">
-                <table className="w-full text-left text-xs">
+                <table className="w-full table-fixed text-left text-xs">
+                  <colgroup>
+                    <col className="w-[46%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[21%]" />
+                    <col className="w-[21%]" />
+                  </colgroup>
                   <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 text-[11px]">
                     <tr>
-                      <th className="p-2.5">Description</th>
-                      <th className="p-2.5 text-center">Qty</th>
-                      <th className="p-2.5 text-right">Unit (KES)</th>
-                      <th className="p-2.5 text-right">Total (KES)</th>
+                      <th className="p-2 min-w-0">Description</th>
+                      <th className="p-2 text-center whitespace-nowrap">Qty</th>
+                      <th className="p-2 text-right whitespace-nowrap">Unit</th>
+                      <th className="p-2 text-right whitespace-nowrap">Total</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {viewingInvoice.items.map((it, idx) => (
                       <tr key={idx}>
-                        <td className="p-2.5 font-medium text-slate-800">{it.description}</td>
-                        <td className="p-2.5 text-center">{it.quantity}</td>
-                        <td className="p-2.5 text-right">{it.unit_price_kes.toLocaleString()}</td>
-                        <td className="p-2.5 text-right font-bold">{it.total_kes.toLocaleString()}</td>
+                        <td className="p-2 font-medium text-slate-800 break-words min-w-0">{it.description}</td>
+                        <td className="p-2 text-center tabular-nums whitespace-nowrap">{it.quantity}</td>
+                        <td className="p-2 text-right tabular-nums whitespace-nowrap">{it.unit_price_kes.toLocaleString()}</td>
+                        <td className="p-2 text-right font-bold tabular-nums whitespace-nowrap">{it.total_kes.toLocaleString()}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -517,41 +523,41 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
               </div>
 
               {/* Total Summary */}
-              <div className="p-3 bg-slate-50 rounded-xl space-y-1 text-right text-xs">
+              <div className="p-3 bg-slate-50 rounded-xl space-y-1 text-right text-xs tabular-nums">
                 <div>
                   <span className="text-slate-500">Subtotal: </span>
-                  <strong>KES {viewingInvoice.subtotal_kes.toLocaleString()}</strong>
+                  <strong className="whitespace-nowrap">KES {viewingInvoice.subtotal_kes.toLocaleString()}</strong>
                 </div>
                 {viewingInvoice.discount_kes > 0 && (
                   <div className="text-emerald-700">
                     <span>Discount: </span>
-                    <strong>- KES {viewingInvoice.discount_kes.toLocaleString()}</strong>
+                    <strong className="whitespace-nowrap">- KES {viewingInvoice.discount_kes.toLocaleString()}</strong>
                   </div>
                 )}
                 <div className="text-base font-black text-slate-900 pt-1 border-t border-slate-200">
                   <span>Total Due: </span>
-                  <span>KES {viewingInvoice.total_kes.toLocaleString()}</span>
+                  <span className="whitespace-nowrap">KES {viewingInvoice.total_kes.toLocaleString()}</span>
                 </div>
                 <div className="text-emerald-800 font-bold">
                   <span>Amount Paid: </span>
-                  <span>KES {viewingInvoice.amount_paid_kes.toLocaleString()}</span>
+                  <span className="whitespace-nowrap">KES {viewingInvoice.amount_paid_kes.toLocaleString()}</span>
                 </div>
                 <div className="text-sm font-black text-amber-900">
                   <span>Balance Outstanding: </span>
-                  <span>KES {viewingInvoice.balance_due_kes.toLocaleString()}</span>
+                  <span className="whitespace-nowrap">KES {viewingInvoice.balance_due_kes.toLocaleString()}</span>
                 </div>
               </div>
             </div>
 
-            <div className="bg-slate-50 p-4 border-t border-slate-200 flex justify-between items-center">
+            <div className="sticky bottom-0 z-10 bg-white p-3 border-t border-slate-200 flex flex-wrap justify-between items-center gap-2 shrink-0">
               <span className="text-[11px] text-slate-400">
                 Payment Gateway: SasaPay C2B (Paybill 500467)
               </span>
-              <div className="space-x-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="py-1.5 px-3 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 font-semibold cursor-pointer"
+                  className="py-1.5 px-3 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 font-semibold cursor-pointer text-xs"
                 >
                   <Download className="w-3.5 h-3.5 inline mr-1" />
                   <span>Print Receipt</span>
@@ -563,7 +569,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                       setViewingInvoice(null);
                       handleOpenPay(viewingInvoice);
                     }}
-                    className="py-1.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg cursor-pointer"
+                    className="py-1.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg cursor-pointer text-xs"
                   >
                     Pay with SasaPay
                   </button>
@@ -576,8 +582,8 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
 
       {/* Generate Invoice Modal */}
       {isCreateOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white shadow-2xl w-full border border-slate-200 flex flex-col rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="bg-slate-900 text-white p-5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <Plus className="w-5 h-5 text-emerald-400" />

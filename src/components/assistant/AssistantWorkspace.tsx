@@ -2165,8 +2165,8 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
 
       {/* ITEM 11: SECURITY PANEL MODAL (Clean Slide-Over with Detailed Pipeline & Audit) */}
       {showSecurityPanel && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-100">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-in zoom-in-95 duration-100 max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-emerald-800">
                 <ShieldCheck className="w-5 h-5 text-emerald-600" />
@@ -2258,8 +2258,8 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
 
       {/* ITEM 10: COMMUNICATION PROVIDER SERVICE AVAILABILITY MODAL */}
       {showProviderModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-in zoom-in-95 duration-100">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-in zoom-in-95 duration-100 max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Radio className="w-5 h-5 text-emerald-600" />
@@ -2329,8 +2329,8 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
 
       {/* ITEM 14: MOBILE FULL-SCREEN / BOTTOM-SHEET TASK DETAIL MODAL */}
       {mobileDetailOpen && activeTask && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 space-y-4 animate-in slide-in-from-bottom duration-200">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-5 space-y-4 animate-in slide-in-from-bottom duration-200 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
@@ -2422,8 +2422,8 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
 
       {/* MODAL: VIEW DELIVERY INSTRUCTIONS */}
       {showDeliveryInstructionsModal && activeTask && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-100">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-in zoom-in-95 duration-100 max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Delivery Handover Instructions</h3>
@@ -2501,8 +2501,8 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
 
       {/* MODAL: RECORD PERMITTED VITALS */}
       {showRecordVitalsModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-100">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-in zoom-in-95 duration-100 max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Record Permitted Vitals</h3>
@@ -2645,8 +2645,8 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
 
       {/* MODAL: MAKE REMINDER CALL VIA RP DIGITAL */}
       {showReminderCallModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-in zoom-in-95 duration-100">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-in zoom-in-95 duration-100 max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">RP Digital Telehealth Dialer</h3>
@@ -2735,8 +2735,8 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
       )}
       {/* Validate Rider Dispatch OTP Modal */}
       {otpModalTask && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-cyan-600" />

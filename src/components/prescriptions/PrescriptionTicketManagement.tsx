@@ -1218,8 +1218,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
       {/* 4. TICKET DETAIL & WORKSPACE MODAL */}
       {selectedTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-auto">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/80 backdrop-blur-sm items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white shadow-2xl border border-slate-200 w-full flex flex-col animate-in fade-in zoom-in-95 duration-200 my-auto rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-5xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -2585,8 +2585,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
       {/* 5. LIGHTBOX FULL SCREEN PREVIEW (Requirement 1: Exact Binary Document Retrieval) */}
       {isLightboxOpen && selectedTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 backdrop-blur-xs">
-          <div className="relative w-full max-w-5xl max-h-[92vh] flex flex-col items-center">
+        <div className="fixed inset-0 z-50 flex justify-center bg-black/95 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="relative w-full flex flex-col items-center rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-5xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             {/* Top Toolbar */}
             <div className="w-full flex items-center justify-between text-white pb-3 px-2">
               <div className="flex items-center gap-2">
@@ -2625,7 +2625,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
             </div>
 
             {/* Document Content */}
-            <div className="w-full max-h-[82vh] overflow-auto flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 p-2">
+            <div className="w-full max-h-[82dvh] overflow-auto flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 p-2">
               {selectedTicket.file_type === 'pdf' || selectedTicket.file_name?.toLowerCase().endsWith('.pdf') ? (
                 <div className="w-full h-[80vh] rounded-lg overflow-hidden bg-white">
                   <iframe
@@ -2641,7 +2641,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                   loading="lazy"
                   decoding="async"
                   style={{ transform: `scale(${zoomLevel}) rotate(${rotation}deg)` }}
-                  className="max-h-[80vh] w-auto object-contain rounded-lg"
+                  className="max-h-[80dvh] w-auto object-contain rounded-lg"
                 />
               )}
             </div>
@@ -2651,8 +2651,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
       {/* 6. REJECTION MODAL */}
       {showRejectModal && selectedTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/80 backdrop-blur-sm items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center gap-2.5 text-rose-600 font-bold text-base">
               <XCircle className="w-5 h-5 shrink-0" />
               <span>Reject Prescription Ticket #{selectedTicket.id}</span>
@@ -2696,8 +2696,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
       {/* 7. PACK MEDICATION MODAL */}
       {showPackModal && selectedTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/80 backdrop-blur-sm items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-emerald-800 font-bold text-base">
                 <Package className="w-5 h-5 text-emerald-600" />
@@ -2769,8 +2769,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
       {/* 8. ATTACH COURIER RIDER MODAL */}
       {showCourierModal && selectedTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/80 backdrop-blur-sm items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-purple-900 font-bold text-base">
                 <Truck className="w-5 h-5 text-purple-600" />
@@ -2856,8 +2856,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
       {/* 9. SELF-PICKUP CLIENT VALIDATION FRAMEWORK MODAL (PPB GPP) */}
       {showPickupValidationModal && selectedTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/80 backdrop-blur-sm items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-teal-900 font-bold text-base">
                 <ShieldCheck className="w-5 h-5 text-teal-600" />
@@ -3009,8 +3009,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
       {/* 10. PLACE TICKET ON HOLD MODAL */}
       {showHoldModal && selectedTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/80 backdrop-blur-sm items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-orange-900 font-bold text-base">
                 <PauseCircle className="w-5 h-5 text-orange-600" />
@@ -3064,8 +3064,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
       )}
       {/* 11. VALIDATE RIDER DISPATCH OTP MODAL */}
       {showDispatchOtpModal && selectedTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/80 backdrop-blur-sm items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-cyan-900 font-bold text-base">
                 <KeyRound className="w-5 h-5 text-cyan-600" />
@@ -3137,8 +3137,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
       )}
       {/* 12. ADMIN EXCEPTION COMPLETION AUDIT MODAL */}
       {showExceptionModal && selectedTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-950/80 backdrop-blur-sm items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-amber-900 font-bold text-base">
                 <ShieldAlert className="w-5 h-5 text-amber-600" />

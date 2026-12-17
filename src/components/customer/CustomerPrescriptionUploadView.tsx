@@ -300,25 +300,10 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
 
   const handleDownloadDigitalRxPdf = async (rx: ConsultationPrescriptionPdfRecord) => {
     try {
-      const res = await fetch(api.getPrescriptionPdfUrl(rx.id), {
-        headers: {
-          'x-user-id': currentUser.id,
-          'x-user-role': currentUser.role || 'patient',
-          'x-customer-id': currentUser.id,
-        },
-      });
-      if (!res.ok) throw new Error('Failed to download prescription PDF.');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = rx.pdf_file_name || `${rx.prescription_reference}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      await api.downloadPrescriptionPdf(rx.id, rx.pdf_file_name || `${rx.prescription_reference}.pdf`);
+      emitAppToast(`Successfully downloaded prescription ${rx.prescription_reference}`, 'success');
     } catch (err: any) {
-      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Unable to download PDF.';
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Authentication required / download failed.';
       setErrorMessage(msg);
       emitAppToast(msg, 'error');
     }
@@ -1204,8 +1189,8 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
           )}
 
           {shareRxTarget && (
-            <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-              <div className="bg-white rounded-xl border border-slate-200 max-w-lg w-full p-6 space-y-4 shadow-xl">
+            <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+              <div className="bg-white rounded-xl border border-slate-200 w-full p-6 space-y-4 shadow-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
                 <div className="flex items-start justify-between pb-2 border-b border-slate-200">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">Share Digital Prescription with Pharmacy</h3>
@@ -2194,8 +2179,8 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
 
       {/* Decline Quotation Modal */}
       {showDeclineModal && selectedTicketForReview && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center gap-2 text-rose-700 font-bold text-sm">
               <AlertTriangle className="w-5 h-5 text-rose-600" />
               <span>Decline Itemised Quotation</span>
@@ -2232,8 +2217,8 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
 
       {/* Prescription Preview Modal */}
       {showPreviewModal && selectedTicketForReview?.file_url && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-4 space-y-3 shadow-2xl border border-slate-300">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-4 space-y-3 shadow-2xl border border-slate-300 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex justify-between items-center pb-2 border-b border-slate-200">
               <span className="text-xs font-bold text-slate-900">
                 Prescription Attachment – {selectedTicketForReview.file_name}
@@ -2245,7 +2230,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                 ✕ Close
               </button>
             </div>
-            <div className="max-h-[75vh] overflow-auto flex items-center justify-center p-2 bg-slate-100 rounded-xl">
+            <div className="max-h-[75dvh] overflow-auto flex items-center justify-center p-2 bg-slate-100 rounded-xl">
               {selectedTicketForReview.file_type === 'pdf' ? (
                 <iframe
                   src={selectedTicketForReview.file_url}
@@ -2258,7 +2243,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                   alt="Prescription"
                   loading="lazy"
                   decoding="async"
-                  className="max-h-[70vh] object-contain rounded-lg shadow-sm"
+                  className="max-h-[70dvh] object-contain rounded-lg shadow-sm"
                 />
               )}
             </div>
@@ -2268,8 +2253,8 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
 
       {/* Review Response Before Submitting Modal */}
       {isReviewingReply && selectedTicketForReview && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 space-y-4 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
               <ShieldCheck className="w-5 h-5 text-emerald-600" />
               <span>Review Your Response to Pharmacist</span>

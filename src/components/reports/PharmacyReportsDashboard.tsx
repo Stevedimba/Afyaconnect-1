@@ -1464,8 +1464,8 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
 
       {/* RECORD OPERATING EXPENSE MODAL */}
       {isExpenseModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 shadow-2xl border border-slate-200 space-y-4 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Record Operating Expense</h3>
@@ -1592,8 +1592,8 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
 
       {/* FORMATTED PRINT / PDF PREVIEW MODAL */}
       {isPrintModalOpen && data && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-4xl w-full p-8 shadow-2xl border border-slate-200 my-8 space-y-6">
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-8 shadow-2xl border border-slate-200 my-8 space-y-6 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-4xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200">
               <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 uppercase">
                 <Printer className="w-4 h-4" /> Printable Official Report Document

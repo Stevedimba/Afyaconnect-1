@@ -121,8 +121,8 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl border border-rose-200 shadow-2xl max-w-xl w-full overflow-hidden text-slate-800 my-8">
+    <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex justify-center animate-in fade-in duration-200 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+      <div className="bg-white border border-rose-200 shadow-2xl w-full text-slate-800 my-8 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
         
         {/* Header Banner */}
         <div className="bg-gradient-to-r from-rose-950 via-slate-900 to-rose-900 text-white p-5 sm:p-6 relative">

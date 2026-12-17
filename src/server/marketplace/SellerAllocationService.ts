@@ -1,6 +1,6 @@
 import { SellerAllocationRecord } from '../../types/index.ts';
 import { storageManager } from '../storage.ts';
-import { normalizeMpesaReference } from './cryptoTaxUtils.ts';
+import { computeVatFromGross, normalizeMpesaReference } from './cryptoTaxUtils.ts';
 import {
   ensureMarketplaceCollections,
   getOrInitKlinikTaxConfig,
@@ -53,6 +53,10 @@ export class SellerAllocationService {
     payment_method: string;
     mpesa_transaction_code: string;
     medical_service_amount_kes: number;
+    actual_amount_paid_kes?: number;
+    amount_requested_kes?: number;
+    shortfall_kes?: number;
+    is_underpaid?: boolean;
     gateway_fee_kes?: number;
     split_override?: Partial<SplitQuoteResult>;
   }): { allocation: SellerAllocationRecord; duplicateBooking: boolean; split: SplitQuoteResult } {
@@ -103,9 +107,56 @@ export class SellerAllocationService {
       medical_service_amount_kes: params.medical_service_amount_kes,
       service_category: params.service_category,
     });
-    const split: SplitQuoteResult = params.split_override
+    const targetSplit: SplitQuoteResult = params.split_override
       ? { ...baseSplit, ...params.split_override }
       : baseSplit;
+
+    const amountRequestedKes = Number(
+      (params.amount_requested_kes ?? targetSplit.total_patient_payable_kes).toFixed(2)
+    );
+    const actualPaidKes =
+      params.actual_amount_paid_kes !== undefined && Number.isFinite(Number(params.actual_amount_paid_kes))
+        ? Number(Math.max(0, Number(params.actual_amount_paid_kes)).toFixed(2))
+        : targetSplit.total_patient_payable_kes;
+
+    const shortfallKes =
+      params.shortfall_kes !== undefined
+        ? Number(Math.max(0, Number(params.shortfall_kes)).toFixed(2))
+        : Number(Math.max(0, amountRequestedKes - actualPaidKes).toFixed(2));
+    const isUnderpaid = Boolean(params.is_underpaid || shortfallKes > 0.01);
+
+    // Cap allocation strictly from actual amountPaid collected (provider_payable + platform_fee <= amountPaid)
+    let split: SplitQuoteResult = { ...targetSplit };
+    if (actualPaidKes < targetSplit.total_patient_payable_kes - 0.001) {
+      const targetProv = Math.max(0, targetSplit.provider_payable_kes);
+      const cappedProv = Number(Math.min(targetProv, actualPaidKes).toFixed(2));
+      const cappedPlat = Number(Math.max(0, actualPaidKes - cappedProv).toFixed(2));
+
+      const provVatRes = computeVatFromGross(
+        cappedProv,
+        targetSplit.provider_vat_code,
+        targetSplit.provider_vat_rate_pct,
+        targetSplit.provider_vat_registered
+      );
+      const platVatRes = computeVatFromGross(
+        cappedPlat,
+        targetSplit.platform_vat_code,
+        targetSplit.platform_vat_rate_pct,
+        targetSplit.platform_vat_registered
+      );
+
+      split = {
+        ...targetSplit,
+        medical_service_gross_kes: provVatRes.gross_kes,
+        medical_service_ex_vat_kes: provVatRes.net_ex_vat_kes,
+        provider_vat_kes: provVatRes.vat_kes,
+        provider_payable_kes: cappedProv,
+        platform_fee_gross_kes: platVatRes.gross_kes,
+        platform_fee_ex_vat_kes: platVatRes.net_ex_vat_kes,
+        platform_output_vat_kes: platVatRes.vat_kes,
+        total_patient_payable_kes: actualPaidKes,
+      };
+    }
 
     const providerProfile = getProviderTaxProfile(params.facility_id);
     const klinikCfg = getOrInitKlinikTaxConfig();
@@ -130,9 +181,13 @@ export class SellerAllocationService {
       payment_method: params.payment_method,
       mpesa_transaction_code: params.mpesa_transaction_code,
       normalized_mpesa_code: normMpesa,
-      payment_status: 'succeeded',
+      payment_status: isUnderpaid ? 'underpaid' : 'succeeded',
       fee_collection_model: split.fee_collection_model,
-      total_collected_kes: split.total_patient_payable_kes,
+      total_collected_kes: actualPaidKes,
+      amount_requested_kes: amountRequestedKes,
+      amount_paid_kes: actualPaidKes,
+      shortfall_kes: shortfallKes,
+      reconciliation_status: isUnderpaid ? 'UNDERPAID' : 'MATCHED',
       provider_gross_kes: split.medical_service_gross_kes,
       provider_net_ex_vat_kes: split.medical_service_ex_vat_kes,
       provider_vat_kes: split.provider_vat_kes,

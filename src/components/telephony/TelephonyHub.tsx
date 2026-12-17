@@ -243,8 +243,8 @@ export const TelephonyHub: React.FC<TelephonyHubProps> = ({
 
       {/* Select Patient to Call Modal */}
       {showPatientSelectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-5 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/50 backdrop-blur-sm items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white shadow-2xl border border-slate-200 w-full p-5 space-y-4 animate-in fade-in zoom-in-95 duration-150 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b pb-3 border-slate-100">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Select Patient to Call</h3>

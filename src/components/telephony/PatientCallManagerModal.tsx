@@ -246,8 +246,8 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-sm items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+      <div className="bg-white shadow-2xl border border-slate-200 w-full flex flex-col animate-in fade-in zoom-in-95 duration-200 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
         
         {/* Hidden audio element for recording playback */}
         <audio
@@ -692,7 +692,7 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
 
         {/* Follow-up Note Modal Overlay */}
         {selectedCallForNote && (
-          <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="fixed inset-0 z-60 flex justify-center bg-slate-900/40 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
             <form
               ref={noteFormHook.formRef}
               noValidate

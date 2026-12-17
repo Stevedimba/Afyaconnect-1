@@ -295,6 +295,7 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
   const glJournals = data?.gl_journal_entries || [];
   const splitRefunds = data?.split_refunds || [];
   const creditNotes = data?.tax_credit_notes || [];
+  const reconExceptions = data?.reconciliation_exceptions || [];
 
   return (
     <div className="space-y-6">
@@ -353,7 +354,7 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
           { label: 'Provider Collections (Payable)', value: fmtKes(kpis.total_provider_collections_kes), sub: 'Liability — NOT Klinik revenue' },
           { label: 'Klinik Platform Rev (Ex-VAT)', value: fmtKes(kpis.klinik_platform_revenue_ex_vat_kes), sub: `Gross Fee: ${fmtKes(kpis.klinik_gross_platform_fees_kes)}` },
           { label: 'Klinik Output VAT Payable', value: fmtKes(kpis.klinik_output_vat_payable_kes), sub: 'Payable to KRA' },
-          { label: 'Pending eTIMS / Recon Exceptions', value: `${kpis.pending_etims_invoices_count || 0} / ${kpis.reconciliation_exceptions_count || 0}`, sub: `Refunds: ${fmtKes(kpis.refunds_and_credit_notes_kes)}` },
+          { label: 'Pending eTIMS / Recon Exceptions', value: `${kpis.pending_etims_invoices_count || 0} / ${kpis.reconciliation_exceptions_count || 0}`, sub: `Shortfalls: ${fmtKes(kpis.total_shortfall_kes)} · Refunds: ${fmtKes(kpis.refunds_and_credit_notes_kes)}` },
         ].map((k, idx) => (
           <div key={idx} className="bg-white border border-slate-200 rounded-xl p-4">
             <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">{k.label}</p>
@@ -481,6 +482,64 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
             </button>
           </div>
 
+          {/* Payment Shortfall & Reconciliation Exceptions Panel */}
+          {reconExceptions.length > 0 && (
+            <div className="bg-white border border-rose-200 rounded-xl overflow-hidden">
+              <div className="px-4 py-3 bg-rose-50 border-b border-rose-200 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-rose-900">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>
+                    Payment Shortfall &amp; Reconciliation Exceptions ({reconExceptions.filter((e: any) => e.status === 'OPEN').length} open)
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono font-semibold text-rose-800">
+                  Open Shortfall: {fmtKes(kpis.total_shortfall_kes)}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
+                    <tr>
+                      <th className="text-left px-4 py-2 font-semibold">Booking / Ref</th>
+                      <th className="text-left px-4 py-2 font-semibold">M-Pesa / SasaPay Ref</th>
+                      <th className="text-right px-4 py-2 font-semibold">Requested</th>
+                      <th className="text-right px-4 py-2 font-semibold">Paid</th>
+                      <th className="text-right px-4 py-2 font-semibold">Shortfall</th>
+                      <th className="text-left px-4 py-2 font-semibold">Exception Detail</th>
+                      <th className="text-left px-4 py-2 font-semibold">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {reconExceptions.map((exc: any) => {
+                      const reqAmt = exc.amount_requested ?? exc.amount_expected ?? 0;
+                      const paidAmt = exc.amount_paid ?? exc.amount_received ?? 0;
+                      const sfAmt = exc.shortfall ?? Math.max(0, Math.round((reqAmt - paidAmt) * 100) / 100);
+                      return (
+                        <tr key={exc.id} className={exc.status === 'OPEN' ? 'bg-rose-50/40' : ''}>
+                          <td className="px-4 py-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">
+                            {exc.merchant_reference || exc.transaction_id || exc.id}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono font-semibold text-slate-800 whitespace-nowrap">
+                            {exc.sasapay_transaction_code || '—'}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">{fmtKes(reqAmt)}</td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">{fmtKes(paidAmt)}</td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums font-bold text-rose-700 whitespace-nowrap">{fmtKes(sfAmt)}</td>
+                          <td className="px-4 py-2.5 text-slate-700 min-w-[200px]">{exc.details}</td>
+                          <td className="px-4 py-2.5 whitespace-nowrap">
+                            <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${exc.status === 'OPEN' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                              {exc.status}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* 8-Point Trace Table */}
           <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
             <table className="w-full text-xs">
@@ -517,7 +576,12 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
                         <p className="text-slate-600">{r.facility_name}</p>
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums">
-                        {fmtKes(r.total_collected_kes)}
+                        <p>{fmtKes(r.amount_paid_kes ?? r.total_collected_kes)}</p>
+                        {(r.shortfall_kes > 0.01 || r.payment_status === 'underpaid') && (
+                          <p className="text-[10px] text-rose-700 font-bold">
+                            Req {fmtKes(r.amount_requested_kes)} · Shortfall {fmtKes(r.shortfall_kes)}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-slate-800 tabular-nums">
                         {fmtKes(r.provider_payable_kes)}
@@ -548,7 +612,7 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
                                 : 'bg-red-50 text-red-800 border-red-200'
                           }`}
                         >
-                          {r.reconciliation_status}
+                          {r.payment_status === 'underpaid' ? 'UNDERPAID' : r.reconciliation_status}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">

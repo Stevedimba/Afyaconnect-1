@@ -2001,8 +2001,8 @@ export const StockIntelligenceWorkspace: React.FC<StockIntelligenceWorkspaceProp
       {/* MODAL: EDIT PURCHASE COST, SUPPLIER & ESSENTIAL EXEMPTION    */}
       {/* ============================================================ */}
       {editingItem && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4">
-          <div className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 max-w-md w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-5 space-y-4 shadow-2xl text-xs">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 w-full max-h-[92dvh] p-4 sm:p-5 space-y-4 shadow-2xl text-xs rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">{editingItem.brand_name}</h3>
@@ -2131,8 +2131,8 @@ export const StockIntelligenceWorkspace: React.FC<StockIntelligenceWorkspaceProp
       {/* MODAL: A4 PRINTABLE PDF REPORT SHEET                         */}
       {/* ============================================================ */}
       {printReportData && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/70 p-0 sm:p-4 print:static print:bg-white print:p-0">
-          <div className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 max-w-4xl w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl print:max-w-none print:max-h-none print:border-0 print:shadow-none">
+        <div className="fixed inset-0 z-50 flex justify-center bg-slate-900/70 print:static print:bg-white print:p-0 items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white border border-slate-200 w-full max-h-[92dvh] flex flex-col shadow-2xl print:max-w-none print:max-h-none print:border-0 print:shadow-none rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-4xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50 print:hidden">
               <span className="text-xs font-bold text-slate-900">A4 Printable PDF Report Preview</span>
               <div className="flex items-center gap-2">

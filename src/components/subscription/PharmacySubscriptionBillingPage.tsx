@@ -1955,8 +1955,8 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
 
       {/* MODAL: REQUEST UPGRADE MODAL */}
       {showUpgradeModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto text-xs animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 shadow-2xl space-y-4 text-xs animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="p-2 bg-emerald-100 rounded-xl text-emerald-800">
@@ -2414,8 +2414,8 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
 
       {/* MODAL: RESPOND TO CLARIFICATION REQUEST (ACTION REQUIRED) */}
       {activeClarificationSubmission && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto text-xs animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 shadow-2xl space-y-4 text-xs animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="p-2 bg-purple-100 rounded-xl text-purple-800">
@@ -2542,8 +2542,8 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
 
       {/* MODAL: PROOF DOCUMENT PREVIEW MODAL */}
       {previewReceiptUrl && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-4 shadow-2xl space-y-3 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-4 shadow-2xl space-y-3 animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <FileCheck2 className="w-5 h-5 text-emerald-600" />
@@ -2557,14 +2557,14 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
               </button>
             </div>
 
-            <div className="max-h-[70vh] overflow-auto flex items-center justify-center bg-slate-100 rounded-xl p-2">
+            <div className="max-h-[70dvh] overflow-auto flex items-center justify-center bg-slate-100 rounded-xl p-2">
               {previewReceiptUrl.startsWith('data:image') ? (
                 <img
                   src={previewReceiptUrl}
                   alt="Payment Receipt Preview"
                   loading="lazy"
                   decoding="async"
-                  className="max-h-[65vh] max-w-full rounded-lg object-contain shadow-xs"
+                  className="max-h-[65dvh] max-w-full rounded-lg object-contain shadow-xs"
                 />
               ) : (
                 <iframe
@@ -2590,8 +2590,8 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
 
       {/* MODAL: SCHEDULE DOWNGRADE MODAL */}
       {showDowngradeModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-xs animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 shadow-2xl space-y-4 text-xs animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Calendar className="w-5 h-5 text-blue-600" />
@@ -2661,8 +2661,8 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
 
       {/* MODAL: SUBMIT BANK TRANSFER DETAILS */}
       {showBankFormModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-xs animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 shadow-2xl space-y-4 text-xs animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-blue-600" />
@@ -2801,8 +2801,8 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
 
       {/* MODAL: CHANGE BOUQUET MODAL */}
       {showChangeBouquetModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto text-xs animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-center items-start sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white w-full p-6 shadow-2xl space-y-4 text-xs animate-in fade-in zoom-in-95 rounded-xl max-w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <PhoneCall className="w-5 h-5 text-emerald-600" />

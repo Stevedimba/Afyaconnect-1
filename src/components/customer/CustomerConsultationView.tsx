@@ -304,7 +304,11 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   const currentFeeKes = selectedService
     ? selectedService.fee_kes
     : activeBookingProf?.consultation_fee_kes || 0;
-  const patientTotalPayableKes = splitQuote?.total_patient_payable_kes ?? currentFeeKes;
+  const fallbackPlatformFeeKes = Number(((currentFeeKes * 15) / 100).toFixed(2));
+  const displayServiceFeeKes = splitQuote?.medical_service_gross_kes ?? currentFeeKes;
+  const displayPlatformFeeKes = splitQuote?.platform_fee_gross_kes ?? fallbackPlatformFeeKes;
+  const patientTotalPayableKes =
+    splitQuote?.total_patient_payable_kes ?? Number((currentFeeKes + fallbackPlatformFeeKes).toFixed(2));
 
   useEffect(() => {
     if (!activeBookingProf || currentFeeKes <= 0) {
@@ -422,6 +426,24 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
             bookingFormHook.resetFormState();
             setViewMode('sessions');
           }, 1600);
+          return;
+        }
+
+        if (payStat === 'underpaid') {
+          clearStkTimers();
+          setStkStage('failed');
+          const paidAmt = Number(statusRes.amount_paid_kes ?? 0);
+          const reqAmt = Number(statusRes.amount_requested_kes ?? bookingObj.total_payable_kes);
+          const shortAmt = Number(statusRes.shortfall_kes ?? Math.max(0, reqAmt - paidAmt));
+          setStkError(
+            `Underpaid payment detected: KES ${paidAmt.toFixed(2)} received out of KES ${reqAmt.toFixed(2)} requested (Shortfall: KES ${shortAmt.toFixed(2)}). This booking is flagged for reconciliation and cannot be confirmed until settled.`
+          );
+          try {
+            const updatedList = await api.getConsultationAppointments(currentUser.id);
+            setAppointments(updatedList.appointments || []);
+          } catch {
+            // Best-effort list refresh
+          }
           return;
         }
 
@@ -1341,9 +1363,9 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
 
       {/* BOOKING MODAL */}
       {activeBookingProf && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-x-hidden">
-          <div className="bg-white rounded-xl border border-slate-200 max-w-2xl w-[calc(100vw-2rem)] max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
-            <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-6 py-4 border-b border-slate-200 bg-white">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/70 backdrop-blur-xs sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] flex flex-col overflow-y-auto overflow-x-hidden shadow-xl">
+            <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-white rounded-xl w-full max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
               <div className="min-w-0 flex-1">
                 <h3 className="text-base font-bold text-slate-900">Book Consultation</h3>
                 <p className="text-xs text-slate-500 break-words">
@@ -1364,11 +1386,11 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
               </button>
             </div>
 
-            <form ref={bookingFormHook.formRef} onSubmit={handleConfirmBooking} noValidate className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            <form ref={bookingFormHook.formRef} onSubmit={handleConfirmBooking} noValidate className="flex flex-col flex-1 min-h-0">
               <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
                 {/* Service selector if facility configured multiple services */}
                 {activeBookingProf.services && activeBookingProf.services.length > 0 && (
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Consultation Service</label>
                     <select
                       value={selectedServiceId}
@@ -1376,7 +1398,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                         setSelectedServiceId(e.target.value);
                         setCorpEligibility(null);
                       }}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+                      className="w-full max-w-full min-w-0 px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
                     >
                       {activeBookingProf.services.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -1388,24 +1410,24 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                 )}
 
                 {/* Mode Selector */}
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">Consultation Channel</label>
-                  <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+                  <div className="grid grid-cols-4 gap-1 sm:gap-2">
                     {getEnabledModesForProf(activeBookingProf).map((m) => (
                       <button
                         key={m}
                         type="button"
                         onClick={() => setBookingMode(m)}
-                        className={`min-w-0 px-1.5 sm:px-2.5 py-2 rounded-lg border text-[11px] sm:text-xs font-semibold cursor-pointer flex items-center justify-center gap-1 overflow-hidden ${
+                        className={`min-w-0 px-1 sm:px-2.5 py-2 rounded-lg border text-xs sm:text-sm font-semibold cursor-pointer flex items-center justify-center gap-1 overflow-hidden ${
                           bookingMode === m
                             ? 'bg-emerald-50 border-emerald-600 text-emerald-900'
                             : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                         }`}
                       >
-                        {m === 'physical' && <Building2 className="w-3.5 h-3.5 shrink-0" />}
-                        {m === 'phone' && <Phone className="w-3.5 h-3.5 shrink-0" />}
-                        {m === 'video' && <Video className="w-3.5 h-3.5 shrink-0" />}
-                        {m === 'chat' && <MessageSquare className="w-3.5 h-3.5 shrink-0" />}
+                        {m === 'physical' && <Building2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />}
+                        {m === 'phone' && <Phone className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />}
+                        {m === 'video' && <Video className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />}
+                        {m === 'chat' && <MessageSquare className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />}
                         <span className="capitalize truncate">{m}</span>
                       </button>
                     ))}
@@ -1425,7 +1447,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                         setBookingDate(e.target.value);
                         bookingFormHook.clearFieldError('bookingDate');
                       }}
-                      className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.bookingDate), 'w-full min-w-0 px-3 py-2 border rounded-lg text-xs focus:outline-none')}
+                      className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.bookingDate), 'w-full max-w-full min-w-0 box-border px-3 py-2 border rounded-lg text-xs focus:outline-none')}
                     />
                     <FormFieldError message={bookingFormHook.fieldErrors.bookingDate} />
                   </div>
@@ -1440,7 +1462,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                         setBookingTime(e.target.value);
                         bookingFormHook.clearFieldError('bookingTime');
                       }}
-                      className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.bookingTime), 'w-full min-w-0 px-3 py-2 border rounded-lg text-xs tabular-nums focus:outline-none')}
+                      className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.bookingTime), 'w-full max-w-full min-w-0 box-border px-3 py-2 border rounded-lg text-xs tabular-nums focus:outline-none')}
                     >
                       {availableSlots.length === 0 ? (
                         <option value="">No configured slots on this date</option>
@@ -1475,28 +1497,28 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                 </div>
 
                 {/* Payment Switch: Personal vs Corporate */}
-                <div className="p-3.5 sm:p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                <div className="p-3 sm:p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3 min-w-0">
                   <div className="space-y-1.5 border-b border-slate-200 pb-2.5">
-                    <div className="flex items-center justify-between gap-3 w-full text-xs">
+                    <div className="flex items-center justify-between gap-2 w-full text-xs">
                       <span className="text-slate-600 min-w-0 flex-1 break-words">
                         Medical Service ({activeBookingProf.facility_name})
                       </span>
                       <span className="font-mono font-semibold text-slate-900 tabular-nums shrink-0 text-right whitespace-nowrap">
-                        KES {(splitQuote?.medical_service_gross_kes ?? currentFeeKes).toLocaleString()}
+                        KES {formatKesDecimals(displayServiceFeeKes)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-3 w-full text-xs">
+                    <div className="flex items-center justify-between gap-2 w-full text-xs">
                       <span className="text-slate-600 min-w-0 flex-1 break-words">
                         AfyaConnect Platform Fee (Klinik Ltd · VAT incl.)
                       </span>
                       <span className="font-mono font-semibold text-slate-900 tabular-nums shrink-0 text-right whitespace-nowrap">
-                        KES {(splitQuote?.platform_fee_gross_kes ?? 0).toLocaleString()}
+                        KES {formatKesDecimals(displayPlatformFeeKes)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-3 w-full pt-1 border-t border-slate-200">
+                    <div className="flex items-center justify-between gap-2 w-full pt-1 border-t border-slate-200">
                       <span className="text-xs font-bold text-slate-900 min-w-0 flex-1">Total Payable</span>
                       <span className="text-sm font-bold text-slate-900 font-mono tabular-nums shrink-0 text-right whitespace-nowrap">
-                        KES {patientTotalPayableKes.toLocaleString()}
+                        KES {formatKesDecimals(patientTotalPayableKes)}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-500 leading-snug break-words">
@@ -1622,42 +1644,42 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                                 <Loader2 className="w-4 h-4 animate-spin text-amber-600 shrink-0" />
                                 <span>Waiting for M-Pesa confirmation...</span>
                               </div>
-                              <p className="text-[11px] text-amber-800 break-words">
-                                Check your phone ({normalizeMpesaPhone254(paymentPhoneInput)}) and enter your M-Pesa PIN.
-                                Booking Ref: <strong className="font-mono">{stkBooking?.appointment_number}</strong> · Checking every 5s ({stkElapsedSeconds}s / 120s).
-                              </p>
-                            </div>
-                          )}
-
-                          {stkStage === 'confirmed' && (
-                            <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-emerald-950 space-y-1">
-                              <div className="flex items-center gap-2 font-bold text-xs">
-                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                                <span>Payment Confirmed! Receipt {stkReceiptNumber}</span>
-                              </div>
-                              <p className="text-[11px] text-emerald-800">
-                                Your consultation is automatically confirmed. Redirecting to My Consultations...
-                              </p>
-                            </div>
-                          )}
-
-                          {stkStage === 'failed' && stkError && (
-                            <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-900 space-y-1">
-                              <div className="flex items-center gap-2 font-bold text-xs">
-                                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                                <span>M-Pesa STK Push Not Completed</span>
-                              </div>
-                              <p className="text-[11px] text-rose-800 break-words">{stkError}</p>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          <div className="p-2.5 bg-white border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1 break-words">
-                            <div>
-                              Transfer <strong>KES {patientTotalPayableKes.toLocaleString()}</strong> to <strong>DTB Greenspan · A/C 0982834001</strong>, then submit your bank reference &amp; proof of payment below for verification.
-                            </div>
+                            <p className="text-[11px] text-amber-800 break-words">
+                              Check your phone (<span className="break-all">{normalizeMpesaPhone254(paymentPhoneInput)}</span>) and enter your M-Pesa PIN.
+                              Booking Ref: <strong className="font-mono break-all">{stkBooking?.appointment_number}</strong> · Checking every 5s ({stkElapsedSeconds}s / 120s).
+                            </p>
                           </div>
+                        )}
+
+                        {stkStage === 'confirmed' && (
+                          <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-emerald-950 space-y-1">
+                            <div className="flex items-center gap-2 font-bold text-xs">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <span className="break-all">Payment Confirmed! Receipt {stkReceiptNumber}</span>
+                            </div>
+                            <p className="text-[11px] text-emerald-800">
+                              Your consultation is automatically confirmed. Redirecting to My Consultations...
+                            </p>
+                          </div>
+                        )}
+
+                        {stkStage === 'failed' && stkError && (
+                          <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-900 space-y-1">
+                            <div className="flex items-center gap-2 font-bold text-xs">
+                              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                              <span>M-Pesa STK Push Not Completed</span>
+                            </div>
+                            <p className="text-[11px] text-rose-800 break-words">{stkError}</p>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="p-2.5 bg-white border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1 break-words">
+                          <div>
+                            Transfer <strong>KES {formatKesDecimals(patientTotalPayableKes)}</strong> to <strong>DTB Greenspan · A/C 0982834001</strong>, then submit your bank reference &amp; proof of payment below for verification.
+                          </div>
+                        </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <div className="min-w-0">
@@ -1870,7 +1892,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
               </div>
 
               {/* Sticky Footer with Pay / Confirm Action */}
-              <div className="shrink-0 border-t border-slate-200 bg-white px-4 sm:px-6 py-3 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2">
+              <div className="sticky bottom-0 z-10 shrink-0 border-t border-slate-200 bg-white p-3 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -1882,7 +1904,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                 >
                   Cancel
                 </button>
-                <div className="flex flex-1 sm:justify-end">
+                <div className="flex flex-1 sm:justify-end min-w-0">
                   {billingOption === 'personal' && personalChannel === 'personal_mpesa' && stkStage !== 'confirmed' && (
                     <button
                       type="button"
@@ -1908,7 +1930,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                       ) : (
                         <>
                           <Smartphone className="w-4 h-4 shrink-0" />
-                          <span>Pay KES {formatKesDecimals(patientTotalPayableKes)} via M-Pesa STK Push</span>
+                          <span className="truncate">Pay KES {formatKesDecimals(patientTotalPayableKes)} via M-Pesa STK Push</span>
                         </>
                       )}
                     </button>
@@ -1931,27 +1953,28 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
 
       {/* PENDING / REJECTED PAYMENT SUBMISSION MODAL */}
       {pendingPayTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl border border-slate-200 max-w-md w-full p-5 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <h3 className="text-sm font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/70 backdrop-blur-xs sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden flex flex-col shadow-xl">
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-200 shrink-0 bg-white rounded-xl w-full max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
+              <h3 className="text-sm font-bold text-slate-900 min-w-0">
                 {pendingPayTarget.status === 'payment_rejected'
                   ? 'Resubmit Payment Verification Details'
                   : 'Submit Payment Reference for Verification'}
               </h3>
-              <button onClick={() => setPendingPayTarget(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+              <button onClick={() => setPendingPayTarget(null)} className="shrink-0 p-1 text-slate-400 hover:text-slate-600 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form ref={pendingPayFormHook.formRef} onSubmit={handlePayPendingAppointment} noValidate className="space-y-3 text-xs">
-              <p className="text-slate-600">
-                Booking <strong>{pendingPayTarget.appointment_number}</strong> with{' '}
+            <form ref={pendingPayFormHook.formRef} onSubmit={handlePayPendingAppointment} noValidate className="flex flex-col flex-1 min-h-0 text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-5 space-y-3">
+              <p className="text-slate-600 break-words">
+                Booking <strong className="break-all">{pendingPayTarget.appointment_number}</strong> with{' '}
                 {pendingPayTarget.professional_name}. M-Pesa Paybill <strong>756756</strong> · Account <strong>500467</strong> (<strong>Powered by SasaPay</strong>) or DTB{' '}
                 <strong>0982834001</strong>.
               </p>
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex justify-between font-bold tabular-nums">
-                <span>Amount Due:</span>
-                <span>KES {(pendingPayTarget.customer_copay_kes || pendingPayTarget.fee_kes).toLocaleString()}</span>
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between gap-2 w-full font-bold tabular-nums">
+                <span className="min-w-0 flex-1">Amount Due:</span>
+                <span className="shrink-0 text-right whitespace-nowrap">KES {formatKesDecimals(pendingPayTarget.customer_copay_kes || pendingPayTarget.total_payable_kes || pendingPayTarget.fee_kes)}</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -2002,13 +2025,14 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                 <FormFieldError message={pendingPayFormHook.fieldErrors.pendingPayPhone} />
               </div>
               <FormBannerError message={pendingPayFormHook.fieldErrors.form || pendingPayError} />
-              <div className="w-full [&>div]:items-stretch">
+              </div>
+              <div className="sticky bottom-0 z-10 shrink-0 bg-white border-t border-slate-200 p-3 w-full [&>div]:items-stretch">
                 <FormSubmitButton
                   isSubmitting={pendingPayFormHook.isSubmitting || payingPending}
                   isSlow={pendingPayFormHook.isSlow}
                   label="Submit for Billing Verification"
                   loadingLabel="Submitting..."
-                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer"
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer"
                 />
               </div>
             </form>
@@ -2018,21 +2042,21 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
 
       {/* ACTIVE CONSULTATION ROOM MODAL */}
       {activeAppt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl border border-slate-200 max-w-3xl w-full p-6 space-y-4 shadow-xl flex flex-col max-h-[90vh]">
-            <div className="flex items-start justify-between pb-3 border-b border-slate-200 shrink-0">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  {activeAppt.professional_name} · {activeAppt.appointment_number}
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/75 backdrop-blur-xs sm:items-center overflow-y-auto overflow-x-hidden p-2 sm:p-4">
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-[calc(100vw-1rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden shadow-xl flex flex-col">
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 shrink-0 bg-white rounded-xl w-full max-w-[calc(100vw-1rem)] sm:max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] overflow-y-auto overflow-x-hidden">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-bold text-slate-900 break-words">
+                  {activeAppt.professional_name} · <span className="break-all">{activeAppt.appointment_number}</span>
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 break-words">
                   {activeAppt.professional_category} · {activeAppt.facility_name} ·{' '}
                   {MODE_LABELS[activeAppt.consultation_mode]} · {activeAppt.scheduled_date} {activeAppt.scheduled_time}
                 </p>
               </div>
               <button
                 onClick={() => setActiveAppt(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2041,20 +2065,20 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
             {loadingSession ? (
               <div className="py-12 text-center text-xs text-slate-500">Loading secure consultation session...</div>
             ) : (
-              <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
                 {/* Channel Specific Panel — Video URL only shown once confirmed & supplied by practitioner */}
                 {activeAppt.consultation_mode === 'video' && (
                   ['confirmed', 'awaiting_consultation', 'in_progress', 'completed'].includes(activeAppt.status) &&
                   (activeSession?.video_room_url || activeAppt.video_room_url) ? (
                     <div className="p-4 bg-slate-900 text-white rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
+                      <div className="min-w-0 space-y-1 flex-1">
                         <div className="text-xs font-bold flex items-center gap-1.5">
-                          <Video className="w-4 h-4 text-emerald-400" />
+                          <Video className="w-4 h-4 text-emerald-400 shrink-0" />
                           <span>
                             {activeAppt.video_platform || 'Telehealth Video Consultation'}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-300 font-mono truncate">
+                        <div className="text-[11px] text-slate-300 font-mono break-all">
                           {activeSession?.video_room_url || activeAppt.video_room_url}
                         </div>
                         {activeAppt.video_instructions && (
@@ -2224,7 +2248,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
               </div>
             )}
 
-            <form ref={chatFormHook.formRef} onSubmit={handleSendMessage} noValidate className="space-y-1.5 pt-2 border-t border-slate-200 shrink-0">
+            <form ref={chatFormHook.formRef} onSubmit={handleSendMessage} noValidate className="sticky bottom-0 z-10 bg-white border-t border-slate-200 p-3 space-y-1.5 shrink-0">
               <div className="flex gap-2">
                 <input
                   name="chatMessage"
@@ -2235,7 +2259,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                     chatFormHook.clearFieldError('chatMessage');
                   }}
                   placeholder="Write a message to your clinician..."
-                  className={getInputErrorClass(Boolean(chatFormHook.fieldErrors.chatMessage), 'flex-1 px-3.5 py-2 border rounded-lg text-xs focus:outline-none focus:border-emerald-600')}
+                  className={getInputErrorClass(Boolean(chatFormHook.fieldErrors.chatMessage), 'flex-1 min-w-0 px-3.5 py-2 border rounded-lg text-xs focus:outline-none focus:border-emerald-600')}
                 />
                 <FormSubmitButton
                   isSubmitting={chatFormHook.isSubmitting || isSendingMessage}
@@ -2243,7 +2267,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                   label="Send"
                   loadingLabel="Sending..."
                   icon={<Send className="w-3.5 h-3.5" />}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs cursor-pointer"
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs cursor-pointer shrink-0"
                 />
               </div>
               <FormFieldError message={chatFormHook.fieldErrors.chatMessage || chatFormHook.fieldErrors.form} />
