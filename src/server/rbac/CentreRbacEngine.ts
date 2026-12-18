@@ -455,11 +455,20 @@ class CentreRbacEngine {
     }
 
     // Explicit multi-facility assignment lookup
-    const assignment = db.facilityUserAssignments.find(
+    let assignment = db.facilityUserAssignments.find(
       (a) => a.user_id === user.id && a.facility_id === facilityId
     );
 
     const userEmailLower = String(user.email || '').trim().toLowerCase();
+    if (!assignment && userEmailLower) {
+  const duplicateIds = db.users
+    .filter((u) => u.email?.trim().toLowerCase() === userEmailLower)
+    .map((u) => u.id);
+  assignment = db.facilityUserAssignments.find(
+    (a) => duplicateIds.includes(a.user_id) && a.facility_id === facilityId
+  );
+  if (assignment) assignment.user_id = user.id;
+}
     const isFacilityAdminEmailMatch = Boolean(
       userEmailLower &&
         ((facility.administrator_email && facility.administrator_email.trim().toLowerCase() === userEmailLower) ||
