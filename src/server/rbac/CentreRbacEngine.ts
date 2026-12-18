@@ -124,10 +124,10 @@ class CentreRbacEngine {
     let created = 0;
     const now = new Date().toISOString();
         for (const a of db.facilityUserAssignments || []) {
-      if (a.role_code !== 'professional') continue;
+            if (!a.role_code || a.role_code === 'centre_admin') continue;
       const usr = (db.users || []).find((x) => x.id === a.user_id);
             console.log('[RBAC sync]', a.user_id, usr?.email, usr?.role);
-      if (usr && ['admin','centre_admin'].includes(usr.role)) { usr.role = 'professional' as Role; created += 1; }
+            if (usr && ['admin','centre_admin'].includes(usr.role)) { usr.role = a.role_code as Role; created += 1; }
     }
 
     for (const u of db.users || []) {
