@@ -162,6 +162,9 @@ class CentreRbacEngine {
           updated_at: now,
         });
         created += 1;
+                if (linkedProf && ['admin', 'centre_admin'].includes(u.role)) {
+          u.role = 'professional' as Role;
+        }
       }
        else {
         const existing = db.facilityUserAssignments.find(
@@ -172,6 +175,9 @@ class CentreRbacEngine {
           existing.role_code = linkedProf ? 'professional' : (mapRoleToCentreRoleCode(u.role) ?? existing.role_code);
           existing.updated_at = now;
           created += 1;
+                    if (linkedProf && ['admin', 'centre_admin'].includes(u.role)) {
+            u.role = 'professional' as Role;
+          }
         }
                  if (existing && existing.role_code === 'professional' && u.role === 'admin') {
           u.role = 'professional' as Role;
