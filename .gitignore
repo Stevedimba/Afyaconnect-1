@@ -2,8 +2,8 @@ node_modules/
 build/
 dist/
 coverage/
-data/
-seed_data/
+/data/
+/seed_data/
 .DS_Store
 *.log
 .env*

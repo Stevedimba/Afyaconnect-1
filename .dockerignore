@@ -5,7 +5,7 @@ node_modules
 .env.*
 !.env.example
 dist
-data/
-seed_data/
+/data/
+/seed_data/
 npm-debug.log
 
