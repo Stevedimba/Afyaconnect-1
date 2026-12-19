@@ -919,6 +919,35 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   next();
 });
 
+// Global Temporary Password Change Firewall:
+// If must_change_password is true, all data and workflow endpoints are blocked until the user completes password change.
+app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  if (!req.path.startsWith('/api/') || !req.user) {
+    return next();
+  }
+  const allowedPasswordChangePaths = new Set([
+    '/api/auth/login',
+    '/api/auth/logout',
+    '/api/auth/me',
+    '/api/auth/supabase-status',
+    '/api/users/change-password',
+    '/api/courier/change-password',
+    '/api/environment',
+    '/api/system/env-health',
+    '/api/system/supabase-health',
+  ]);
+  if (allowedPasswordChangePaths.has(req.path)) {
+    return next();
+  }
+  if (req.user.must_change_password) {
+    return res.status(403).json({
+      error: 'PASSWORD_CHANGE_REQUIRED: You must update your temporary password before accessing AfyaConnect data and workflows.',
+      code: 'PASSWORD_CHANGE_REQUIRED',
+    });
+  }
+  next();
+});
+
 // Global Facility-Type Isolation Firewall:
 // Professional Centre staff cannot access Pharmacy-only operational endpoints (inventory, dispensing, POS, pharmacy Rx/patients)
 // unless explicitly assigned to an active PHARMACY facility for that context.

@@ -32,6 +32,15 @@ import {
   verifySignedDocToken,
 } from './utils/documentSecurity.ts';
 import { generateClinicalDocumentPdfBuffer } from './utils/clinicalPdfGenerator.ts';
+import {
+  validatePrescriptionSafety,
+  StructuredMedicationLine,
+  PrescribingPatientContext,
+  PrescribingPractitionerContext,
+  PrescribingEncounterContext,
+  PrescriptionSafetyValidationResult,
+} from './clinical/prescriptionSafetyEngine.ts';
+import { supabaseRepository } from './supabaseRepository.ts';
 
 export const clinicalContinuityRouter = express.Router();
 
@@ -561,6 +570,17 @@ function buildDraftDocumentBundle(params: {
   let linkedRx: ClinicalPrescriptionRecord | undefined;
   let linkedLab: ClinicalLaboratoryRequestRecord | undefined;
   let linkedRef: ClinicalSpecialistReferralRecord | undefined;
+  let rxSafetyMeta:
+    | {
+        patientCtx: PrescribingPatientContext;
+        pracCtx: PrescribingPractitionerContext;
+        encCtx: PrescribingEncounterContext;
+        safetyResult: PrescriptionSafetyValidationResult;
+        patient_instructions?: string;
+        internal_notes?: string;
+        stewardship_override_reason?: string;
+      }
+    | undefined;
   let priority: 'Routine' | 'Urgent' = item.priority === 'Urgent' ? 'Urgent' : 'Routine';
 
   if (docType === 'medication_prescription') {
@@ -568,24 +588,129 @@ function buildDraftDocumentBundle(params: {
     if (meds.length === 0) {
       return { error: 'Medication Prescription requires at least one medication entry.' };
     }
-    const cleanedMeds: ClinicalPrescriptionMedicationEntry[] = [];
-    for (const m of meds) {
-      if (!m.medicine_name || !m.strength || !m.dosage || !m.frequency || !m.duration || !m.quantity) {
-        return { error: 'Each medication requires medicine_name, strength, dosage, frequency, duration, and quantity.' };
-      }
-      cleanedMeds.push({
-        medicine_name: String(m.medicine_name).trim(),
-        strength: String(m.strength).trim(),
-        dosage: String(m.dosage).trim(),
+
+    const resolvedAllergyStatus =
+      item.allergy_status ||
+      (Array.isArray(item.allergies) && item.allergies.length > 0
+        ? 'ALLERGIES_RECORDED'
+        : 'UNVERIFIED');
+
+    const patientCtx: PrescribingPatientContext = {
+      id: appt.customer_id || 'patient-anon',
+      patient_number: cust?.id || appt.customer_id,
+      full_name: item.patient_name || appt.customer_name || cust?.name || 'Patient',
+      phone: item.patient_phone || appt.customer_phone || cust?.phone || '',
+      dob: item.patient_dob || cust?.dob,
+      age_years: item.patient_age !== undefined ? Number(item.patient_age) : undefined,
+      sex: item.patient_sex || cust?.gender,
+      weight_kg: item.patient_weight_kg ? Number(item.patient_weight_kg) : undefined,
+      address: item.patient_address || cust?.physical_address || cust?.town_estate || '',
+      allergy_status: resolvedAllergyStatus,
+      allergies: item.allergies,
+      allergy_verified_at: item.allergy_last_verified_at || item.allergy_verified_at || now,
+      allergy_verified_by: item.allergy_verified_by || prof?.full_name || user.name,
+      is_pregnant: Boolean(item.is_pregnant || item.pregnancy_status === 'pregnant'),
+      is_breastfeeding: Boolean(item.is_breastfeeding),
+      renal_impairment: Boolean(item.renal_impairment),
+      hepatic_impairment: Boolean(item.hepatic_impairment),
+    };
+
+    const pracCtx: PrescribingPractitionerContext = {
+      id: prof?.id || appt.professional_id || user.id,
+      user_id: prof?.user_id || user.id,
+      full_name: prof?.full_name || appt.professional_name || user.name,
+      designation: discipline,
+      qualifications: prof?.qualifications?.join(', ') || discipline,
+      registration_number: prof?.registration_number || appt.professional_reg_number || '',
+      regulator: prof?.licensing_body || 'KMPDC',
+      facility_id: appt.facility_id,
+      facility_name: facility?.name || appt.facility_name || '',
+      facility_license_number: facility?.registration_number || (facility as any)?.license_number || '',
+      facility_phone: facility?.phone || '',
+      facility_email: facility?.email || '',
+      facility_address: facility?.address || '',
+    };
+
+    const consultDate = appt.scheduled_date || appt.created_at || now;
+    const encCtx: PrescribingEncounterContext = {
+      consultation_id: appt.id,
+      appointment_number: appt.appointment_number,
+      consultation_date: consultDate,
+      consultation_time: appt.scheduled_time,
+      issued_at: now,
+      diagnosis_summary: String(item.diagnosis_indication || appt.reason_notes || 'Clinical consultation evaluation').trim(),
+      late_signing_reason: item.late_signing_reason ? String(item.late_signing_reason).trim() : undefined,
+    };
+
+    const structuredMeds: StructuredMedicationLine[] = meds.map((m: any) => {
+      const doseAmount = Number(
+        m.dose_amount || (typeof m.dosage === 'string' ? m.dosage.match(/\d+(\.\d+)?/)?.[0] || 1 : 1)
+      );
+      const durationVal = Number(
+        m.duration_value || (typeof m.duration === 'string' ? m.duration.match(/\d+/)?.[0] || 7 : 7)
+      );
+      const parsedQty =
+        typeof m.quantity === 'number'
+          ? m.quantity
+          : Number(String(m.quantity || '').match(/\d+(\.\d+)?/)?.[0] || 0);
+      return {
+        medicine_name: String(m.medicine_name || '').trim(),
+        brand_name: m.brand_name ? String(m.brand_name).trim() : undefined,
+        strength: String(m.strength || '').trim(),
+        strength_unit: m.strength_unit,
+        dosage_form: String(m.dosage_form || 'Tablet').trim(),
+        dose_amount: doseAmount,
+        dose_unit: String(m.dose_unit || m.dosage_form || 'tablets').trim(),
         route: String(m.route || 'Oral').trim(),
-        frequency: String(m.frequency).trim(),
-        duration: String(m.duration).trim(),
-        quantity: String(m.quantity).trim(),
-        refill_instructions: m.refill_instructions ? String(m.refill_instructions).trim() : undefined,
-        clinical_instructions: m.clinical_instructions ? String(m.clinical_instructions).trim() : undefined,
-        additional_instructions: m.additional_instructions ? String(m.additional_instructions).trim() : undefined,
-      });
+        frequency: String(m.frequency || 'three_times_daily').trim(),
+        timing: m.timing ? String(m.timing).trim() : undefined,
+        duration_value: durationVal,
+        duration_unit: (m.duration_unit || 'days') as any,
+        start_date: m.start_date || encCtx.consultation_date,
+        indication: m.indication ? String(m.indication).trim() : undefined,
+        patient_instructions: m.patient_instructions || m.clinical_instructions || m.additional_instructions,
+        warnings: m.warnings,
+        prn_max_doses_24h: m.prn_max_doses_24h ? Number(m.prn_max_doses_24h) : undefined,
+        prn_max_dose_24h_desc: m.prn_max_dose_24h_desc,
+        substitution_allowed: m.substitution_allowed !== false,
+        quantity: parsedQty,
+        refills_count: m.refills_count ? Number(m.refills_count) : 0,
+        refill_expiry_date: m.refill_expiry_date,
+        refill_instructions: m.refill_instructions,
+      };
+    });
+
+    const safetyResult = validatePrescriptionSafety({
+      patient: patientCtx,
+      practitioner: pracCtx,
+      encounter: encCtx,
+      medications: structuredMeds,
+      general_instructions: item.general_instructions,
+      patient_instructions: item.patient_instructions,
+      internal_notes: item.practitioner_notes,
+      stewardship_override_reason: item.stewardship_override_reason,
+      controlled_drug_pin: item.controlled_drug_pin,
+    });
+
+    if (!safetyResult.valid) {
+      return { error: safetyResult.errors[0] };
     }
+
+    const cleanedMeds: ClinicalPrescriptionMedicationEntry[] = safetyResult.sanitized_medications.map((line) => ({
+      medicine_name: line.medicine_name,
+      strength: line.strength,
+      dosage: line.plain_language_directions || `${line.dose_amount} ${line.dose_unit}`,
+      route: line.route,
+      frequency: line.frequency_label || line.frequency,
+      duration: `${line.duration_value} ${line.duration_unit}`,
+      quantity: String(line.quantity),
+      refill_instructions: line.refills_count
+        ? `${line.refills_count} refill(s) until ${line.refill_expiry_date || 'validity end'}`
+        : 'NONE',
+      clinical_instructions: line.patient_instructions,
+      additional_instructions: line.warnings,
+    }));
+
     detailSummaryTitle = cleanedMeds.map((m) => m.medicine_name).slice(0, 2).join(', ');
     linkedRx = {
       id: `crx-${Date.now()}-${indexOffset}-${crypto.randomBytes(2).toString('hex')}`,
@@ -595,7 +720,7 @@ function buildDraftDocumentBundle(params: {
       consultation_id: appt.id,
       practitioner_id: prof?.id || appt.professional_id,
       facility_id: appt.facility_id,
-      diagnosis_indication: String(item.diagnosis_indication || 'Post-consultation clinical therapy').trim(),
+      diagnosis_indication: String(item.diagnosis_indication || encCtx.diagnosis_summary).trim(),
       general_instructions: item.general_instructions ? String(item.general_instructions).trim() : undefined,
       practitioner_notes: item.practitioner_notes ? String(item.practitioner_notes).trim() : undefined,
       medications: cleanedMeds,
@@ -603,6 +728,17 @@ function buildDraftDocumentBundle(params: {
       audit_metadata: { created_by: user.id },
       created_at: now,
       updated_at: now,
+    };
+    rxSafetyMeta = {
+      patientCtx,
+      pracCtx,
+      encCtx,
+      safetyResult,
+      patient_instructions: item.patient_instructions ? String(item.patient_instructions).trim() : undefined,
+      internal_notes: item.practitioner_notes ? String(item.practitioner_notes).trim() : undefined,
+      stewardship_override_reason: item.stewardship_override_reason
+        ? String(item.stewardship_override_reason).trim()
+        : undefined,
     };
   } else if (docType === 'laboratory_request' || docType === 'imaging_request') {
     const investigations = Array.isArray(item.investigations)
@@ -758,7 +894,7 @@ function buildDraftDocumentBundle(params: {
     referral: linkedRef,
   }).toString('base64');
 
-  return { doc, linkedRx, linkedLab, linkedRef };
+  return { doc, linkedRx, linkedLab, linkedRef, rxSafetyMeta };
 }
 
 function authorizePractitionerForConsultation(
@@ -835,7 +971,7 @@ clinicalContinuityRouter.post('/api/clinical-continuity/consultations/:consultat
   res.json({ success: true, previews });
 });
 
-clinicalContinuityRouter.post('/api/clinical-continuity/consultations/:consultationId/issue', (req: AuthedReq, res: Response) => {
+clinicalContinuityRouter.post('/api/clinical-continuity/consultations/:consultationId/issue', async (req: AuthedReq, res: Response) => {
   const db = ensureContinuityCollections();
   const ctx = authorizePractitionerForConsultation(req, res, db, req.params.consultationId, 'CREATE');
   if (!ctx) return;
@@ -866,12 +1002,22 @@ clinicalContinuityRouter.post('/api/clinical-continuity/consultations/:consultat
   const createdDocs = [];
   const now = new Date().toISOString();
 
+  const insertedDocIds: string[] = [];
+  const insertedRxIds: string[] = [];
+  const insertedLegacyRxIds: string[] = [];
+  const insertedLabIds: string[] = [];
+  const insertedRefIds: string[] = [];
+  const legacyRxBatch: ConsultationPrescriptionPdfRecord[] = [];
+
   for (const b of builtList) {
     db.clinicalDocuments.unshift(b.doc);
-    if (b.linkedRx) {
+    insertedDocIds.push(b.doc.id);
+    if (b.linkedRx && b.rxSafetyMeta) {
       db.clinicalPrescriptions.unshift(b.linkedRx);
+      insertedRxIds.push(b.linkedRx.id);
 
-      // Sync with existing ConsultationPrescriptionPdfRecord for full backwards compatibility
+      const { patientCtx, pracCtx, encCtx, safetyResult, patient_instructions, internal_notes, stewardship_override_reason } = b.rxSafetyMeta;
+      // Full-parity ConsultationPrescriptionPdfRecord (same fields as facilityRouter rxRecord — never stripped)
       const legacyRx: ConsultationPrescriptionPdfRecord = {
         id: b.doc.id,
         prescription_reference: b.doc.document_reference,
@@ -879,32 +1025,91 @@ clinicalContinuityRouter.post('/api/clinical-continuity/consultations/:consultat
         appointment_id: appt.id,
         appointment_number: appt.appointment_number,
         facility_id: appt.facility_id,
-        facility_name: appt.facility_name,
-        facility_phone: b.doc.facility_phone,
-        facility_address: b.doc.facility_address,
-        patient_id: appt.customer_id,
-        patient_name: appt.customer_name,
-        patient_phone: appt.customer_phone,
-        patient_dob: b.doc.patient_dob,
-        practitioner_id: b.doc.practitioner_id,
-        practitioner_name: b.doc.practitioner_name,
-        practitioner_qualifications: b.doc.practitioner_qualifications || b.doc.practitioner_category,
+        facility_name: pracCtx.facility_name,
+        facility_phone: pracCtx.facility_phone,
+        facility_address: pracCtx.facility_address,
+        facility_license_number: pracCtx.facility_license_number,
+        facility_email: pracCtx.facility_email,
+        patient_id: patientCtx.id,
+        patient_number: patientCtx.patient_number,
+        patient_name: patientCtx.full_name,
+        patient_phone: patientCtx.phone,
+        patient_dob: patientCtx.dob,
+        patient_sex: patientCtx.sex,
+        patient_weight_kg: patientCtx.weight_kg,
+        patient_address: patientCtx.address,
+        allergy_status: patientCtx.allergy_status,
+        patient_allergies: patientCtx.allergies,
+        allergy_verified_by: patientCtx.allergy_verified_by,
+        allergy_verified_at: patientCtx.allergy_verified_at,
+        practitioner_id: pracCtx.id,
+        practitioner_name: pracCtx.full_name,
+        practitioner_qualifications: pracCtx.qualifications || b.doc.practitioner_category,
         practitioner_category: b.doc.practitioner_category,
-        practitioner_reg_number: b.doc.practitioner_reg_number,
-        diagnosis_indication: b.linkedRx.diagnosis_indication,
+        practitioner_reg_number: pracCtx.registration_number,
+        practitioner_regulator: pracCtx.regulator,
+        diagnosis_indication: encCtx.diagnosis_summary,
         general_instructions: b.linkedRx.general_instructions,
-        medications: b.linkedRx.medications,
+        patient_instructions,
+        internal_notes,
+        stewardship_override_reason,
+        late_signing_reason: encCtx.late_signing_reason,
+        consultation_date: encCtx.consultation_date,
+        valid_until: safetyResult.calculated_valid_until,
+        medications: safetyResult.sanitized_medications as any,
         practitioner_signature: b.doc.practitioner_signature,
         issued_at: b.doc.issued_at,
         pdf_base64: b.doc.pdf_base64,
         pdf_file_name: b.doc.pdf_file_name,
         status: 'issued',
+        quantity_dispensed_total: 0,
+        dispensing_history: [],
         shared_pharmacy_ids: [],
         fulfilment_request_ids: [],
+        audit_flags: safetyResult.audit_flags,
         created_at: now,
         updated_at: now,
       };
       db.consultationPrescriptions.unshift(legacyRx);
+      insertedLegacyRxIds.push(legacyRx.id);
+      legacyRxBatch.push(legacyRx);
+    }
+    if (b.linkedLab) {
+      db.clinicalLaboratoryRequests.unshift(b.linkedLab);
+      insertedLabIds.push(b.linkedLab.id);
+    }
+    if (b.linkedRef) {
+      db.clinicalSpecialistReferrals.unshift(b.linkedRef);
+      insertedRefIds.push(b.linkedRef.id);
+    }
+  }
+
+  storageManager.saveImmediate();
+
+  // Dual-write all issued prescriptions to Supabase; fail closed before issuing PDF/QR response
+  const mustPersistSupabase = process.env.NODE_ENV === 'production' || supabaseRepository.isConfigured();
+  if (mustPersistSupabase && legacyRxBatch.length > 0) {
+    for (const lrx of legacyRxBatch) {
+      const supaRes = await supabaseRepository.insertConsultationPrescriptionToSupabase(lrx);
+      if (!supaRes.ok) {
+        db.clinicalDocuments = db.clinicalDocuments.filter((d) => !insertedDocIds.includes(d.id));
+        db.clinicalPrescriptions = db.clinicalPrescriptions.filter((r) => !insertedRxIds.includes(r.id));
+        db.consultationPrescriptions = db.consultationPrescriptions.filter((r) => !insertedLegacyRxIds.includes(r.id));
+        db.clinicalLaboratoryRequests = db.clinicalLaboratoryRequests.filter((r) => !insertedLabIds.includes(r.id));
+        db.clinicalSpecialistReferrals = db.clinicalSpecialistReferrals.filter((r) => !insertedRefIds.includes(r.id));
+        storageManager.saveImmediate();
+        return res.status(500).json({
+          error: 'Authoritative database persistence failed. Clinical prescription PDF and QR verification code were not issued.',
+          code: 'PRESCRIPTION_PERSISTENCE_FAILED',
+          prescription_reference: lrx.prescription_reference,
+        });
+      }
+      await supabaseRepository.emitSafetyAuditLogsFromFlags(lrx);
+    }
+  }
+
+  for (const b of builtList) {
+    if (b.linkedRx) {
       appt.prescription_ids = appt.prescription_ids || [];
       appt.prescription_ids.push(b.doc.id);
       appt.prescribed_medications = b.linkedRx.medications.map((m) => ({
@@ -914,8 +1119,6 @@ clinicalContinuityRouter.post('/api/clinical-continuity/consultations/:consultat
         duration: m.duration,
       }));
     }
-    if (b.linkedLab) db.clinicalLaboratoryRequests.unshift(b.linkedLab);
-    if (b.linkedRef) db.clinicalSpecialistReferrals.unshift(b.linkedRef);
 
     // Log clinical issuance audit
     logDocAccess({
@@ -979,7 +1182,7 @@ clinicalContinuityRouter.post('/api/clinical-continuity/consultations/:consultat
 });
 
 // Audited Practitioner Amendment (preserves original immutable document)
-clinicalContinuityRouter.post('/api/clinical-continuity/documents/:docId/amend', (req: AuthedReq, res: Response) => {
+clinicalContinuityRouter.post('/api/clinical-continuity/documents/:docId/amend', async (req: AuthedReq, res: Response) => {
   const user = resolveUser(req);
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
   if (user.role === 'patient' || user.role === 'superadmin') {
@@ -1056,9 +1259,115 @@ clinicalContinuityRouter.post('/api/clinical-continuity/documents/:docId/amend',
   orig.updated_at = now;
 
   db.clinicalDocuments.unshift(built.doc);
-  if (built.linkedRx) db.clinicalPrescriptions.unshift(built.linkedRx);
+  let amendedLegacyRx: ConsultationPrescriptionPdfRecord | undefined;
+  if (built.linkedRx && built.rxSafetyMeta) {
+    db.clinicalPrescriptions.unshift(built.linkedRx);
+    const { patientCtx, pracCtx, encCtx, safetyResult, patient_instructions, internal_notes, stewardship_override_reason } = built.rxSafetyMeta;
+    amendedLegacyRx = {
+      id: built.doc.id,
+      prescription_reference: built.doc.document_reference,
+      verification_code: built.doc.verification_code,
+      appointment_id: appt.id,
+      appointment_number: appt.appointment_number,
+      facility_id: appt.facility_id,
+      facility_name: pracCtx.facility_name,
+      facility_phone: pracCtx.facility_phone,
+      facility_address: pracCtx.facility_address,
+      facility_license_number: pracCtx.facility_license_number,
+      facility_email: pracCtx.facility_email,
+      patient_id: patientCtx.id,
+      patient_number: patientCtx.patient_number,
+      patient_name: patientCtx.full_name,
+      patient_phone: patientCtx.phone,
+      patient_dob: patientCtx.dob,
+      patient_sex: patientCtx.sex,
+      patient_weight_kg: patientCtx.weight_kg,
+      patient_address: patientCtx.address,
+      allergy_status: patientCtx.allergy_status,
+      patient_allergies: patientCtx.allergies,
+      allergy_verified_by: patientCtx.allergy_verified_by,
+      allergy_verified_at: patientCtx.allergy_verified_at,
+      practitioner_id: pracCtx.id,
+      practitioner_name: pracCtx.full_name,
+      practitioner_qualifications: pracCtx.qualifications || built.doc.practitioner_category,
+      practitioner_category: built.doc.practitioner_category,
+      practitioner_reg_number: pracCtx.registration_number,
+      practitioner_regulator: pracCtx.regulator,
+      diagnosis_indication: encCtx.diagnosis_summary,
+      general_instructions: built.linkedRx.general_instructions,
+      patient_instructions,
+      internal_notes,
+      stewardship_override_reason,
+      late_signing_reason: encCtx.late_signing_reason,
+      consultation_date: encCtx.consultation_date,
+      valid_until: safetyResult.calculated_valid_until,
+      medications: safetyResult.sanitized_medications as any,
+      practitioner_signature: built.doc.practitioner_signature,
+      issued_at: built.doc.issued_at,
+      pdf_base64: built.doc.pdf_base64,
+      pdf_file_name: built.doc.pdf_file_name,
+      status: 'issued',
+      quantity_dispensed_total: 0,
+      dispensing_history: [],
+      shared_pharmacy_ids: [],
+      fulfilment_request_ids: [],
+      supersedes_ref: orig.document_reference,
+      audit_flags: safetyResult.audit_flags,
+      created_at: now,
+      updated_at: now,
+    };
+    db.consultationPrescriptions.unshift(amendedLegacyRx);
+  }
   if (built.linkedLab) db.clinicalLaboratoryRequests.unshift(built.linkedLab);
   if (built.linkedRef) db.clinicalSpecialistReferrals.unshift(built.linkedRef);
+
+  const origLegacyRx = db.consultationPrescriptions.find((r) => r.id === orig.id);
+  const prevOrigStatus = origLegacyRx?.status;
+  if (origLegacyRx) {
+    origLegacyRx.status = 'superseded';
+    origLegacyRx.superseded_by_ref = built.doc.document_reference;
+    origLegacyRx.updated_at = now;
+  }
+
+  storageManager.saveImmediate();
+
+  const mustPersistSupabase = process.env.NODE_ENV === 'production' || supabaseRepository.isConfigured();
+  if (mustPersistSupabase && amendedLegacyRx) {
+    const supaRes = await supabaseRepository.insertConsultationPrescriptionToSupabase(amendedLegacyRx);
+    if (!supaRes.ok) {
+      db.clinicalDocuments = db.clinicalDocuments.filter((d) => d.id !== built.doc.id);
+      if (built.linkedRx) db.clinicalPrescriptions = db.clinicalPrescriptions.filter((r) => r.id !== built.linkedRx!.id);
+      db.consultationPrescriptions = db.consultationPrescriptions.filter((r) => r.id !== amendedLegacyRx!.id);
+      delete orig.superseded_by_document_id;
+      if (origLegacyRx && prevOrigStatus) {
+        origLegacyRx.status = prevOrigStatus;
+        delete origLegacyRx.superseded_by_ref;
+      }
+      storageManager.saveImmediate();
+      return res.status(500).json({
+        error: 'Authoritative database persistence failed. Amended prescription PDF and QR code were not issued.',
+        code: 'PRESCRIPTION_PERSISTENCE_FAILED',
+        prescription_reference: amendedLegacyRx.prescription_reference,
+      });
+    }
+    await supabaseRepository.updateConsultationPrescriptionInSupabase(orig.id, {
+      prescription_reference: orig.document_reference,
+      status: 'superseded',
+      superseded_by_ref: built.doc.document_reference,
+      updated_at: now,
+    });
+    await supabaseRepository.insertPrescriptionSafetyAuditLog({
+      prescription_id: orig.id,
+      prescription_reference: orig.document_reference,
+      facility_id: orig.facility_id,
+      prescriber_id: user.id,
+      prescriber_name: user.name,
+      event_type: 'PRESCRIPTION_SUPERSEDED',
+      reason,
+      metadata: { superseded_by_ref: built.doc.document_reference, new_version: nextVersion },
+    });
+    await supabaseRepository.emitSafetyAuditLogsFromFlags(amendedLegacyRx);
+  }
 
   logDocAccess({
     db,

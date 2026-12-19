@@ -87,6 +87,19 @@ import {
   verifySignedDocToken,
 } from './utils/documentSecurity.ts';
 import { dispatchNotification, syncNotificationLifecycle } from './notifications/notificationEngine.ts';
+import {
+  validatePrescriptionSafety,
+  validateDispensingEligibility,
+  calculateAge,
+  numberToWords,
+  formatPlainLanguageDirections,
+  calculateMedicationQuantity,
+  StructuredMedicationLine,
+  PrescribingPatientContext,
+  PrescribingPractitionerContext,
+  PrescribingEncounterContext,
+  getPublicAppUrl,
+} from './clinical/prescriptionSafetyEngine.ts';
 
 function resolveLinkedPractitionerUserId(db: DatabaseState, facilityId: string, prof?: ProfessionalProfile): string | undefined {
   if (!prof) return undefined;
@@ -2012,6 +2025,8 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
     ? credentials
     : credentials.filter((c) => myProfRecord && c.professional_id === myProfRecord.id);
 
+  const isRestrictedSupportRole = ['receptionist', 'intake_officer', 'assistant'].includes(context.role_code);
+
   res.json({
     facility,
     rbac_context: {
@@ -2020,28 +2035,30 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
       can_view_clinical_notes: context.can_view_clinical_notes,
       permissions: context.permissions,
     },
-    organisation_governance: {
-      facility_code: facility.pharmacy_code,
-      subscription_plan: facility.subscription_plan,
-      status: facility.status,
-      administrator: {
-        name: facility.administrator_name || adminAccount?.name || facility.superintendent_name || 'Facility Administrator',
-        email: facility.administrator_email || adminAccount?.email || facility.email,
-        phone: facility.administrator_phone || adminAccount?.phone || facility.phone,
-        user_id: adminAccount?.id,
-      },
-      clinical_director: {
-        name: facility.clinical_director_name || cdProf?.full_name || facility.superintendent_name,
-        reg_number: facility.clinical_director_reg_number || cdProf?.registration_number || facility.superintendent_reg_number,
-        licensing_body: facility.clinical_director_licensing_body || cdProf?.licensing_body || facility.licensing_body,
-        category_id: facility.clinical_director_category_id || cdProf?.category_id || facility.primary_category_id,
-        email: facility.clinical_director_email || cdAccount?.email || cdProf?.email,
-        phone: facility.clinical_director_phone || cdAccount?.phone || cdProf?.phone,
-        user_id: facility.clinical_director_user_id || cdAccount?.id || cdProf?.user_id,
-        professional_id: cdProf?.id,
-      },
-      staff_accounts_count: roster.summary.linked_auth_accounts,
-    },
+    organisation_governance: isRestrictedSupportRole
+      ? { restricted: true, message: 'Organisation governance is restricted to facility administration.' }
+      : {
+          facility_code: facility.pharmacy_code,
+          subscription_plan: facility.subscription_plan,
+          status: facility.status,
+          administrator: {
+            name: facility.administrator_name || adminAccount?.name || facility.superintendent_name || 'Facility Administrator',
+            email: facility.administrator_email || adminAccount?.email || facility.email,
+            phone: facility.administrator_phone || adminAccount?.phone || facility.phone,
+            user_id: adminAccount?.id,
+          },
+          clinical_director: {
+            name: facility.clinical_director_name || cdProf?.full_name || facility.superintendent_name,
+            reg_number: facility.clinical_director_reg_number || cdProf?.registration_number || facility.superintendent_reg_number,
+            licensing_body: facility.clinical_director_licensing_body || cdProf?.licensing_body || facility.licensing_body,
+            category_id: facility.clinical_director_category_id || cdProf?.category_id || facility.primary_category_id,
+            email: facility.clinical_director_email || cdAccount?.email || cdProf?.email,
+            phone: facility.clinical_director_phone || cdAccount?.phone || cdProf?.phone,
+            user_id: facility.clinical_director_user_id || cdAccount?.id || cdProf?.user_id,
+            professional_id: cdProf?.id,
+          },
+          staff_accounts_count: roster.summary.linked_auth_accounts,
+        },
     staff_linkage_summary: roster.summary,
     staff_accounts: staffAccounts,
     consultation_config: { ...defaultConsultationConfig(), ...(facility.consultation_config || {}) },
@@ -2070,10 +2087,8 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
     availability,
     appointments,
     customers: Array.from(uniqueCustomers.values()),
-    subscription: isNonPharmacyFacility(facility) ? professionalSubscriptionEngine.getSubscription(facilityId) : undefined,
-    subscription_entitlements: isNonPharmacyFacility(facility)
-      ? professionalSubscriptionEngine.getEntitlements(facilityId)
-      : undefined,
+    subscription: isRestrictedSupportRole || !isNonPharmacyFacility(facility) ? undefined : professionalSubscriptionEngine.getSubscription(facilityId),
+    subscription_entitlements: isRestrictedSupportRole || !isNonPharmacyFacility(facility) ? undefined : professionalSubscriptionEngine.getEntitlements(facilityId),
     stats: {
       total_professionals: professionals.length,
       verified_professionals: professionals.filter((p) => p.verification_status === 'verified').length,
@@ -2084,9 +2099,11 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
       ).length,
       completed_consultations: appointments.filter((a) => a.status === 'completed').length,
       follow_ups_scheduled: appointments.filter((a) => Boolean(a.follow_up_date)).length,
-      consultation_revenue_kes: rawAppointments
-        .filter((a) => a.payment_status === 'paid' || a.payment_status === 'corporate_billed' || a.payment_status === 'partial_paid')
-        .reduce((s, a) => s + a.fee_kes, 0),
+      consultation_revenue_kes: isRestrictedSupportRole
+        ? 0
+        : rawAppointments
+            .filter((a) => a.payment_status === 'paid' || a.payment_status === 'corporate_billed' || a.payment_status === 'partial_paid')
+            .reduce((s, a) => s + a.fee_kes, 0),
       active_corporate_clients: corporateClients.filter((c) => c.status === 'active').length,
     },
   });
@@ -4933,7 +4950,7 @@ facilityRouter.put('/api/consultations/appointments/:id/video-link', (req: Authe
 });
 
 // Digital Prescriptions & PDF Generation inside Consultation (Module 3.1 – 3.3)
-facilityRouter.post('/api/consultations/appointments/:id/prescriptions', (req: AuthedReq, res: Response) => {
+facilityRouter.post('/api/consultations/appointments/:id/prescriptions', async (req: AuthedReq, res: Response) => {
   const user = resolveRequestUser(req);
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
 
@@ -4982,81 +4999,245 @@ facilityRouter.post('/api/consultations/appointments/:id/prescriptions', (req: A
     });
   }
 
-  const { diagnosis_indication, general_instructions, medications, practitioner_signature } = req.body || {};
-  if (!Array.isArray(medications) || medications.length === 0) {
-    return res.status(400).json({ error: 'At least one complete medication entry is required.' });
-  }
+  const { diagnosis_indication, general_instructions, patient_instructions, internal_notes, medications, practitioner_signature, stewardship_override_reason, late_signing_reason } = req.body || {};
 
-  const cleanedMeds: ConsultationPrescriptionItem[] = [];
-  for (const m of medications) {
-    if (!m.medicine_name || !m.strength || !m.dosage || !m.frequency || !m.duration || !m.quantity) {
-      return res.status(400).json({
-        error: 'Each medication entry must include medicine_name, strength, dosage, frequency, duration, and quantity.',
+  // Idempotency & Resuming Check: Prevent duplicate prescription on resume / double-click
+  const idempotencyKey = (req.headers['idempotency-key'] as string) || req.body?.idempotency_key;
+  if ((appt.prescription_ids || []).length > 0 && (req.body.resume_existing || req.body.is_resume || idempotencyKey)) {
+    const existingId = appt.prescription_ids![0];
+    const existing = db.consultationPrescriptions.find((r) => r.id === existingId);
+    if (existing) {
+      const signedTok = createSignedDocToken({ docType: 'prescription_pdf', docId: existing.id, userId: user.id });
+      return res.status(200).json({
+        success: true,
+        is_resumed: true,
+        prescription: {
+          ...existing,
+          pdf_base64: undefined,
+          signed_pdf_url: `/api/documents/signed/${signedTok}`,
+          signed_download_url: `/api/documents/signed/${signedTok}?download=1`,
+        },
+        pdf_download_url: `/api/consultations/prescriptions/${existing.id}/pdf`,
       });
     }
-    cleanedMeds.push({
-      medicine_name: String(m.medicine_name).trim(),
-      strength: String(m.strength).trim(),
-      dosage: String(m.dosage).trim(),
-      route: String(m.route || 'Oral').trim(),
-      frequency: String(m.frequency).trim(),
-      duration: String(m.duration).trim(),
-      quantity: String(m.quantity).trim(),
-      refill_instructions: m.refill_instructions ? String(m.refill_instructions).trim() : undefined,
-      additional_instructions: m.additional_instructions ? String(m.additional_instructions).trim() : undefined,
-    });
   }
 
   const facility = db.pharmacies.find((f) => f.id === appt.facility_id);
   const cust = db.customerProfiles?.find((c) => c.id === appt.customer_id);
+  const centrePatient = (((db as any).centrePatients || []) as any[]).find(
+    (p: any) => p.facility_id === appt.facility_id && (p.customer_id === appt.customer_id || p.id === appt.customer_id || p.linked_appointment_id === appt.id)
+  );
+
   const now = new Date().toISOString();
+
+  // Resolve allergy status strictly from request or patient medical record
+  let resolvedAllergyStatus = req.body.allergy_status;
+  if (!resolvedAllergyStatus) {
+    if (Array.isArray(req.body.allergies) && req.body.allergies.length > 0) {
+      resolvedAllergyStatus = 'ALLERGIES_RECORDED';
+    } else if (Array.isArray(cust?.allergies) && cust!.allergies.length > 0) {
+      resolvedAllergyStatus = 'ALLERGIES_RECORDED';
+    } else if (centrePatient?.patient_reported_medical_info?.known_allergies) {
+      resolvedAllergyStatus = 'ALLERGIES_RECORDED';
+    } else {
+      resolvedAllergyStatus = 'UNVERIFIED';
+    }
+  }
+
+  const resolvedAllergies = Array.isArray(req.body.allergies)
+    ? req.body.allergies
+    : cust?.allergies?.map((a: string) => ({ allergen: a, reaction: 'Documented Allergy', severity: 'severe' as const })) ||
+      (centrePatient?.patient_reported_medical_info?.known_allergies
+        ? [{ allergen: centrePatient.patient_reported_medical_info.known_allergies, reaction: 'Patient Reported', severity: 'moderate' as const }]
+        : []);
+
+  const patientCtx: PrescribingPatientContext = {
+    id: appt.customer_id,
+    patient_number: centrePatient?.patient_number || cust?.id || appt.customer_id,
+    full_name: req.body.patient_name || appt.customer_name || cust?.name || centrePatient?.full_name || '',
+    dob: req.body.patient_dob || cust?.dob || centrePatient?.date_of_birth,
+    sex: req.body.patient_sex || cust?.gender || centrePatient?.gender,
+    weight_kg: req.body.patient_weight_kg ? Number(req.body.patient_weight_kg) : (centrePatient?.intake_vitals?.weight_kg || undefined),
+    phone: req.body.patient_phone || appt.customer_phone || cust?.phone || centrePatient?.phone || '',
+    address: req.body.patient_address || cust?.physical_address || cust?.town_estate || centrePatient?.residential_location || centrePatient?.sub_county_or_town || '',
+    allergy_status: resolvedAllergyStatus,
+    allergies: resolvedAllergies,
+    allergy_verified_by: req.body.allergy_verified_by || prof?.full_name || user.name,
+    allergy_verified_at: req.body.allergy_verified_at || now,
+    is_pregnant: Boolean(req.body.is_pregnant),
+    is_breastfeeding: Boolean(req.body.is_breastfeeding),
+    renal_impairment: Boolean(req.body.renal_impairment),
+    hepatic_impairment: Boolean(req.body.hepatic_impairment),
+  };
+
+  const pracCtx: PrescribingPractitionerContext = {
+    id: prof?.id || appt.professional_id,
+    user_id: prof?.user_id || user.id,
+    full_name: prof?.full_name || appt.professional_name || user.name,
+    designation: prof?.category_name || discipline,
+    qualifications: prof?.qualifications?.join(', ') || discipline,
+    registration_number: prof?.registration_number || appt.professional_reg_number || '',
+    regulator: prof?.licensing_body || 'KMPDC',
+    facility_id: appt.facility_id,
+    facility_name: facility?.name || appt.facility_name || '',
+    facility_license_number: facility?.registration_number || (facility as any)?.license_number || '',
+    facility_phone: facility?.phone || '',
+    facility_email: facility?.email || '',
+    facility_address: facility?.address || '',
+  };
+
+  const encCtx: PrescribingEncounterContext = {
+    consultation_id: appt.id,
+    appointment_number: appt.appointment_number,
+    consultation_date: appt.scheduled_date || appt.created_at.slice(0, 10),
+    consultation_time: appt.scheduled_time,
+    issued_at: now,
+    diagnosis_summary: String(diagnosis_indication || appt.reason_notes || 'Clinical consultation evaluation').trim(),
+    late_signing_reason: late_signing_reason ? String(late_signing_reason).trim() : undefined,
+  };
+
+  const rawMeds = Array.isArray(medications) ? medications : [];
+  const structuredMeds: StructuredMedicationLine[] = rawMeds.map((m: any) => {
+    const doseAmount = Number(
+      m.dose_amount || (typeof m.dosage === 'string' ? m.dosage.match(/\d+/)?.[0] || 1 : 1)
+    );
+    const durationVal = Number(
+      m.duration_value || (typeof m.duration === 'string' ? m.duration.match(/\d+/)?.[0] || 7 : 7)
+    );
+    return {
+      medicine_name: String(m.medicine_name || '').trim(),
+      brand_name: m.brand_name ? String(m.brand_name).trim() : undefined,
+      strength: String(m.strength || '').trim(),
+      strength_unit: m.strength_unit,
+      dosage_form: String(m.dosage_form || 'Tablet').trim(),
+      dose_amount: doseAmount,
+      dose_unit: String(m.dose_unit || m.dosage_form || 'tablets').trim(),
+      route: String(m.route || 'Oral').trim(),
+      frequency: String(m.frequency || 'three_times_daily').trim(),
+      timing: m.timing ? String(m.timing).trim() : undefined,
+      duration_value: durationVal,
+      duration_unit: (m.duration_unit || 'days') as any,
+      start_date: m.start_date || encCtx.consultation_date,
+      indication: m.indication ? String(m.indication).trim() : undefined,
+      patient_instructions: m.patient_instructions || m.additional_instructions,
+      warnings: m.warnings,
+      prn_max_doses_24h: m.prn_max_doses_24h ? Number(m.prn_max_doses_24h) : undefined,
+      prn_max_dose_24h_desc: m.prn_max_dose_24h_desc,
+      substitution_allowed: m.substitution_allowed !== false,
+      quantity: Number(m.quantity || 0),
+      refills_count: m.refills_count ? Number(m.refills_count) : 0,
+      refill_expiry_date: m.refill_expiry_date,
+      refill_instructions: m.refill_instructions,
+    };
+  });
+
+  const safetyResult = validatePrescriptionSafety({
+    patient: patientCtx,
+    practitioner: pracCtx,
+    encounter: encCtx,
+    medications: structuredMeds,
+    general_instructions,
+    patient_instructions,
+    internal_notes,
+    stewardship_override_reason,
+    controlled_drug_pin: req.body.controlled_drug_pin,
+  });
+
+  if (!safetyResult.valid) {
+    return res.status(400).json({
+      error: safetyResult.errors[0],
+      errors: safetyResult.errors,
+      blocked_codes: safetyResult.blocked_codes,
+      warnings: safetyResult.warnings,
+    });
+  }
+
   const rxId = `rxpdf-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
   const rxRef = `RX-${new Date().getFullYear()}-${String(db.consultationPrescriptions.length + 101).padStart(4, '0')}`;
-  const verifyCode = `AFYA-RX-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const verifyCode = `AFYA-RX-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
-  const rxRecord: ConsultationPrescriptionPdfRecord = {
+  const rxRecord: ConsultationPrescriptionPdfRecord & any = {
     id: rxId,
     prescription_reference: rxRef,
     verification_code: verifyCode,
     appointment_id: appt.id,
     appointment_number: appt.appointment_number,
     facility_id: appt.facility_id,
-    facility_name: appt.facility_name,
-    facility_phone: facility?.phone,
-    facility_address: facility?.address,
-    patient_id: appt.customer_id,
-    patient_name: appt.customer_name,
-    patient_phone: appt.customer_phone,
-    patient_dob: cust?.dob,
-    practitioner_id: prof?.id || appt.professional_id,
-    practitioner_name: prof?.full_name || appt.professional_name,
-    practitioner_qualifications: prof?.qualifications?.join(', ') || discipline,
-    practitioner_category: discipline,
-    practitioner_reg_number: prof?.registration_number || appt.professional_reg_number,
-    diagnosis_indication: String(diagnosis_indication || 'Clinical consultation evaluation').trim(),
+    facility_name: pracCtx.facility_name,
+    facility_phone: pracCtx.facility_phone,
+    facility_address: pracCtx.facility_address,
+    facility_license_number: pracCtx.facility_license_number,
+    facility_email: pracCtx.facility_email,
+    patient_id: patientCtx.id,
+    patient_number: patientCtx.patient_number,
+    patient_name: patientCtx.full_name,
+    patient_phone: patientCtx.phone,
+    patient_dob: patientCtx.dob,
+    patient_sex: patientCtx.sex,
+    patient_weight_kg: patientCtx.weight_kg,
+    patient_address: patientCtx.address,
+    allergy_status: patientCtx.allergy_status,
+    patient_allergies: patientCtx.allergies,
+    allergy_verified_by: patientCtx.allergy_verified_by,
+    allergy_verified_at: patientCtx.allergy_verified_at,
+    practitioner_id: pracCtx.id,
+    practitioner_name: pracCtx.full_name,
+    practitioner_qualifications: pracCtx.qualifications,
+    practitioner_category: pracCtx.designation,
+    practitioner_reg_number: pracCtx.registration_number,
+    practitioner_regulator: pracCtx.regulator,
+    diagnosis_indication: encCtx.diagnosis_summary,
     general_instructions: general_instructions ? String(general_instructions).trim() : undefined,
-    medications: cleanedMeds,
-    practitioner_signature: String(practitioner_signature || `${prof?.full_name || user.name} (Reg: ${prof?.registration_number || appt.professional_reg_number})`),
+    patient_instructions: patient_instructions ? String(patient_instructions).trim() : undefined,
+    internal_notes: internal_notes ? String(internal_notes).trim() : undefined,
+    stewardship_override_reason: stewardship_override_reason ? String(stewardship_override_reason).trim() : undefined,
+    late_signing_reason: encCtx.late_signing_reason,
+    valid_until: safetyResult.calculated_valid_until,
+    consultation_date: encCtx.consultation_date,
+    medications: safetyResult.sanitized_medications,
+    practitioner_signature: String(practitioner_signature || `${pracCtx.full_name} (Reg: ${pracCtx.registration_number})`),
     issued_at: now,
     pdf_base64: '',
-    pdf_file_name: `${rxRef}_${appt.customer_name.replace(/[^a-zA-Z0-9]+/g, '_')}.pdf`,
+    pdf_file_name: `${rxRef}_${patientCtx.full_name.replace(/[^a-zA-Z0-9]+/g, '_')}.pdf`,
     status: 'issued',
+    quantity_dispensed_total: 0,
+    dispensing_history: [],
     shared_pharmacy_ids: [],
     fulfilment_request_ids: [],
+    audit_flags: safetyResult.audit_flags,
     created_at: now,
     updated_at: now,
   };
 
-  rxRecord.pdf_base64 = generatePrescriptionPdfBuffer(rxRecord).toString('base64');
+  // Dual-write phase: write local JSON first, then persist to Supabase (fail closed before issuing PDF/QR).
   db.consultationPrescriptions.unshift(rxRecord);
+  storageManager.saveImmediate();
+
+  const mustPersistSupabase = process.env.NODE_ENV === 'production' || supabaseRepository.isConfigured();
+  if (mustPersistSupabase) {
+    const supaRes = await supabaseRepository.insertConsultationPrescriptionToSupabase(rxRecord);
+    if (!supaRes.ok) {
+      db.consultationPrescriptions = db.consultationPrescriptions.filter((r) => r.id !== rxRecord.id);
+      storageManager.saveImmediate();
+      return res.status(500).json({
+        error: 'Authoritative database persistence failed. Digital prescription PDF and QR verification code were not issued.',
+        code: 'PRESCRIPTION_PERSISTENCE_FAILED',
+        prescription_reference: rxRecord.prescription_reference,
+      });
+    }
+    await supabaseRepository.emitSafetyAuditLogsFromFlags(rxRecord);
+  }
+
+  // Generate PDF only after authoritative persistence succeeds
+  rxRecord.pdf_base64 = generatePrescriptionPdfBuffer(rxRecord).toString('base64');
 
   appt.prescription_ids = appt.prescription_ids || [];
   appt.prescription_ids.push(rxRecord.id);
-  appt.prescribed_medications = cleanedMeds.map((m) => ({
+  appt.prescribed_medications = safetyResult.sanitized_medications.map((m) => ({
     name: `${m.medicine_name} ${m.strength}`,
-    dosage: m.dosage,
+    dosage: `${m.dose_amount} ${m.dose_unit}`,
     frequency: m.frequency,
-    duration: m.duration,
+    duration: `${m.duration_value} ${m.duration_unit}`,
   }));
   appt.updated_at = now;
 
@@ -5071,7 +5252,7 @@ facilityRouter.post('/api/consultations/appointments/:id/prescriptions', (req: A
     customer_id: appt.customer_id,
     category: 'prescription',
     title: `Digital Prescription Issued (${rxRef})`,
-    message: `${rxRecord.practitioner_name} issued prescription ${rxRef} (Verification Code: ${verifyCode}). View, download PDF, or share with a pharmacy under My Prescriptions.`,
+    message: `${rxRecord.practitioner_name} issued prescription ${rxRef} (Verification Code: ${verifyCode}). Verified digital copy with QR security is ready in My Prescriptions.`,
     timestamp: now,
     read: false,
     reference_id: rxRecord.id,
@@ -5088,6 +5269,266 @@ facilityRouter.post('/api/consultations/appointments/:id/prescriptions', (req: A
       signed_download_url: `/api/documents/signed/${signedTok}?download=1`,
     },
     pdf_download_url: `/api/consultations/prescriptions/${rxRecord.id}/pdf`,
+  });
+});
+
+// Pharmacy Dispensing Endpoint for Consultation Prescriptions
+facilityRouter.post('/api/consultations/prescriptions/:rxId/dispense', async (req: AuthedReq, res: Response) => {
+  const user = resolveRequestUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+
+  const allowedRoles = ['pharmacist', 'pharmTech', 'admin', 'superadmin', 'professional'];
+  if (!allowedRoles.includes(user.role)) {
+    return res.status(403).json({ error: 'Only licensed pharmacy practitioners may dispense medication.' });
+  }
+
+  const db = ensureFacilityCollections();
+  const rx = db.consultationPrescriptions.find((r) => r.id === req.params.rxId || r.prescription_reference === req.params.rxId);
+  if (!rx) return res.status(404).json({ error: 'Digital prescription not found.' });
+
+  const { quantity_dispensed, batch_number, expiry_date, notes, pharmacist_name, pharmacist_reg_number } = req.body || {};
+
+  const eligibility = validateDispensingEligibility(rx, {
+    quantity_dispensed: Number(quantity_dispensed),
+    batch_number,
+    expiry_date,
+    pharmacist_name: pharmacist_name || user.name,
+    pharmacist_reg_number: pharmacist_reg_number || (user as any).registration_number,
+  });
+
+  if (!eligibility.allowed) {
+    return res.status(400).json({ error: eligibility.error });
+  }
+
+  const now = new Date().toISOString();
+  const qtyNum = Number(quantity_dispensed);
+  rx.quantity_dispensed_total = (Number(rx.quantity_dispensed_total) || 0) + qtyNum;
+
+  const dispRec = {
+    id: `disp-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    prescription_id: rx.id,
+    prescription_reference: rx.prescription_reference,
+    dispensing_pharmacy_id: user.pharmacy_id || rx.facility_id,
+    dispensed_by_id: user.id,
+    dispensed_by_name: pharmacist_name || user.name,
+    dispensed_by_reg_number: pharmacist_reg_number || (user as any).registration_number || '',
+    quantity_dispensed: qtyNum,
+    remaining_balance: eligibility.remainingBalance,
+    batch_number: String(batch_number || 'BATCH-STD-01').trim(),
+    expiry_date: expiry_date || '2028-12-31',
+    dispensing_date: now,
+    notes: notes ? String(notes).trim() : undefined,
+  };
+
+  rx.dispensing_history = rx.dispensing_history || [];
+  rx.dispensing_history.push(dispRec);
+
+  if (eligibility.remainingBalance === 0) {
+    rx.status = 'dispensed';
+  } else {
+    rx.status = 'partially_dispensed';
+  }
+  rx.updated_at = now;
+
+  // Add to db.dispensingRecords
+  db.dispensingRecords = db.dispensingRecords || [];
+  db.dispensingRecords.push({
+    id: dispRec.id,
+    pharmacy_id: dispRec.dispensing_pharmacy_id,
+    prescription_id: rx.id,
+    patient_id: rx.patient_id,
+    patient_name: rx.patient_name,
+    dispensed_by_id: user.id,
+    dispensed_by_name: dispRec.dispensed_by_name,
+    medication_id: rx.medications?.[0]?.medicine_name || 'Rx Medicine',
+    medicine_name: rx.medications?.[0]?.medicine_name || 'Rx Medicine',
+    strength: rx.medications?.[0]?.strength || '',
+    form: rx.medications?.[0]?.dosage_form || 'Tablet',
+    quantity_prescribed: Number(rx.medications?.[0]?.quantity) || qtyNum,
+    quantity_dispensed: qtyNum,
+    batch_number: dispRec.batch_number,
+    expiry_date: dispRec.expiry_date,
+    dispensing_date: now,
+    next_refill_date: '',
+    notes: dispRec.notes,
+  });
+
+  rx.pdf_base64 = generatePrescriptionPdfBuffer(rx).toString('base64');
+  storageManager.saveImmediate();
+
+  if (supabaseRepository.isConfigured()) {
+    await supabaseRepository.updateConsultationPrescriptionInSupabase(rx.id, {
+      prescription_reference: rx.prescription_reference,
+      status: rx.status,
+      quantity_dispensed_total: rx.quantity_dispensed_total,
+      dispensing_history: rx.dispensing_history,
+      updated_at: now,
+    });
+    await supabaseRepository.insertPrescriptionDispensingEvent({
+      prescription_id: rx.id,
+      prescription_reference: rx.prescription_reference,
+      facility_id: dispRec.dispensing_pharmacy_id,
+      dispensed_by_user_id: user.id,
+      dispensed_by_name: dispRec.dispensed_by_name,
+      pharmacist_reg_number: dispRec.dispensed_by_reg_number || undefined,
+      medication_name: rx.medications?.[0]?.medicine_name || 'Rx Medicine',
+      quantity_dispensed: qtyNum,
+      remaining_balance: Number(eligibility.remainingBalance ?? 0),
+      batch_number: dispRec.batch_number,
+      expiry_date: dispRec.expiry_date,
+      notes: dispRec.notes,
+    });
+  }
+
+  res.json({
+    success: true,
+    prescription_status: rx.status,
+    remaining_balance: eligibility.remainingBalance,
+    dispensing_record: dispRec,
+    message: `Dispensed ${qtyNum} units. Prescription status: ${rx.status}. Remaining balance: ${eligibility.remainingBalance}.`,
+  });
+});
+
+// Prescription Cancellation Endpoint (Requires Reason, Generates CANCELLED Watermark)
+facilityRouter.post('/api/consultations/prescriptions/:rxId/cancel', async (req: AuthedReq, res: Response) => {
+  const user = resolveRequestUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+
+  const db = ensureFacilityCollections();
+  const rx = db.consultationPrescriptions.find((r) => r.id === req.params.rxId || r.prescription_reference === req.params.rxId);
+  if (!rx) return res.status(404).json({ error: 'Digital prescription not found.' });
+
+  const { cancellation_reason } = req.body || {};
+  if (!cancellation_reason || String(cancellation_reason).trim().length < 5) {
+    return res.status(400).json({ error: 'A valid cancellation reason (min 5 characters) is mandatory.' });
+  }
+
+  const now = new Date().toISOString();
+  rx.status = 'cancelled';
+  rx.cancellation_reason = String(cancellation_reason).trim();
+  rx.cancelled_by = user.name;
+  rx.cancelled_at = now;
+  rx.updated_at = now;
+
+  rx.pdf_base64 = generatePrescriptionPdfBuffer(rx).toString('base64');
+  storageManager.saveImmediate();
+
+  if (supabaseRepository.isConfigured()) {
+    await supabaseRepository.updateConsultationPrescriptionInSupabase(rx.id, {
+      prescription_reference: rx.prescription_reference,
+      status: rx.status,
+      cancellation_reason: rx.cancellation_reason,
+      cancelled_by: rx.cancelled_by,
+      cancelled_at: rx.cancelled_at,
+      updated_at: now,
+    });
+    await supabaseRepository.insertPrescriptionSafetyAuditLog({
+      prescription_id: rx.id,
+      prescription_reference: rx.prescription_reference,
+      facility_id: rx.facility_id,
+      prescriber_id: user.id,
+      prescriber_name: user.name,
+      event_type: 'PRESCRIPTION_CANCELLED',
+      reason: rx.cancellation_reason,
+      metadata: { cancelled_at: now },
+    });
+  }
+
+  res.json({
+    success: true,
+    prescription_status: 'cancelled',
+    cancellation_reason: rx.cancellation_reason,
+    message: `Prescription ${rx.prescription_reference} cancelled successfully.`,
+  });
+});
+
+// Public Rate-Limited Prescription & Clinical Document Authenticity Verification
+facilityRouter.get('/api/prescriptions/verify/:code', async (req: Request, res: Response) => {
+  const codeParam = String(req.params.code || '').trim();
+  if (!codeParam) {
+    return res.status(400).json({ verified: false, error: 'Verification code or document reference is required.' });
+  }
+
+  // Query Supabase first by verification_code OR prescription_reference OR id
+  const supaLookup = await supabaseRepository.getConsultationPrescriptionByCodeFromSupabase(codeParam);
+  if (!supaLookup.ok) {
+    return res.status(503).json({
+      verified: false,
+      error: 'Verification service is temporarily unavailable. Please try again shortly.',
+    });
+  }
+
+  let rx = supaLookup.found ? supaLookup.record : undefined;
+  let cdoc: any = undefined;
+
+  // Fallback to local JSON only if Supabase returned not-found
+  if (!rx) {
+    const db = ensureFacilityCollections();
+    const upperCode = codeParam.toUpperCase();
+    rx = db.consultationPrescriptions.find(
+      (r) =>
+        r.verification_code.toUpperCase() === upperCode ||
+        r.prescription_reference.toUpperCase() === upperCode ||
+        r.id.toUpperCase() === upperCode
+    );
+
+    if (!rx) {
+      cdoc = (db.clinicalDocuments || []).find(
+        (d) =>
+          d.verification_code.toUpperCase() === upperCode ||
+          d.document_reference.toUpperCase() === upperCode ||
+          d.id.toUpperCase() === upperCode
+      );
+    }
+  }
+
+  if (!rx && !cdoc) {
+    return res.status(404).json({
+      verified: false,
+      error: 'No authentic AfyaConnect digital prescription or clinical document matches this verification code.',
+    });
+  }
+
+  const docRef = rx ? rx.prescription_reference : cdoc!.document_reference;
+  const verCode = rx ? rx.verification_code : cdoc!.verification_code;
+  const status = rx ? rx.status : cdoc!.status;
+  const isCancelled = String(status).toLowerCase() === 'cancelled';
+  const issuedAt = rx ? rx.issued_at : cdoc!.issued_at;
+  const validUntil = rx ? (rx.valid_until || rx.expires_at) : cdoc!.expires_at;
+
+  let isExpired = false;
+  if (validUntil) {
+    const expDate = new Date(validUntil);
+    if (!isNaN(expDate.getTime()) && expDate.getTime() < Date.now()) {
+      isExpired = true;
+    }
+  }
+
+  // Mask patient name for public privacy protection (e.g. John Doe -> J*** D***)
+  const rawPatientName = rx ? rx.patient_name : cdoc!.patient_name;
+  const maskedPatientName = String(rawPatientName || 'Patient')
+    .split(' ')
+    .map((part) => (part.length > 1 ? `${part[0]}${'*'.repeat(Math.max(part.length - 1, 2))}` : part))
+    .join(' ');
+
+  // Public safe summary: ZERO diagnosis, ZERO medications, ZERO patient phone or address!
+  res.json({
+    verified: true,
+    document_reference: docRef,
+    verification_code: verCode,
+    document_type: rx ? 'Digital Prescription' : cdoc!.document_type,
+    status: isCancelled ? 'CANCELLED' : isExpired ? 'EXPIRED' : status.toUpperCase(),
+    validity_status: isCancelled ? 'Cancelled by Prescriber' : isExpired ? 'Validity Expired' : 'Authentic & Valid',
+    facility_name: rx ? rx.facility_name : cdoc!.facility_name,
+    facility_license_number: rx?.facility_license_number || cdoc?.facility_license_number || null,
+    prescriber_name: rx ? rx.practitioner_name : cdoc!.practitioner_name,
+    prescriber_reg_number: rx ? rx.practitioner_reg_number : cdoc!.practitioner_reg_number,
+    issued_at: issuedAt,
+    valid_until: validUntil,
+    is_expired: isExpired,
+    is_cancelled: isCancelled,
+    patient_name_masked: maskedPatientName,
+    privacy_shield: 'Patient clinical diagnosis, medications, and contact numbers are shielded in compliance with Kenya Data Protection Act 2019.',
   });
 });
 

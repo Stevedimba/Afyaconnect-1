@@ -13,7 +13,6 @@ COPY package.json package-lock.json ./
 RUN npm install --legacy-peer-deps --no-audit --no-fund --loglevel=error
 
 COPY . .
-RUN mkdir -p /app/seed_data && cp -r /app/data/* /app/seed_data/
 RUN npm run build
 
 ENV NODE_ENV=production

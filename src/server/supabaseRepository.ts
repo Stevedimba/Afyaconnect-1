@@ -8,7 +8,7 @@
  */
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import type { CourierProfile, CustomerOrder, DeliveryTask, InventoryItem, PharmacyTenant, SubscriptionPlan, TenantStatus } from '../types/index.ts';
+import type { ConsultationPrescriptionPdfRecord, CourierProfile, CustomerOrder, DeliveryTask, InventoryItem, PharmacyTenant, SubscriptionPlan, TenantStatus } from '../types/index.ts';
 import { validateAndNormalizePhoneNumber } from '../utils/phoneValidation.ts';
 
 export type CoreClinicalTable =
@@ -5471,6 +5471,543 @@ export class SupabaseServerRepository {
       row: updatedRow,
       task: this.mapPrescriptionRowToDeliveryTask(updatedRow, fac),
     };
+  }
+
+  private toIsoDateOnly(value: unknown): string | null {
+    if (!value) return null;
+    const raw = String(value).trim();
+    if (!raw) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toISOString().slice(0, 10);
+  }
+
+  private toIsoTimestamptz(value: unknown): string | null {
+    if (!value) return null;
+    const raw = String(value).trim();
+    if (!raw) return null;
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toISOString();
+  }
+
+  private stripPdfBase64(record: Record<string, any>): Record<string, any> {
+    const clone: Record<string, any> = { ...record };
+    delete clone.pdf_base64;
+    return clone;
+  }
+
+  private mapConsultationPrescriptionToDbRow(rx: Record<string, any>): Record<string, any> {
+    const now = new Date().toISOString();
+    const payload = this.stripPdfBase64(rx);
+    return {
+      id: String(rx.id),
+      prescription_reference: String(rx.prescription_reference),
+      verification_code: String(rx.verification_code),
+      appointment_id: rx.appointment_id ?? null,
+      appointment_number: rx.appointment_number ?? null,
+      facility_id: rx.facility_id ?? null,
+      facility_name: rx.facility_name ?? null,
+      facility_phone: rx.facility_phone ?? null,
+      facility_address: rx.facility_address ?? null,
+      facility_license_number: rx.facility_license_number ?? null,
+      facility_email: rx.facility_email ?? null,
+      patient_id: rx.patient_id ?? null,
+      patient_number: rx.patient_number ?? null,
+      patient_name: rx.patient_name ?? null,
+      patient_phone: rx.patient_phone ?? null,
+      patient_dob: this.toIsoDateOnly(rx.patient_dob),
+      patient_sex: rx.patient_sex ?? null,
+      patient_weight_kg:
+        rx.patient_weight_kg !== undefined && rx.patient_weight_kg !== null && Number.isFinite(Number(rx.patient_weight_kg))
+          ? Number(rx.patient_weight_kg)
+          : null,
+      patient_address: rx.patient_address ?? null,
+      allergy_status: rx.allergy_status || 'UNVERIFIED',
+      patient_allergies: Array.isArray(rx.patient_allergies) ? rx.patient_allergies : [],
+      allergy_verified_by: rx.allergy_verified_by ?? null,
+      allergy_verified_at: this.toIsoTimestamptz(rx.allergy_verified_at),
+      practitioner_id: rx.practitioner_id ?? null,
+      practitioner_name: rx.practitioner_name ?? null,
+      practitioner_qualifications: rx.practitioner_qualifications ?? null,
+      practitioner_category: rx.practitioner_category ?? null,
+      practitioner_reg_number: rx.practitioner_reg_number ?? null,
+      practitioner_regulator: rx.practitioner_regulator ?? null,
+      diagnosis_indication: rx.diagnosis_indication ?? null,
+      general_instructions: rx.general_instructions ?? null,
+      patient_instructions: rx.patient_instructions ?? null,
+      internal_notes: rx.internal_notes ?? null,
+      stewardship_override_reason: rx.stewardship_override_reason ?? null,
+      late_signing_reason: rx.late_signing_reason ?? null,
+      valid_until: this.toIsoTimestamptz(rx.valid_until || rx.expires_at),
+      consultation_date: this.toIsoDateOnly(rx.consultation_date),
+      medications: Array.isArray(rx.medications) ? rx.medications : [],
+      practitioner_signature: rx.practitioner_signature ?? null,
+      issued_at: this.toIsoTimestamptz(rx.issued_at) || now,
+      pdf_file_name: rx.pdf_file_name ?? null,
+      status: String(rx.status || 'issued'),
+      quantity_dispensed_total: Number.isFinite(Number(rx.quantity_dispensed_total))
+        ? Number(rx.quantity_dispensed_total)
+        : 0,
+      dispensing_history: Array.isArray(rx.dispensing_history) ? rx.dispensing_history : [],
+      shared_pharmacy_ids: Array.isArray(rx.shared_pharmacy_ids) ? rx.shared_pharmacy_ids : [],
+      fulfilment_request_ids: Array.isArray(rx.fulfilment_request_ids) ? rx.fulfilment_request_ids : [],
+      audit_flags: rx.audit_flags && typeof rx.audit_flags === 'object' ? rx.audit_flags : {},
+      cancellation_reason: rx.cancellation_reason ?? null,
+      cancelled_by: rx.cancelled_by ?? null,
+      cancelled_at: this.toIsoTimestamptz(rx.cancelled_at),
+      superseded_by_ref: rx.superseded_by_ref ?? null,
+      supersedes_ref: rx.supersedes_ref ?? null,
+      safety_compliance_flag: rx.safety_compliance_flag ?? null,
+      payload,
+      created_at: this.toIsoTimestamptz(rx.created_at) || now,
+      updated_at: this.toIsoTimestamptz(rx.updated_at) || now,
+    };
+  }
+
+  private mapDbRowToConsultationPrescription(row: Record<string, any>): ConsultationPrescriptionPdfRecord {
+    const basePayload =
+      row.payload && typeof row.payload === 'object' && !Array.isArray(row.payload)
+        ? this.stripPdfBase64(row.payload)
+        : {};
+    return {
+      ...basePayload,
+      id: String(row.id),
+      prescription_reference: String(row.prescription_reference),
+      verification_code: String(row.verification_code),
+      appointment_id: String(row.appointment_id || basePayload.appointment_id || ''),
+      appointment_number: String(row.appointment_number || basePayload.appointment_number || ''),
+      facility_id: String(row.facility_id || basePayload.facility_id || ''),
+      facility_name: String(row.facility_name || basePayload.facility_name || ''),
+      facility_phone: row.facility_phone ?? basePayload.facility_phone ?? undefined,
+      facility_address: row.facility_address ?? basePayload.facility_address ?? undefined,
+      facility_license_number: row.facility_license_number ?? basePayload.facility_license_number ?? undefined,
+      facility_email: row.facility_email ?? basePayload.facility_email ?? undefined,
+      patient_id: String(row.patient_id || basePayload.patient_id || ''),
+      patient_number: row.patient_number ?? basePayload.patient_number ?? undefined,
+      patient_name: String(row.patient_name || basePayload.patient_name || ''),
+      patient_phone: row.patient_phone ?? basePayload.patient_phone ?? undefined,
+      patient_dob: row.patient_dob ?? basePayload.patient_dob ?? undefined,
+      patient_sex: row.patient_sex ?? basePayload.patient_sex ?? undefined,
+      patient_weight_kg:
+        row.patient_weight_kg !== null && row.patient_weight_kg !== undefined
+          ? Number(row.patient_weight_kg)
+          : basePayload.patient_weight_kg,
+      patient_address: row.patient_address ?? basePayload.patient_address ?? undefined,
+      allergy_status: row.allergy_status ?? basePayload.allergy_status ?? undefined,
+      patient_allergies: Array.isArray(row.patient_allergies) ? row.patient_allergies : basePayload.patient_allergies || [],
+      allergy_verified_by: row.allergy_verified_by ?? basePayload.allergy_verified_by ?? undefined,
+      allergy_verified_at: row.allergy_verified_at ?? basePayload.allergy_verified_at ?? undefined,
+      practitioner_id: String(row.practitioner_id || basePayload.practitioner_id || ''),
+      practitioner_name: String(row.practitioner_name || basePayload.practitioner_name || ''),
+      practitioner_qualifications: String(row.practitioner_qualifications || basePayload.practitioner_qualifications || ''),
+      practitioner_category: String(row.practitioner_category || basePayload.practitioner_category || ''),
+      practitioner_reg_number: String(row.practitioner_reg_number || basePayload.practitioner_reg_number || ''),
+      practitioner_regulator: row.practitioner_regulator ?? basePayload.practitioner_regulator ?? undefined,
+      diagnosis_indication: String(row.diagnosis_indication || basePayload.diagnosis_indication || ''),
+      general_instructions: row.general_instructions ?? basePayload.general_instructions ?? undefined,
+      patient_instructions: row.patient_instructions ?? basePayload.patient_instructions ?? undefined,
+      internal_notes: row.internal_notes ?? basePayload.internal_notes ?? undefined,
+      stewardship_override_reason: row.stewardship_override_reason ?? basePayload.stewardship_override_reason ?? undefined,
+      late_signing_reason: row.late_signing_reason ?? basePayload.late_signing_reason ?? undefined,
+      valid_until: row.valid_until ?? basePayload.valid_until ?? undefined,
+      consultation_date: row.consultation_date ?? basePayload.consultation_date ?? undefined,
+      medications: Array.isArray(row.medications) ? row.medications : basePayload.medications || [],
+      practitioner_signature: String(row.practitioner_signature || basePayload.practitioner_signature || ''),
+      issued_at: String(row.issued_at || basePayload.issued_at || ''),
+      pdf_base64: '',
+      pdf_file_name: String(row.pdf_file_name || basePayload.pdf_file_name || ''),
+      status: (row.status || basePayload.status || 'issued') as ConsultationPrescriptionPdfRecord['status'],
+      quantity_dispensed_total:
+        row.quantity_dispensed_total !== null && row.quantity_dispensed_total !== undefined
+          ? Number(row.quantity_dispensed_total)
+          : basePayload.quantity_dispensed_total,
+      dispensing_history: Array.isArray(row.dispensing_history) ? row.dispensing_history : basePayload.dispensing_history || [],
+      shared_pharmacy_ids: Array.isArray(row.shared_pharmacy_ids) ? row.shared_pharmacy_ids : basePayload.shared_pharmacy_ids || [],
+      fulfilment_request_ids: Array.isArray(row.fulfilment_request_ids) ? row.fulfilment_request_ids : basePayload.fulfilment_request_ids || [],
+      audit_flags: row.audit_flags && typeof row.audit_flags === 'object' ? row.audit_flags : basePayload.audit_flags || {},
+      cancellation_reason: row.cancellation_reason ?? basePayload.cancellation_reason ?? undefined,
+      cancelled_by: row.cancelled_by ?? basePayload.cancelled_by ?? undefined,
+      cancelled_at: row.cancelled_at ?? basePayload.cancelled_at ?? undefined,
+      superseded_by_ref: row.superseded_by_ref ?? basePayload.superseded_by_ref ?? undefined,
+      supersedes_ref: row.supersedes_ref ?? basePayload.supersedes_ref ?? undefined,
+      safety_compliance_flag: row.safety_compliance_flag ?? basePayload.safety_compliance_flag ?? undefined,
+      created_at: String(row.created_at || basePayload.created_at || ''),
+      updated_at: String(row.updated_at || basePayload.updated_at || ''),
+    };
+  }
+
+  public async insertConsultationPrescriptionToSupabase(
+    rx: Record<string, any>
+  ): Promise<{ ok: boolean; error?: string; code?: string | null; row?: Record<string, any> }> {
+    const rxRef = String(rx?.prescription_reference || rx?.id || 'unknown');
+    if (!this.hasServiceRole()) {
+      const msg = 'SUPABASE_SERVICE_ROLE_KEY is required on the server to persist consultation_prescriptions.';
+      console.error(`[Supabase Rx] Insert failed (${rxRef}): ${msg}`);
+      return { ok: false, error: msg, code: 'SERVICE_ROLE_MISSING' };
+    }
+    const client = this.getAdminClient();
+    if (!client) {
+      const msg = 'Supabase admin client is not configured.';
+      console.error(`[Supabase Rx] Insert failed (${rxRef}): ${msg}`);
+      return { ok: false, error: msg, code: 'SUPABASE_NOT_CONFIGURED' };
+    }
+
+    const row = this.mapConsultationPrescriptionToDbRow(rx);
+    try {
+      const { data, error } = await client
+        .from('consultation_prescriptions')
+        .upsert(row, { onConflict: 'id' })
+        .select('*')
+        .single();
+
+      if (error) {
+        console.error(
+          `[Supabase Rx] Upsert failed for prescription_reference=${rxRef} code=${error.code || 'UNKNOWN'}: ${error.message}`
+        );
+        return { ok: false, error: error.message, code: error.code || null };
+      }
+      return { ok: true, row: data || row };
+    } catch (err: any) {
+      const message = err?.message || String(err);
+      console.error(`[Supabase Rx] Upsert exception for prescription_reference=${rxRef}: ${message}`);
+      return { ok: false, error: message, code: 'EXCEPTION' };
+    }
+  }
+
+  public async getConsultationPrescriptionByCodeFromSupabase(code: string): Promise<{
+    ok: boolean;
+    found: boolean;
+    unconfigured?: boolean;
+    row?: Record<string, any>;
+    record?: ConsultationPrescriptionPdfRecord;
+    error?: string;
+    code?: string | null;
+  }> {
+    const rawCode = String(code || '').trim();
+    if (!rawCode || !/^[A-Za-z0-9._:-]{2,128}$/.test(rawCode)) {
+      return { ok: true, found: false };
+    }
+
+    if (!this.hasServiceRole()) {
+      return { ok: true, found: false, unconfigured: true };
+    }
+    const client = this.getAdminClient();
+    if (!client) {
+      return { ok: true, found: false, unconfigured: true };
+    }
+
+    const upperCode = rawCode.toUpperCase();
+    const candidates: Array<{ col: 'verification_code' | 'prescription_reference' | 'id'; val: string }> = [
+      { col: 'verification_code', val: upperCode },
+      { col: 'prescription_reference', val: upperCode },
+      { col: 'id', val: rawCode },
+    ];
+    if (upperCode !== rawCode) {
+      candidates.push({ col: 'id', val: upperCode });
+    }
+
+    try {
+      for (const cand of candidates) {
+        const { data, error } = await client
+          .from('consultation_prescriptions')
+          .select('*')
+          .eq(cand.col, cand.val)
+          .maybeSingle();
+
+        if (error) {
+          console.error(
+            `[Supabase Rx] Lookup failed on ${cand.col} code=${error.code || 'UNKNOWN'}: ${error.message}`
+          );
+          return { ok: false, found: false, error: error.message, code: error.code || null };
+        }
+        if (data) {
+          return {
+            ok: true,
+            found: true,
+            row: data,
+            record: this.mapDbRowToConsultationPrescription(data),
+          };
+        }
+      }
+      return { ok: true, found: false };
+    } catch (err: any) {
+      const message = err?.message || String(err);
+      console.error(`[Supabase Rx] Lookup exception: ${message}`);
+      return { ok: false, found: false, error: message, code: 'EXCEPTION' };
+    }
+  }
+
+  public async updateConsultationPrescriptionInSupabase(
+    id: string,
+    patch: Record<string, any>
+  ): Promise<{ ok: boolean; error?: string; code?: string | null; row?: Record<string, any> }> {
+    const cleanId = String(id || '').trim();
+    const refForLog = String(patch?.prescription_reference || cleanId || 'unknown');
+    if (!cleanId) {
+      return { ok: false, error: 'Prescription id is required.', code: 'INVALID_ID' };
+    }
+    if (!this.hasServiceRole()) {
+      const msg = 'SUPABASE_SERVICE_ROLE_KEY is required on the server to update consultation_prescriptions.';
+      console.error(`[Supabase Rx] Update failed (${refForLog}): ${msg}`);
+      return { ok: false, error: msg, code: 'SERVICE_ROLE_MISSING' };
+    }
+    const client = this.getAdminClient();
+    if (!client) {
+      const msg = 'Supabase admin client is not configured.';
+      console.error(`[Supabase Rx] Update failed (${refForLog}): ${msg}`);
+      return { ok: false, error: msg, code: 'SUPABASE_NOT_CONFIGURED' };
+    }
+
+    const sanitizedPatch = this.stripPdfBase64(patch);
+    const allowedColumns = new Set([
+      'status',
+      'quantity_dispensed_total',
+      'dispensing_history',
+      'shared_pharmacy_ids',
+      'fulfilment_request_ids',
+      'audit_flags',
+      'cancellation_reason',
+      'cancelled_by',
+      'cancelled_at',
+      'superseded_by_ref',
+      'supersedes_ref',
+      'safety_compliance_flag',
+      'valid_until',
+      'updated_at',
+      'payload',
+    ]);
+
+    const dbPatch: Record<string, any> = {
+      updated_at: this.toIsoTimestamptz(sanitizedPatch.updated_at) || new Date().toISOString(),
+    };
+    for (const [k, v] of Object.entries(sanitizedPatch)) {
+      if (!allowedColumns.has(k)) continue;
+      if (k === 'cancelled_at' || k === 'valid_until' || k === 'updated_at') {
+        dbPatch[k] = this.toIsoTimestamptz(v);
+      } else if (k === 'payload' && v && typeof v === 'object') {
+        dbPatch[k] = this.stripPdfBase64(v as Record<string, any>);
+      } else {
+        dbPatch[k] = v;
+      }
+    }
+
+    try {
+      // Keep payload JSONB synchronized with patched lifecycle fields without storing pdf_base64
+      if (!dbPatch.payload) {
+        const { data: existing } = await client
+          .from('consultation_prescriptions')
+          .select('payload')
+          .eq('id', cleanId)
+          .maybeSingle();
+        if (existing?.payload && typeof existing.payload === 'object') {
+          dbPatch.payload = this.stripPdfBase64({
+            ...existing.payload,
+            ...sanitizedPatch,
+            updated_at: dbPatch.updated_at,
+          });
+        }
+      }
+
+      const { data, error } = await client
+        .from('consultation_prescriptions')
+        .update(dbPatch)
+        .eq('id', cleanId)
+        .select('*')
+        .maybeSingle();
+
+      if (error) {
+        console.error(
+          `[Supabase Rx] Update failed for prescription_reference=${refForLog} code=${error.code || 'UNKNOWN'}: ${error.message}`
+        );
+        return { ok: false, error: error.message, code: error.code || null };
+      }
+      return { ok: true, row: data || undefined };
+    } catch (err: any) {
+      const message = err?.message || String(err);
+      console.error(`[Supabase Rx] Update exception for prescription_reference=${refForLog}: ${message}`);
+      return { ok: false, error: message, code: 'EXCEPTION' };
+    }
+  }
+
+  public async insertPrescriptionSafetyAuditLog(entry: {
+    prescription_id: string;
+    prescription_reference: string;
+    facility_id: string;
+    prescriber_id: string;
+    prescriber_name: string;
+    event_type:
+      | 'STEWARDSHIP_OVERRIDE'
+      | 'LATE_SIGNING_JUSTIFICATION'
+      | 'CONTROLLED_DRUG_PIN_AUTH'
+      | 'PRESCRIPTION_CANCELLED'
+      | 'PRESCRIPTION_SUPERSEDED'
+      | 'ALLERGY_BLOCKED_ATTEMPT';
+    reason: string;
+    metadata?: Record<string, any>;
+  }): Promise<{ ok: boolean; error?: string }> {
+    const rxRef = String(entry.prescription_reference || entry.prescription_id || 'unknown');
+    if (!this.hasServiceRole()) {
+      return { ok: false, error: 'SUPABASE_SERVICE_ROLE_KEY missing' };
+    }
+    const client = this.getAdminClient();
+    if (!client) {
+      return { ok: false, error: 'Supabase admin client not configured' };
+    }
+    try {
+      const { error } = await client.from('prescription_safety_audit_logs').insert({
+        prescription_id: String(entry.prescription_id),
+        prescription_reference: rxRef,
+        facility_id: String(entry.facility_id),
+        prescriber_id: String(entry.prescriber_id),
+        prescriber_name: String(entry.prescriber_name),
+        event_type: entry.event_type,
+        reason: String(entry.reason || 'Documented clinical event'),
+        metadata: entry.metadata && typeof entry.metadata === 'object' ? entry.metadata : {},
+      });
+      if (error) {
+        console.error(
+          `[Supabase Rx Audit] Insert failed for prescription_reference=${rxRef} event=${entry.event_type} code=${error.code || 'UNKNOWN'}: ${error.message}`
+        );
+        return { ok: false, error: error.message };
+      }
+      return { ok: true };
+    } catch (err: any) {
+      console.error(
+        `[Supabase Rx Audit] Insert exception for prescription_reference=${rxRef} event=${entry.event_type}: ${err?.message || String(err)}`
+      );
+      return { ok: false, error: err?.message || String(err) };
+    }
+  }
+
+  public async emitSafetyAuditLogsFromFlags(
+    rx: {
+      id: string;
+      prescription_reference: string;
+      facility_id: string;
+      practitioner_id: string;
+      practitioner_name: string;
+      stewardship_override_reason?: string;
+      late_signing_reason?: string;
+      audit_flags?: Record<string, any>;
+    }
+  ): Promise<void> {
+    const flags = rx.audit_flags || {};
+    const tasks: Array<Promise<{ ok: boolean; error?: string }>> = [];
+
+    if (flags.antibiotic_stewardship_override) {
+      tasks.push(
+        this.insertPrescriptionSafetyAuditLog({
+          prescription_id: rx.id,
+          prescription_reference: rx.prescription_reference,
+          facility_id: rx.facility_id,
+          prescriber_id: rx.practitioner_id,
+          prescriber_name: rx.practitioner_name,
+          event_type: 'STEWARDSHIP_OVERRIDE',
+          reason: String(
+            flags.antibiotic_stewardship_override.justification ||
+              rx.stewardship_override_reason ||
+              'Antibiotic stewardship override documented'
+          ),
+          metadata: {
+            medicine: flags.antibiotic_stewardship_override.medicine,
+            diagnosis: flags.antibiotic_stewardship_override.diagnosis,
+          },
+        })
+      );
+    }
+
+    if (flags.late_signing) {
+      tasks.push(
+        this.insertPrescriptionSafetyAuditLog({
+          prescription_id: rx.id,
+          prescription_reference: rx.prescription_reference,
+          facility_id: rx.facility_id,
+          prescriber_id: rx.practitioner_id,
+          prescriber_name: rx.practitioner_name,
+          event_type: 'LATE_SIGNING_JUSTIFICATION',
+          reason: String(flags.late_signing.reason || rx.late_signing_reason || 'Late signing justified'),
+          metadata: { diff_hours: flags.late_signing.diff_hours },
+        })
+      );
+    }
+
+    if (flags.controlled_drug_prescribed) {
+      tasks.push(
+        this.insertPrescriptionSafetyAuditLog({
+          prescription_id: rx.id,
+          prescription_reference: rx.prescription_reference,
+          facility_id: rx.facility_id,
+          prescriber_id: rx.practitioner_id,
+          prescriber_name: rx.practitioner_name,
+          event_type: 'CONTROLLED_DRUG_PIN_AUTH',
+          reason: 'Controlled drug prescribed with prescriber PIN re-authentication',
+          metadata: {
+            medicine: flags.controlled_drug_prescribed.medicine,
+            quantity_in_words: flags.controlled_drug_prescribed.quantity_in_words,
+            pin_verified: Boolean(flags.controlled_drug_prescribed.pin_verified),
+          },
+        })
+      );
+    }
+
+    if (tasks.length > 0) {
+      await Promise.allSettled(tasks);
+    }
+  }
+
+  public async insertPrescriptionDispensingEvent(entry: {
+    prescription_id: string;
+    prescription_reference: string;
+    facility_id: string;
+    dispensed_by_user_id: string;
+    dispensed_by_name: string;
+    pharmacist_reg_number?: string;
+    medication_name: string;
+    quantity_dispensed: number;
+    remaining_balance: number;
+    batch_number: string;
+    expiry_date: string;
+    notes?: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    const rxRef = String(entry.prescription_reference || entry.prescription_id || 'unknown');
+    if (!this.hasServiceRole()) {
+      return { ok: false, error: 'SUPABASE_SERVICE_ROLE_KEY missing' };
+    }
+    const client = this.getAdminClient();
+    if (!client) {
+      return { ok: false, error: 'Supabase admin client not configured' };
+    }
+    try {
+      const expDate = this.toIsoDateOnly(entry.expiry_date);
+      const { error } = await client.from('prescription_dispensing_events').insert({
+        prescription_id: String(entry.prescription_id),
+        prescription_reference: rxRef,
+        facility_id: String(entry.facility_id),
+        dispensed_by_user_id: String(entry.dispensed_by_user_id),
+        dispensed_by_name: String(entry.dispensed_by_name),
+        pharmacist_reg_number: entry.pharmacist_reg_number || null,
+        medication_name: String(entry.medication_name),
+        quantity_dispensed: Number(entry.quantity_dispensed),
+        remaining_balance: Number(entry.remaining_balance),
+        batch_number: String(entry.batch_number),
+        expiry_date: expDate || new Date().toISOString().slice(0, 10),
+        notes: entry.notes || null,
+      });
+      if (error) {
+        console.error(
+          `[Supabase Rx Dispense] Insert failed for prescription_reference=${rxRef} code=${error.code || 'UNKNOWN'}: ${error.message}`
+        );
+        return { ok: false, error: error.message };
+      }
+      return { ok: true };
+    } catch (err: any) {
+      console.error(
+        `[Supabase Rx Dispense] Insert exception for prescription_reference=${rxRef}: ${err?.message || String(err)}`
+      );
+      return { ok: false, error: err?.message || String(err) };
+    }
   }
 }
 

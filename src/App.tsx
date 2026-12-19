@@ -113,6 +113,11 @@ const ActivatePractitionerPage = lazy(() =>
     default: m.ActivatePractitionerPage,
   }))
 );
+const PublicPrescriptionVerifyPage = lazy(() =>
+  import('./components/clinical/PublicPrescriptionVerifyPage').then((m) => ({
+    default: m.PublicPrescriptionVerifyPage,
+  }))
+);
 
 export default function App() {
   const initialSession = getSession();
@@ -178,6 +183,16 @@ export default function App() {
   const [unsubscribeToken, setUnsubscribeToken] = useState<string | null>(() => {
     const p = typeof window !== 'undefined' ? window.location.pathname : '';
     return resolveUnsubscribeTokenFromPath(p);
+  });
+  const resolveVerifyRouteFromPath = (p: string): { active: boolean; code: string | null } => {
+    const trimmed = p.trim().replace(/\/+$/, '');
+    if (trimmed === '/verify') return { active: true, code: null };
+    const m = /^\/verify\/([^/]+)$/.exec(trimmed);
+    return m ? { active: true, code: decodeURIComponent(m[1]) } : { active: false, code: null };
+  };
+  const [verifyRoute, setVerifyRoute] = useState<{ active: boolean; code: string | null }>(() => {
+    const p = typeof window !== 'undefined' ? window.location.pathname : '';
+    return resolveVerifyRouteFromPath(p);
   });
   const resolvePractitionerActivationToken = (): string | null => {
     if (typeof window === 'undefined') return null;
@@ -686,6 +701,20 @@ export default function App() {
           slug={publicLegalSlug}
           onNavigateSlug={(slug) => navigatePublicLegal(slug)}
           onBack={() => navigatePublicLegal(null)}
+        />
+      </Suspense>
+    );
+  }
+
+  if (verifyRoute.active) {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-slate-50 p-6"><SkeletonPage /></div>}>
+        <PublicPrescriptionVerifyPage
+          initialCode={verifyRoute.code}
+          onReturnHome={() => {
+            window.history.pushState({}, '', '/');
+            setVerifyRoute({ active: false, code: null });
+          }}
         />
       </Suspense>
     );
@@ -1266,7 +1295,6 @@ export default function App() {
               setNotification(`Password secured for ${updatedUser.name} (${formatAuthoritativeRoleBadge(updatedUser)})`);
               setTimeout(() => setNotification(null), 3500);
             }}
-            onClose={() => setIsFirstLoginModalOpen(false)}
           />
         </Suspense>
       )}

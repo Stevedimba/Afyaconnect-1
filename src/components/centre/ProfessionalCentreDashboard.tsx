@@ -82,6 +82,10 @@ import {
   FormSubmitButton,
   getInputErrorClass,
 } from '../common/FormError';
+import {
+  StructuredPrescriptionForm,
+  PrescriptionSafetyFormData,
+} from '../clinical/StructuredPrescriptionForm';
 
 interface ProfessionalCentreDashboardProps {
   facility: PharmacyTenant;
@@ -972,37 +976,30 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     });
   };
 
-  const handleIssueConsultationRx = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleStructuredRxSubmit = async (formData: PrescriptionSafetyFormData) => {
     if (!activeEncounterAppt) return;
     setErrorMsg(null);
-    const hasValidMedication = rxBuilder.medications.every(
-      (m) =>
-        m.medicine_name.trim() &&
-        m.strength.trim() &&
-        m.dosage.trim() &&
-        m.frequency.trim() &&
-        m.duration.trim() &&
-        m.quantity.trim()
-    );
-    const ok = consultRxHook.validateFields([
-      { field: 'diagnosis_indication', value: rxBuilder.diagnosis_indication, required: true },
-      {
-        field: 'medications',
-        value: hasValidMedication ? 'ok' : '',
-        custom: () =>
-          hasValidMedication
-            ? null
-            : 'Please complete medicine name, strength, dosage, frequency, duration, and quantity for all items.',
-      },
-    ]);
-    if (!ok) return;
-
     await consultRxHook.runSubmit(async () => {
       const res = await api.issueConsultationPrescription(activeEncounterAppt.id, {
-        diagnosis_indication: rxBuilder.diagnosis_indication.trim() || 'Clinical consultation evaluation',
-        general_instructions: rxBuilder.general_instructions.trim() || undefined,
-        medications: rxBuilder.medications,
+        diagnosis_indication: formData.diagnosis_indication.trim() || 'Clinical consultation evaluation',
+        general_instructions: formData.general_instructions.trim() || undefined,
+        internal_notes: formData.internal_notes || undefined,
+        allergy_status: formData.allergy_status,
+        allergies:
+          formData.allergy_status === 'ALLERGIES_RECORDED'
+            ? [
+                {
+                  allergen: formData.allergens.trim(),
+                  severity: formData.allergy_severity || 'MODERATE',
+                  reaction: 'Documented prior reaction',
+                },
+              ]
+            : undefined,
+        patient_weight_kg: formData.patient_weight_kg,
+        late_signing_reason: formData.late_signing_reason || undefined,
+        stewardship_override_reason: formData.stewardship_override_reason || undefined,
+        controlled_drug_pin: formData.controlled_drug_pin || undefined,
+        medications: formData.medications,
       });
       setIssuedRxBanner({
         ref: res.prescription.prescription_reference,
@@ -2757,6 +2754,53 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
             </div>
           </div>
 
+          {appointments.some((a) => ['in_progress', 'draft', 'pending_completion'].includes(a.status as string)) && (
+            <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Clock className="w-5 h-5 text-amber-700 shrink-0" />
+                  <div>
+                    <h4 className="font-bold text-amber-900 text-xs uppercase tracking-wider">Unfinished Consultations Recovery Queue</h4>
+                    <p className="text-[11px] text-amber-800">
+                      You have active or draft consultations waiting for completion or continuation. All prior SOAP notes, vitals, and prescriptions are preserved.
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 bg-amber-200 text-amber-900 rounded-full font-bold text-[11px]">
+                  {appointments.filter((a) => ['in_progress', 'draft', 'pending_completion'].includes(a.status as string)).length} Unfinished
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
+                {appointments
+                  .filter((a) => ['in_progress', 'draft', 'pending_completion'].includes(a.status as string))
+                  .map((a) => (
+                    <div key={a.id} className="bg-white border border-amber-200 rounded-lg p-3 space-y-2 text-xs shadow-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-bold text-slate-900">{a.appointment_number}</span>
+                        <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-semibold text-[10px] uppercase">
+                          {a.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <div>
+                        <p className="font-bold text-slate-900">{a.customer_name}</p>
+                        <p className="text-[11px] text-slate-500">{a.professional_name} · {a.consultation_mode.toUpperCase()}</p>
+                      </div>
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                        <span className="text-[11px] font-mono text-slate-500">{a.scheduled_date} {a.scheduled_time}</span>
+                        <button
+                          type="button"
+                          onClick={() => openEncounter(a)}
+                          className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded font-semibold text-[11px] cursor-pointer"
+                        >
+                          Continue Consultation
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
           {appointments.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
               No appointments scheduled yet.
@@ -2826,26 +2870,51 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                                 Call Patient
                               </button>
                             )}
-                            {a.status === 'confirmed' &&
-                            (a.payment_status === 'paid' ||
-                              a.payment_status === 'partial_paid' ||
-                              a.payment_status === 'corporate_billed') ? (
-                              <button
-                                type="button"
-                                onClick={() => handleCheckInAndStartConsultation(a)}
-                                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                              >
-                                Check-In → Start Consultation
-                              </button>
-                            ) : canViewClinicalNotes && can('clinical_consultations', 'READ') ? (
-                              <button
-                                type="button"
-                                onClick={() => openEncounter(a)}
-                                className="px-2.5 py-1 bg-slate-900 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                              >
-                                {a.status === 'completed' ? 'View Immutable Record' : 'Conduct & Complete'}
-                              </button>
-                            ) : can('appointments', 'UPDATE') && a.status !== 'completed' && a.status !== 'in_progress' && a.status !== 'cancelled' ? (
+                            {canViewClinicalNotes && can('clinical_consultations', 'READ') ? (() => {
+                              const st = String(a.status || '').toLowerCase();
+                              if (st === 'completed') {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEncounter(a)}
+                                    className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                                  >
+                                    View Encounter
+                                  </button>
+                                );
+                              }
+                              if (st === 'in_progress' || st === 'draft') {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEncounter(a)}
+                                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                                  >
+                                    Continue Consultation
+                                  </button>
+                                );
+                              }
+                              if (st === 'pending_completion') {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEncounter(a)}
+                                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                                  >
+                                    Complete &amp; Sign Off
+                                  </button>
+                                );
+                              }
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCheckInAndStartConsultation(a)}
+                                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                                >
+                                  Start Consultation
+                                </button>
+                              );
+                            })() : can('appointments', 'UPDATE') && a.status !== 'completed' && a.status !== 'in_progress' && a.status !== 'cancelled' ? (
                               <button
                                 type="button"
                                 onClick={() => handleNonClinicalAppointmentStatus(a, 'confirmed')}
@@ -2853,9 +2922,9 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                               >
                                 Confirm Booking
                               </button>
-                            ) : a.status === 'in_progress' ? (
-                              <span className="px-2.5 py-1 border border-emerald-300 bg-emerald-50 text-emerald-700 rounded text-[11px] font-semibold whitespace-nowrap shrink-0">
-                                Consultation Active
+                            ) : ['in_progress', 'draft'].includes(a.status as string) ? (
+                              <span className="px-2.5 py-1 border border-amber-300 bg-amber-50 text-amber-800 rounded text-[11px] font-semibold whitespace-nowrap shrink-0">
+                                In Progress
                               </span>
                             ) : (
                               <span className="text-[11px] text-slate-400">Clinical notes masked</span>
@@ -3746,165 +3815,19 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   )}
 
                   {showRxBuilder && !isPrescribingDenied && (
-                    <form ref={consultRxHook.formRef} onSubmit={handleIssueConsultationRx} noValidate className="space-y-3 border-t border-slate-100 pt-3">
-                      <FormBannerError message={consultRxHook.fieldErrors.form} />
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <div>
-                          <label className="block font-semibold mb-1">Diagnosis / Clinical Indication *</label>
-                          <input
-                            name="diagnosis_indication"
-                            value={rxBuilder.diagnosis_indication}
-                            onChange={(e) => {
-                              consultRxHook.clearFieldError('diagnosis_indication');
-                              setRxBuilder({ ...rxBuilder, diagnosis_indication: e.target.value });
-                            }}
-                            placeholder="e.g. Acute bacterial pharyngitis"
-                            className={getInputErrorClass(consultRxHook.fieldErrors.diagnosis_indication, 'w-full px-2.5 py-1.5 border rounded-lg focus:outline-none')}
-                          />
-                          <FormFieldError message={consultRxHook.fieldErrors.diagnosis_indication} />
-                        </div>
-                        <div>
-                          <label className="block font-semibold mb-1">General Patient Instructions</label>
-                          <input
-                            value={rxBuilder.general_instructions}
-                            onChange={(e) => setRxBuilder({ ...rxBuilder, general_instructions: e.target.value })}
-                            placeholder="e.g. Complete full antibiotic course"
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-2" data-field="medications">
-                        {rxBuilder.medications.map((med, mi) => (
-                          <div key={mi} className="p-2.5 border border-slate-200 rounded-lg space-y-2">
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                              <input
-                                placeholder="Medicine name *"
-                                value={med.medicine_name}
-                                onChange={(e) => {
-                                  consultRxHook.clearFieldError('medications');
-                                  const meds = [...rxBuilder.medications];
-                                  meds[mi] = { ...meds[mi], medicine_name: e.target.value };
-                                  setRxBuilder({ ...rxBuilder, medications: meds });
-                                }}
-                                className="px-2 py-1 border border-slate-300 rounded"
-                              />
-                              <input
-                                placeholder="Strength (500mg) *"
-                                value={med.strength}
-                                onChange={(e) => {
-                                  consultRxHook.clearFieldError('medications');
-                                  const meds = [...rxBuilder.medications];
-                                  meds[mi] = { ...meds[mi], strength: e.target.value };
-                                  setRxBuilder({ ...rxBuilder, medications: meds });
-                                }}
-                                className="px-2 py-1 border border-slate-300 rounded"
-                              />
-                              <input
-                                placeholder="Dosage (1 tab) *"
-                                value={med.dosage}
-                                onChange={(e) => {
-                                  consultRxHook.clearFieldError('medications');
-                                  const meds = [...rxBuilder.medications];
-                                  meds[mi] = { ...meds[mi], dosage: e.target.value };
-                                  setRxBuilder({ ...rxBuilder, medications: meds });
-                                }}
-                                className="px-2 py-1 border border-slate-300 rounded"
-                              />
-                              <input
-                                placeholder="Frequency (BD/TDS) *"
-                                value={med.frequency}
-                                onChange={(e) => {
-                                  consultRxHook.clearFieldError('medications');
-                                  const meds = [...rxBuilder.medications];
-                                  meds[mi] = { ...meds[mi], frequency: e.target.value };
-                                  setRxBuilder({ ...rxBuilder, medications: meds });
-                                }}
-                                className="px-2 py-1 border border-slate-300 rounded"
-                              />
-                              <input
-                                placeholder="Duration (5 days) *"
-                                value={med.duration}
-                                onChange={(e) => {
-                                  consultRxHook.clearFieldError('medications');
-                                  const meds = [...rxBuilder.medications];
-                                  meds[mi] = { ...meds[mi], duration: e.target.value };
-                                  setRxBuilder({ ...rxBuilder, medications: meds });
-                                }}
-                                className="px-2 py-1 border border-slate-300 rounded"
-                              />
-                              <input
-                                placeholder="Quantity (10 tabs) *"
-                                value={med.quantity}
-                                onChange={(e) => {
-                                  consultRxHook.clearFieldError('medications');
-                                  const meds = [...rxBuilder.medications];
-                                  meds[mi] = { ...meds[mi], quantity: e.target.value };
-                                  setRxBuilder({ ...rxBuilder, medications: meds });
-                                }}
-                                className="px-2 py-1 border border-slate-300 rounded"
-                              />
-                              <input
-                                placeholder="Route (Oral)"
-                                value={med.route}
-                                onChange={(e) => {
-                                  const meds = [...rxBuilder.medications];
-                                  meds[mi] = { ...meds[mi], route: e.target.value };
-                                  setRxBuilder({ ...rxBuilder, medications: meds });
-                                }}
-                                className="px-2 py-1 border border-slate-300 rounded"
-                              />
-                              <input
-                                placeholder="Extra notes / refills"
-                                value={med.additional_instructions}
-                                onChange={(e) => {
-                                  const meds = [...rxBuilder.medications];
-                                  meds[mi] = { ...meds[mi], additional_instructions: e.target.value };
-                                  setRxBuilder({ ...rxBuilder, medications: meds });
-                                }}
-                                className="px-2 py-1 border border-slate-300 rounded"
-                              />
-                            </div>
-                          </div>
-                        ))}
-                        <FormFieldError message={consultRxHook.fieldErrors.medications} />
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRxBuilder({
-                              ...rxBuilder,
-                              medications: [
-                                ...rxBuilder.medications,
-                                {
-                                  medicine_name: '',
-                                  strength: '',
-                                  dosage: '',
-                                  route: 'Oral',
-                                  frequency: '',
-                                  duration: '',
-                                  quantity: '',
-                                  refill_instructions: '',
-                                  additional_instructions: '',
-                                },
-                              ],
-                            })
-                          }
-                          className="font-semibold text-slate-700 hover:underline cursor-pointer"
-                        >
-                          + Add Medication Row
-                        </button>
-                        <FormSubmitButton
-                          isSubmitting={consultRxHook.isSubmitting}
-                          isSlow={consultRxHook.isSlow}
-                          label="Issue Digital Rx PDF"
-                          loadingLabel="Generating Rx PDF..."
-                          className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
-                        />
-                      </div>
-                    </form>
+                    <div className="border-t border-slate-100 pt-3">
+                      <StructuredPrescriptionForm
+                        initialData={{
+                          diagnosis_indication: rxBuilder.diagnosis_indication || completionNotes.customer_summary || '',
+                          general_instructions: rxBuilder.general_instructions || '',
+                        }}
+                        patientDob={(activeEncounterAppt as any).customer_dob || (activeEncounterAppt as any).patient_dob}
+                        consultationDate={activeEncounterAppt.scheduled_date || activeEncounterAppt.created_at}
+                        isSubmitting={consultRxHook.isSubmitting}
+                        onSubmit={handleStructuredRxSubmit}
+                        onCancel={() => setShowRxBuilder(false)}
+                      />
+                    </div>
                   )}
                 </div>
               )}

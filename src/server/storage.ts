@@ -974,28 +974,8 @@ class StorageManager {
       }
     }
 
-    // 4. Fallback to seed directory copies (e.g. when fresh persistent volume /app/data is mounted in Coolify)
-    if (!loadedState) {
-      const candidateSeedPaths = [
-        path.resolve(ROOT_DIR, 'seed_data', `${env}.json`),
-        path.resolve(ROOT_DIR, 'data', `${env}.json`),
-        '/app/seed_data/production.json',
-      ];
-      for (const seedPath of candidateSeedPaths) {
-        if (filePath !== seedPath && fs.existsSync(seedPath)) {
-          try {
-            loadedState = this.tryParseDatabaseCandidate(seedPath);
-            if (loadedState) {
-              recoveredFromFallback = true;
-              console.warn(`[AfyaConnect DB] Initialized ${env.toUpperCase()} database from seed baseline: ${seedPath}`);
-              break;
-            }
-          } catch (seedErr) {
-            console.error(`[AfyaConnect DB] Failed reading seed candidate ${seedPath}:`, seedErr);
-          }
-        }
-      }
-    }
+    // 4. Never fall back to baked-in seed_data or image data copies;
+    //    if no persistent volume file, mirror, or backup exists, boot empty pristine state.
 
     if (loadedState) {
       this.state = loadedState;

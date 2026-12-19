@@ -316,8 +316,8 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
             </div>
 
             {/* Submit Button & Actions */}
-            <div className="pt-2 flex flex-col sm:flex-row items-center gap-2">
-              <div className="w-full sm:flex-1 [&>div]:items-stretch">
+            <div className="pt-2 flex flex-col items-center gap-2">
+              <div className="w-full [&>div]:items-stretch">
                 <FormSubmitButton
                   isSubmitting={passwordForm.isSubmitting}
                   isSlow={passwordForm.isSlow}
@@ -328,16 +328,6 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
                   className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl min-h-[44px] shadow-xs"
                 />
               </div>
-              {onClose && (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  disabled={passwordForm.isSubmitting || Boolean(successMessage)}
-                  className="w-full sm:w-auto px-4 py-2.5 text-slate-600 hover:text-slate-900 text-xs font-semibold rounded-xl hover:bg-slate-100 transition-colors cursor-pointer min-h-[44px]"
-                >
-                  Remind Me Later
-                </button>
-              )}
             </div>
           </form>
         </div>

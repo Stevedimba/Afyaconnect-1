@@ -64,6 +64,24 @@ if (fs.existsSync(prodDbPath)) {
   }
 }
 
+// 3. Verify PUBLIC_APP_URL / APP_URL configuration for prescription QR verification links
+const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
+const configuredPublicUrl = (process.env.PUBLIC_APP_URL || process.env.VITE_PUBLIC_APP_URL || process.env.APP_URL || '').trim();
+if (isProd) {
+  if (!configuredPublicUrl) {
+    console.error('[VIOLATION] Missing PUBLIC_APP_URL / APP_URL in production environment. Required for prescription QR verification URLs.');
+    violationsFound++;
+  } else if (/localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(configuredPublicUrl)) {
+    console.error(`[VIOLATION] PUBLIC_APP_URL / APP_URL must not point to localhost in production: ${configuredPublicUrl}`);
+    violationsFound++;
+  } else if (!/^https:\/\//i.test(configuredPublicUrl)) {
+    console.error(`[VIOLATION] PUBLIC_APP_URL / APP_URL must use HTTPS in production: ${configuredPublicUrl}`);
+    violationsFound++;
+  }
+} else if (!configuredPublicUrl) {
+  console.warn('[WARN] PUBLIC_APP_URL / APP_URL is not set in this non-production shell. Production builds require HTTPS PUBLIC_APP_URL.');
+}
+
 if (violationsFound > 0) {
   console.error(`\n[PRE-DEPLOY FAILED] ${violationsFound} violation(s) detected. Aborting production build.\n`);
   process.exit(1);

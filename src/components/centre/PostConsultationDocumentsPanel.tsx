@@ -41,6 +41,12 @@ interface DraftDocItem {
   diagnosis_indication?: string;
   general_instructions?: string;
   practitioner_notes?: string;
+  allergy_status?: 'NKDA' | 'ALLERGIES_RECORDED';
+  allergens?: string;
+  patient_weight_kg?: number;
+  stewardship_override_reason?: string;
+  late_signing_reason?: string;
+  controlled_drug_pin?: string;
   medications?: Array<{
     medicine_name: string;
     strength: string;
@@ -69,19 +75,38 @@ interface DraftDocItem {
 const emptyMedication = () => ({
   medicine_name: '',
   strength: '',
-  dosage: '',
+  dosage: '1 capsule',
   route: 'Oral',
-  frequency: '',
-  duration: '',
-  quantity: '',
+  frequency: 'Every 8 hours (3x/day)',
+  duration: '7 days',
+  quantity: '21 capsules',
   refill_instructions: '',
   clinical_instructions: '',
 });
+
+const calculateMedQty = (dosage: string, freq: string, dur: string): string => {
+  const doseNum = parseFloat(dosage.match(/\d+(\.\d+)?/)?.[0] || '1');
+  let mult = 1;
+  const f = freq.toLowerCase();
+  if (f.includes('four') || f.includes('qid') || f.includes('qds') || f.includes('q6h') || f.includes('4x')) mult = 4;
+  else if (f.includes('three') || f.includes('tid') || f.includes('tds') || f.includes('q8h') || f.includes('3x') || f.includes('8 hours')) mult = 3;
+  else if (f.includes('twice') || f.includes('bid') || f.includes('bd') || f.includes('q12h') || f.includes('2x') || f.includes('12 hours')) mult = 2;
+  else if (f.includes('once') || f.includes('od') || f.includes('daily') || f.includes('1x')) mult = 1;
+
+  let days = parseFloat(dur.match(/\d+/)?.[0] || '7');
+  if (dur.toLowerCase().includes('week')) days *= 7;
+  if (dur.toLowerCase().includes('month')) days *= 30;
+
+  const total = Math.max(1, Math.round(doseNum * mult * days));
+  const unit = dosage.replace(/^[\d.]+\s*/, '') || 'units';
+  return `${total} ${unit}`;
+};
 
 const createBlankDraft = (docType: ClinicalDocumentType): DraftDocItem => ({
   id: `draft-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
   document_type: docType,
   priority: 'Routine',
+  allergy_status: docType === 'medication_prescription' ? 'NKDA' : undefined,
   medications: docType === 'medication_prescription' ? [emptyMedication()] : undefined,
   investigations:
     docType === 'laboratory_request' || docType === 'imaging_request'
@@ -161,7 +186,14 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
     setLoadingPreview(true);
     setError(null);
     try {
-      const payload = drafts.map((d) => ({ ...d, source_context: sourceContext }));
+      const payload = drafts.map((d) => ({
+        ...d,
+        source_context: sourceContext,
+        allergies:
+          d.allergy_status === 'ALLERGIES_RECORDED' && d.allergens
+            ? [{ allergen: d.allergens.trim(), severity: 'MODERATE', reaction: 'Documented reaction' }]
+            : undefined,
+      }));
       const res = await api.previewPostConsultationDocuments(consultationId, payload);
       setPreviews(res.previews || []);
     } catch (err: any) {
@@ -177,7 +209,14 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
     setError(null);
     setSuccessMsg(null);
     try {
-      const payload = drafts.map((d) => ({ ...d, source_context: sourceContext }));
+      const payload = drafts.map((d) => ({
+        ...d,
+        source_context: sourceContext,
+        allergies:
+          d.allergy_status === 'ALLERGIES_RECORDED' && d.allergens
+            ? [{ allergen: d.allergens.trim(), severity: 'MODERATE', reaction: 'Documented reaction' }]
+            : undefined,
+      }));
       const res = await api.issuePostConsultationDocuments(consultationId, payload);
       setDrafts([]);
       setPreviews(null);
@@ -306,29 +345,114 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
 
           {draft.document_type === 'medication_prescription' && (
             <div className="space-y-3 text-xs">
+              {/* Allergy Status & Patient Weight Banner */}
+              <div className="p-2.5 bg-white border border-slate-200 rounded-lg space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-800">Allergy Status *:</span>
+                    <button
+                      type="button"
+                      onClick={() => updateDraft(draft.id, { allergy_status: 'NKDA', allergens: '' })}
+                      className={`px-2.5 py-1 rounded text-xs font-bold border cursor-pointer ${
+                        draft.allergy_status !== 'ALLERGIES_RECORDED'
+                          ? 'bg-emerald-600 text-white border-emerald-700'
+                          : 'bg-slate-100 text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      NKDA (No Known Allergies)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateDraft(draft.id, { allergy_status: 'ALLERGIES_RECORDED' })}
+                      className={`px-2.5 py-1 rounded text-xs font-bold border cursor-pointer ${
+                        draft.allergy_status === 'ALLERGIES_RECORDED'
+                          ? 'bg-rose-700 text-white border-rose-800'
+                          : 'bg-slate-100 text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      Allergies Recorded
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-slate-700">Weight (kg):</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      placeholder="e.g. 65"
+                      value={draft.patient_weight_kg || ''}
+                      onChange={(e) =>
+                        updateDraft(draft.id, {
+                          patient_weight_kg: e.target.value ? parseFloat(e.target.value) : undefined,
+                        })
+                      }
+                      className="w-20 px-2 py-1 text-xs border border-slate-300 rounded bg-white"
+                    />
+                  </div>
+                </div>
+
+                {draft.allergy_status === 'ALLERGIES_RECORDED' && (
+                  <div className="p-2 bg-rose-50 border border-rose-200 rounded text-rose-900 space-y-1">
+                    <span className="font-bold block">Document Known Drug Allergens *:</span>
+                    <input
+                      type="text"
+                      placeholder="e.g. Penicillin, Sulphonamides"
+                      value={draft.allergens || ''}
+                      onChange={(e) => updateDraft(draft.id, { allergens: e.target.value })}
+                      className="w-full px-2.5 py-1 text-xs bg-white border border-rose-300 rounded"
+                    />
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
                   type="text"
                   placeholder="Diagnosis / Clinical Indication *"
                   value={draft.diagnosis_indication || ''}
                   onChange={(e) => updateDraft(draft.id, { diagnosis_indication: e.target.value })}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white"
                 />
                 <input
                   type="text"
                   placeholder="General Clinical Instructions"
                   value={draft.general_instructions || ''}
                   onChange={(e) => updateDraft(draft.id, { general_instructions: e.target.value })}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white"
                 />
               </div>
+
+              {/* Antibiotic stewardship override prompt */}
+              {(draft.medications || []).some((m) =>
+                /amox|augmentin|cipro|azith|doxy|ceft|metronid|penicillin/i.test(m.medicine_name)
+              ) &&
+                /migraine|headache|hypertension|asthma|diabetes|sprain|insomnia|back pain/i.test(
+                  draft.diagnosis_indication || ''
+                ) && (
+                  <div className="p-2.5 bg-amber-50 border border-amber-400 rounded-lg space-y-1.5 text-amber-950">
+                    <span className="font-bold block text-xs">
+                      Antimicrobial Stewardship: Antibiotic with Non-Infective Diagnosis
+                    </span>
+                    <p className="text-[11px] text-amber-900">
+                      Document the clinical justification for prescribing an antibiotic for "{draft.diagnosis_indication}":
+                    </p>
+                    <input
+                      type="text"
+                      placeholder="Clinical justification for antibiotic (required for audit)..."
+                      value={draft.stewardship_override_reason || ''}
+                      onChange={(e) => updateDraft(draft.id, { stewardship_override_reason: e.target.value })}
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-amber-300 rounded-lg text-slate-900"
+                    />
+                  </div>
+                )}
+
               <input
                 type="text"
-                placeholder="Practitioner Notes (e.g. Take with meals, avoid alcohol)"
+                placeholder="Practitioner Notes (internal notes, separated from patient copy)"
                 value={draft.practitioner_notes || ''}
                 onChange={(e) => updateDraft(draft.id, { practitioner_notes: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white"
               />
+
               {(draft.medications || []).map((med, mIdx) => (
                 <div key={mIdx} className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-4">
                   <input
@@ -344,7 +468,7 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
                   />
                   <input
                     type="text"
-                    placeholder="Strength (e.g. 500mg) *"
+                    placeholder="Strength (e.g. 500 mg) *"
                     value={med.strength}
                     onChange={(e) => {
                       const meds = [...(draft.medications || [])];
@@ -355,11 +479,13 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
                   />
                   <input
                     type="text"
-                    placeholder="Dosage (e.g. 1 tab) *"
+                    placeholder="Dosage (e.g. 2 capsules) *"
                     value={med.dosage}
                     onChange={(e) => {
                       const meds = [...(draft.medications || [])];
-                      meds[mIdx] = { ...meds[mIdx], dosage: e.target.value };
+                      const newDosage = e.target.value;
+                      const newQty = calculateMedQty(newDosage, meds[mIdx].frequency, meds[mIdx].duration);
+                      meds[mIdx] = { ...meds[mIdx], dosage: newDosage, quantity: newQty };
                       updateDraft(draft.id, { medications: meds });
                     }}
                     className="rounded border border-slate-300 bg-white px-2.5 py-1.5"
@@ -377,11 +503,13 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
                   />
                   <input
                     type="text"
-                    placeholder="Frequency (e.g. TDS) *"
+                    placeholder="Frequency (e.g. Every 8 hours / TDS) *"
                     value={med.frequency}
                     onChange={(e) => {
                       const meds = [...(draft.medications || [])];
-                      meds[mIdx] = { ...meds[mIdx], frequency: e.target.value };
+                      const newFreq = e.target.value;
+                      const newQty = calculateMedQty(meds[mIdx].dosage, newFreq, meds[mIdx].duration);
+                      meds[mIdx] = { ...meds[mIdx], frequency: newFreq, quantity: newQty };
                       updateDraft(draft.id, { medications: meds });
                     }}
                     className="rounded border border-slate-300 bg-white px-2.5 py-1.5"
@@ -392,25 +520,29 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
                     value={med.duration}
                     onChange={(e) => {
                       const meds = [...(draft.medications || [])];
-                      meds[mIdx] = { ...meds[mIdx], duration: e.target.value };
+                      const newDur = e.target.value;
+                      const newQty = calculateMedQty(meds[mIdx].dosage, meds[mIdx].frequency, newDur);
+                      meds[mIdx] = { ...meds[mIdx], duration: newDur, quantity: newQty };
                       updateDraft(draft.id, { medications: meds });
                     }}
                     className="rounded border border-slate-300 bg-white px-2.5 py-1.5"
                   />
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      placeholder="Quantity (Auto-calculated) *"
+                      value={med.quantity}
+                      onChange={(e) => {
+                        const meds = [...(draft.medications || [])];
+                        meds[mIdx] = { ...meds[mIdx], quantity: e.target.value };
+                        updateDraft(draft.id, { medications: meds });
+                      }}
+                      className="w-full rounded border border-emerald-300 bg-emerald-50/50 px-2.5 py-1.5 font-bold text-emerald-950"
+                    />
+                  </div>
                   <input
                     type="text"
-                    placeholder="Quantity (e.g. 21 Tabs) *"
-                    value={med.quantity}
-                    onChange={(e) => {
-                      const meds = [...(draft.medications || [])];
-                      meds[mIdx] = { ...meds[mIdx], quantity: e.target.value };
-                      updateDraft(draft.id, { medications: meds });
-                    }}
-                    className="rounded border border-slate-300 bg-white px-2.5 py-1.5"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Refill instructions"
+                    placeholder="Refill instructions (0 for Antibiotics)"
                     value={med.refill_instructions || ''}
                     onChange={(e) => {
                       const meds = [...(draft.medications || [])];

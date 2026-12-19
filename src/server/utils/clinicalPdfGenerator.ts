@@ -5,6 +5,8 @@ import {
   ClinicalLaboratoryRequestRecord,
   ClinicalSpecialistReferralRecord,
 } from '../../types/index.ts';
+import { generateRedesignedPrescriptionPdf } from '../clinical/prescriptionPdfRedesign.ts';
+import { formatPlainLanguageDirections } from '../clinical/prescriptionSafetyEngine.ts';
 
 function pdfEscape(str: string): string {
   return String(str || '')
@@ -89,6 +91,109 @@ export interface ClinicalPdfBuildInput {
  */
 export function generateClinicalDocumentPdfBuffer(input: ClinicalPdfBuildInput): Buffer {
   const { document: doc, prescription, labRequest, referral } = input;
+
+  if (doc.document_type === 'medication_prescription' && prescription) {
+    const structuredMeds = (prescription.medications || []).map((m: any) => {
+      const doseAmount = Number(
+        m.dose_amount || m.quantity_per_dose || (typeof m.dosage === 'string' ? m.dosage.match(/\d+/)?.[0] || 1 : 1)
+      );
+      const durationVal = Number(
+        m.duration_value || (typeof m.duration === 'string' ? m.duration.match(/\d+/)?.[0] || 7 : 7)
+      );
+      const qty = Number(m.quantity || doseAmount * 3 * durationVal);
+
+      return {
+        medicine_name: m.medicine_name || 'Prescribed Medicine',
+        brand_name: m.brand_name,
+        strength: m.strength || '',
+        dosage_form: m.dosage_form || 'Tablet',
+        dose_amount: doseAmount,
+        dose_unit: m.dose_unit || m.dosage_form || 'tablets',
+        route: m.route || 'Oral',
+        frequency: m.frequency || 'three_times_daily',
+        timing: m.timing || 'After meals',
+        duration_value: durationVal,
+        duration_unit: (m.duration_unit || 'days') as any,
+        quantity: qty,
+        quantity_in_words: m.quantity_in_words,
+        is_controlled_drug: Boolean(m.is_controlled_drug),
+        plain_language_directions:
+          m.plain_language_directions ||
+          formatPlainLanguageDirections({
+            medicine_name: m.medicine_name,
+            strength: m.strength,
+            dosage_form: m.dosage_form || 'Tablet',
+            dose_amount: doseAmount,
+            dose_unit: m.dose_unit || m.dosage_form || 'tablets',
+            route: m.route || 'Oral',
+            frequency: m.frequency || 'three_times_daily',
+            timing: m.timing || 'After meals',
+            duration_value: durationVal,
+            duration_unit: (m.duration_unit || 'days') as any,
+            quantity: qty,
+          } as any),
+        refills_count: m.refills_count || 0,
+        refill_expiry_date: m.refill_expiry_date,
+        refill_instructions: m.refill_instructions,
+        patient_instructions: m.clinical_instructions || m.additional_instructions,
+        warnings: m.warnings,
+        indication: m.indication || prescription.diagnosis_indication,
+        substitution_allowed: m.substitution_allowed !== false,
+      };
+    });
+
+    return generateRedesignedPrescriptionPdf({
+      prescription_reference: doc.document_reference,
+      verification_code: doc.verification_code,
+      status: doc.status || 'issued',
+      is_copy: Boolean((doc as any).is_copy),
+      is_test_data: Boolean((doc as any).is_test_data || doc.facility_name?.includes('Test')),
+      patient: {
+        id: doc.patient_id,
+        patient_number: (doc as any).patient_number || doc.patient_id,
+        full_name: doc.patient_name,
+        dob: doc.patient_dob,
+        phone: doc.patient_phone,
+        address: (doc as any).patient_address,
+        sex: (doc as any).patient_sex || 'Unspecified',
+        weight_kg: (doc as any).patient_weight_kg,
+        allergy_status:
+          (doc as any).allergy_status || ((doc as any).patient_allergies?.length ? 'ALLERGIES_RECORDED' : 'NKDA'),
+        allergies: (doc as any).patient_allergies || [],
+        allergy_verified_by: (doc as any).allergy_verified_by || doc.practitioner_name,
+        allergy_verified_at: (doc as any).allergy_verified_at || doc.issued_at,
+      },
+      practitioner: {
+        id: doc.practitioner_id,
+        full_name: doc.practitioner_name,
+        designation: doc.practitioner_category,
+        qualifications: doc.practitioner_qualifications,
+        registration_number: doc.practitioner_reg_number,
+        regulator: (doc as any).practitioner_regulator || 'KMPDC',
+        facility_id: doc.facility_id,
+        facility_name: doc.facility_name,
+        facility_license_number: (doc as any).facility_license_number,
+        facility_phone: doc.facility_phone,
+        facility_email: (doc as any).facility_email,
+        facility_address: doc.facility_address,
+      },
+      encounter: {
+        consultation_id: doc.consultation_id,
+        appointment_number: doc.appointment_number,
+        consultation_date: doc.consultation_date,
+        issued_at: doc.issued_at,
+        valid_until: doc.expires_at,
+        diagnosis_summary: prescription.diagnosis_indication,
+        late_signing_reason: (doc as any).late_signing_reason,
+      },
+      medications: structuredMeds,
+      general_instructions: prescription.general_instructions,
+      patient_instructions: undefined, // internal practitioner notes stripped from patient copy
+      warnings: (prescription as any).warnings,
+      practitioner_signature: doc.practitioner_signature,
+    });
+  }
+
   const lines: string[] = [];
 
   const drawText = (x: number, y: number, text: string, size = 10, bold = false) => {

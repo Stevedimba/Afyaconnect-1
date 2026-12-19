@@ -761,10 +761,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   }, [activePortalDoor]);
 
   return (
-    <div className="min-h-screen lg:min-h-dvh bg-gradient-to-b from-[#EBF3FF] via-[#F5F9FF] to-[#E2EEFE] text-slate-900 flex flex-col justify-between px-3 py-2 sm:px-5 sm:py-2.5 lg:px-8 lg:py-2 overflow-x-hidden">
+    <div className="min-h-screen lg:min-h-dvh bg-gradient-to-b from-[#EBF3FF] via-[#F5F9FF] to-[#E2EEFE] text-slate-900 flex flex-col justify-between px-4 py-2 sm:px-5 sm:py-2.5 lg:px-8 lg:py-2 overflow-x-hidden">
       {/* Top Bar Brand with Klinik Telehealth Logo */}
-      <header className="max-w-7xl w-full mx-auto flex items-center justify-between gap-3 sm:gap-6 pb-2 border-b border-slate-200/80 shrink-0">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+      <header className="max-w-7xl w-full mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-6 pb-2 border-b border-slate-200/80 shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink-0">
           <div className="bg-white rounded-xl p-1 sm:p-1.5 shadow-xs border border-slate-200 flex items-center justify-center shrink-0">
             <img
               src="/assets/aistudio/Klinik-Telehealth-LOGO_61b54137.webp"
@@ -773,9 +773,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               className="h-7 sm:h-8 w-auto object-contain"
             />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-base sm:text-lg font-extrabold tracking-tight bg-white px-2 py-0.5 rounded-lg shadow-xs border border-slate-200 leading-tight shrink-0">
+          <div className="min-w-0 shrink-0">
+            <div className="flex items-center gap-2 flex-nowrap sm:flex-wrap">
+              <h1 className="text-base sm:text-lg font-extrabold tracking-tight bg-white px-2 py-0.5 rounded-lg shadow-xs border border-slate-200 leading-tight shrink-0 whitespace-nowrap">
                 <span className="text-slate-900">Afya</span>
                 <span className="text-[#00A3FF]">Connect</span>
               </h1>
@@ -789,7 +789,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 text-xs shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 text-xs w-full sm:w-auto sm:shrink-0">
           {activePortalDoor !== 'selector' && (
             <button
               type="button"
@@ -802,7 +802,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 setDetectedStaffAccount(null);
                 setCourierError(null);
               }}
-              className="flex items-center gap-1.5 min-h-[36px] px-2.5 sm:px-3 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-medium transition-colors cursor-pointer text-xs whitespace-nowrap shrink-0 shadow-xs"
+              className="flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-medium transition-colors cursor-pointer text-sm sm:text-xs whitespace-nowrap shrink-0 shadow-xs"
             >
               <ArrowLeft className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               <span className="hidden sm:inline">Back to Portal Selection</span>
@@ -818,12 +818,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 setCourierError(null);
                 setDetectedStaffAccount(null);
               }}
-              className="flex items-center gap-1.5 min-h-[36px] px-2.5 sm:px-3 py-1 rounded-lg bg-white hover:bg-slate-50 text-emerald-700 border border-emerald-300/80 font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] sm:min-h-[36px] px-1.5 sm:px-3 py-1 rounded-lg bg-white hover:bg-slate-50 text-emerald-700 border border-emerald-300/80 font-semibold text-[13px] min-[390px]:text-sm sm:text-xs transition-colors cursor-pointer whitespace-nowrap sm:shrink-0 shadow-xs"
               title="Sign in for verified delivery couriers"
             >
               <Truck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>Courier Sign In</span>
-              <ChevronRight className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <ChevronRight className="w-3.5 h-3.5 text-emerald-600 shrink-0 hidden sm:inline" />
             </button>
           )}
 
@@ -839,7 +839,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 setDetectedStaffAccount(null);
                 setCourierError(null);
               }}
-              className="flex items-center gap-1.5 min-h-[36px] px-2.5 sm:px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] sm:min-h-[36px] px-1.5 sm:px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold text-[13px] min-[390px]:text-sm sm:text-xs transition-colors cursor-pointer whitespace-nowrap sm:shrink-0 shadow-xs"
               aria-label="Open Klinik Staff Sign In"
               title="Sign in for all activated Klinik staff, Group CEO, Finance & Platform SuperAdmin"
             >
@@ -855,11 +855,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <main className="max-w-7xl w-full mx-auto my-auto py-1 sm:py-2 flex flex-col items-center justify-center flex-1 min-h-0">
         {/* Inactivity Alert / Notice */}
         {inactivityLoggedOut && (
-          <div className="w-full mb-6 p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-200 flex items-start gap-3">
-            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div className="w-full mb-6 p-4 bg-[#FEF3C7] border border-[#F59E0B] rounded-xl text-xs flex items-start gap-3 shadow-xs">
+            <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
             <div>
-              <span className="font-semibold text-amber-100">Session Expired</span>
-              <p className="text-[11px] text-amber-300/80 mt-0.5">
+              <span className="font-bold text-[#78350F]">Session Expired</span>
+              <p className="text-[11px] text-[#92400E] mt-0.5">
                 Your session was securely logged off due to inactivity to protect sensitive health data. Please select your portal to continue.
               </p>
             </div>
@@ -1474,20 +1474,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
 
             {/* TWO PRIMARY PORTAL CARDS - SIDE BY SIDE ON TABLET (md:) & DESKTOP (lg:, xl:) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 lg:gap-6 items-stretch max-w-7xl mx-auto w-full">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6 items-stretch max-w-7xl mx-auto w-full">
               {/* CARD A: FACILITY PORTAL */}
               <section
                 aria-label="Facility Portal"
-                className="bg-white border border-[#E5EDF5] hover:border-[#2784D8]/50 rounded-2xl p-3 sm:p-3.5 lg:p-4 flex flex-col lg:flex-row gap-3 sm:gap-3.5 lg:gap-4 justify-between transition-all duration-200 shadow-xs hover:shadow-md relative group"
+                className="bg-white border border-[#E5EDF5] hover:border-[#2784D8]/50 rounded-2xl p-4 sm:p-6 md:p-3.5 lg:p-4 flex flex-col lg:flex-row gap-3 sm:gap-3.5 lg:gap-4 justify-between transition-all duration-200 shadow-xs hover:shadow-md relative group"
               >
-                {/* Dedicated Visual Column (Left ~37% on desktop/landscape tablet, top banner on portrait tablet & mobile) */}
-                <div className="w-full lg:w-[37%] shrink-0 rounded-xl overflow-hidden bg-[#EAF2FB] flex items-center justify-center relative h-40 sm:h-44 md:h-40 lg:h-auto lg:min-h-[340px] lg:max-h-[420px]">
+                {/* Dedicated Visual Column (Left ~37% on desktop/landscape tablet, uncropped square portrait on mobile) */}
+                <div className="w-full lg:w-[37%] shrink-0 rounded-2xl sm:rounded-xl overflow-hidden bg-[#EAF2FB] flex items-center justify-center relative aspect-[1/1] sm:aspect-auto h-auto sm:h-44 md:h-40 lg:h-auto lg:min-h-[340px] lg:max-h-[420px]">
                   <img
                     src="/assets/images/afya-facility-professional.png"
                     alt="Smiling female healthcare professional wearing white coat and stethoscope holding a tablet"
                     loading="eager"
                     decoding="async"
-                    className="w-full h-full object-cover object-top rounded-xl transition-transform duration-300 group-hover:scale-[1.02]"
+                    className="w-full h-full object-cover object-[center_15%] sm:object-top rounded-2xl sm:rounded-xl transition-transform duration-300 group-hover:scale-[1.02]"
                   />
                 </div>
 
@@ -1499,45 +1499,45 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0">
                         <Building2 className="w-4 h-4 sm:w-5 sm:h-5" />
                       </div>
-                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#2784D8] text-right px-2.5 py-0.5 rounded-full bg-[#EAF2FC]">
+                      <div className="flex items-center gap-1.5 text-xs sm:text-[11px] font-semibold text-[#2784D8] text-right px-2.5 py-0.5 rounded-full bg-[#EAF2FC] whitespace-nowrap shrink-0">
                         <span>Facility Portal</span>
                       </div>
                     </div>
 
                     <div>
-                      <div className="text-[10px] sm:text-[11px] font-semibold text-[#64748B] uppercase tracking-wider">
+                      <div className="text-[11px] sm:text-[11px] font-semibold text-[#64748B] uppercase tracking-wider">
                         Healthcare Facilities &amp; Professionals
                       </div>
-                      <h3 className="text-lg sm:text-xl font-extrabold text-[#17324D] group-hover:text-[#2784D8] transition-colors leading-snug">
+                      <h3 className="text-xl sm:text-2xl md:text-xl font-extrabold text-[#17324D] group-hover:text-[#2784D8] transition-colors leading-snug">
                         Facility Portal
                       </h3>
-                      <p className="text-xs text-[#64748B] mt-1 leading-snug">
+                      <p className="text-sm sm:text-xs text-[#64748B] mt-1 leading-snug">
                         Built for pharmacies, clinics, wellness centres and independent healthcare professionals delivering better care through smarter technology.
                       </p>
                     </div>
 
                     {/* Features List */}
-                    <ul className="space-y-1.5 text-xs text-[#64748B] pt-2 border-t border-[#E8EEF4]">
+                    <ul className="space-y-2 sm:space-y-1.5 text-sm sm:text-xs text-[#64748B] pt-2 border-t border-[#E8EEF4]">
                       <li className="flex items-start gap-2">
-                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-1 sm:mt-0.5">
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </div>
                         <span>Teleconsultations &amp; Pharmacy Services</span>
                       </li>
                       <li className="flex items-start gap-2">
-                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-1 sm:mt-0.5">
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </div>
                         <span>Therapy &amp; Counselling</span>
                       </li>
                       <li className="flex items-start gap-2">
-                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-1 sm:mt-0.5">
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </div>
                         <span>Medicine Delivery</span>
                       </li>
                       <li className="flex items-start gap-2">
-                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF2FC] text-[#2784D8] flex items-center justify-center shrink-0 mt-1 sm:mt-0.5">
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </div>
                         <span>Patient Management Tools</span>
@@ -1546,22 +1546,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </div>
 
                   {/* CTAs */}
-                  <div className="pt-2.5 mt-2.5 border-t border-[#E8EEF4] space-y-1.5">
+                  <div className="pt-2.5 mt-2.5 border-t border-[#E8EEF4] space-y-2 sm:space-y-1.5">
                     <button
                       type="button"
                       onClick={() => setActivePortalDoor('facility')}
-                      className="w-full min-h-[40px] py-2 px-4 bg-[#0066CC] hover:bg-[#0052a3] text-white font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0066CC]"
+                      className="w-full min-h-[48px] sm:min-h-[40px] py-2 px-4 bg-[#0066CC] hover:bg-[#0052a3] text-white font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer text-sm sm:text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0066CC]"
                     >
                       <span>Continue as Facility</span>
                       <ArrowRight className="w-4 h-4 shrink-0" />
                     </button>
 
-                    <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-[#64748B]">
-                      <span className="truncate">New pharmacy or centre?</span>
+                    <div className="flex items-center justify-between gap-3 sm:gap-2 text-sm sm:text-xs text-[#64748B]">
+                      <span className="min-w-0 leading-tight sm:truncate">New pharmacy or centre?</span>
                       <button
                         type="button"
                         onClick={() => setIsSelfSignUpOpen(true)}
-                        className="text-[#0066CC] hover:text-[#0052a3] font-bold hover:underline cursor-pointer py-0.5 px-1 rounded whitespace-nowrap shrink-0"
+                        className="text-[#0066CC] hover:text-[#0052a3] font-bold hover:underline cursor-pointer min-h-[44px] sm:min-h-0 py-0.5 px-1 rounded whitespace-nowrap shrink-0 flex items-center"
                       >
                         Register Facility →
                       </button>
@@ -1573,16 +1573,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {/* CARD B: CUSTOMER & PATIENT PORTAL */}
               <section
                 aria-label="Customer and Patient Portal"
-                className="bg-white border border-[#E5EDF5] hover:border-[#119B91]/50 rounded-2xl p-3 sm:p-3.5 lg:p-4 flex flex-col lg:flex-row gap-3 sm:gap-3.5 lg:gap-4 justify-between transition-all duration-200 shadow-xs hover:shadow-md relative group"
+                className="bg-white border border-[#E5EDF5] hover:border-[#119B91]/50 rounded-2xl p-4 sm:p-6 md:p-3.5 lg:p-4 flex flex-col lg:flex-row gap-3 sm:gap-3.5 lg:gap-4 justify-between transition-all duration-200 shadow-xs hover:shadow-md relative group"
               >
-                {/* Dedicated Visual Column (Left ~37% on desktop/landscape tablet, top banner on portrait tablet & mobile) */}
-                <div className="w-full lg:w-[37%] shrink-0 rounded-xl overflow-hidden bg-[#E8F6F3] flex items-center justify-center relative h-40 sm:h-44 md:h-40 lg:h-auto lg:min-h-[340px] lg:max-h-[420px]">
+                {/* Dedicated Visual Column (Left ~37% on desktop/landscape tablet, uncropped square portrait on mobile) */}
+                <div className="w-full lg:w-[37%] shrink-0 rounded-2xl sm:rounded-xl overflow-hidden bg-[#E8F6F3] flex items-center justify-center relative aspect-[1/1] sm:aspect-auto h-auto sm:h-44 md:h-40 lg:h-auto lg:min-h-[340px] lg:max-h-[420px]">
                   <img
                     src="/assets/images/afya-customer-portal.png"
                     alt="Smiling African woman wearing green clothing holding a smartphone"
                     loading="eager"
                     decoding="async"
-                    className="w-full h-full object-cover object-top rounded-xl transition-transform duration-300 group-hover:scale-[1.02]"
+                    className="w-full h-full object-cover object-[center_15%] sm:object-top rounded-2xl sm:rounded-xl transition-transform duration-300 group-hover:scale-[1.02]"
                   />
                 </div>
 
@@ -1594,45 +1594,45 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0">
                         <User className="w-4 h-4 sm:w-5 sm:h-5" />
                       </div>
-                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#119B91] text-right px-2.5 py-0.5 rounded-full bg-[#EAF5F4]">
+                      <div className="flex items-center gap-1.5 text-xs sm:text-[11px] font-semibold text-[#119B91] text-right px-2.5 py-0.5 rounded-full bg-[#EAF5F4] whitespace-nowrap shrink-0">
                         <span>Customer Portal</span>
                       </div>
                     </div>
 
                     <div>
-                      <div className="text-[10px] sm:text-[11px] font-semibold text-[#64748B] uppercase tracking-wider">
+                      <div className="text-[11px] sm:text-[11px] font-semibold text-[#64748B] uppercase tracking-wider">
                         Personal Healthcare &amp; Wellness
                       </div>
-                      <h3 className="text-lg sm:text-xl font-extrabold text-[#17324D] group-hover:text-[#119B91] transition-colors leading-snug">
+                      <h3 className="text-xl sm:text-2xl md:text-xl font-extrabold text-[#17324D] group-hover:text-[#119B91] transition-colors leading-snug">
                         Customer Portal
                       </h3>
-                      <p className="text-xs text-[#64748B] mt-1 leading-snug">
+                      <p className="text-sm sm:text-xs text-[#64748B] mt-1 leading-snug">
                         Access quality healthcare services anywhere, anytime.
                       </p>
                     </div>
 
                     {/* Features List */}
-                    <ul className="space-y-1.5 text-xs text-[#64748B] pt-2 border-t border-[#E8EEF4]">
+                    <ul className="space-y-2 sm:space-y-1.5 text-sm sm:text-xs text-[#64748B] pt-2 border-t border-[#E8EEF4]">
                       <li className="flex items-start gap-2">
-                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-1 sm:mt-0.5">
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </div>
                         <span>Book a Consultation</span>
                       </li>
                       <li className="flex items-start gap-2">
-                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-1 sm:mt-0.5">
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </div>
                         <span>Order Medicines</span>
                       </li>
                       <li className="flex items-start gap-2">
-                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-1 sm:mt-0.5">
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </div>
                         <span>Access Therapy &amp; Wellness</span>
                       </li>
                       <li className="flex items-start gap-2">
-                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-3.5 h-3.5 rounded-full bg-[#EAF5F4] text-[#119B91] flex items-center justify-center shrink-0 mt-1 sm:mt-0.5">
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </div>
                         <span>Track Your Orders</span>
@@ -1641,11 +1641,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </div>
 
                   {/* CTAs */}
-                  <div className="pt-2.5 mt-2.5 border-t border-[#E8EEF4] space-y-1.5">
+                  <div className="pt-2.5 mt-2.5 border-t border-[#E8EEF4] space-y-2 sm:space-y-1.5">
                     <button
                       type="button"
                       onClick={() => openCustomerAuth('login-password')}
-                      className="w-full min-h-[40px] py-2 px-4 bg-[#119B91] hover:bg-[#0e827a] text-white font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#119B91]"
+                      className="w-full min-h-[48px] sm:min-h-[40px] py-2 px-4 bg-[#119B91] hover:bg-[#0e827a] text-white font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer text-sm sm:text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#119B91]"
                     >
                       <span>Continue as Customer</span>
                       <ArrowRight className="w-4 h-4 shrink-0" />
@@ -1654,7 +1654,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => openCustomerAuth('register')}
-                      className="w-full min-h-[30px] py-1 px-2 border border-[#119B91]/30 hover:bg-[#EAF5F4] text-[#119B91] hover:text-[#0e827a] rounded-xl text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      className="w-full min-h-[48px] sm:min-h-[30px] py-1 px-1.5 sm:px-2 border border-[#119B91]/30 hover:bg-[#EAF5F4] text-[#119B91] hover:text-[#0e827a] rounded-xl text-[12px] min-[400px]:text-[13px] sm:text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap"
                     >
                       <Sparkles className="w-3 h-3 text-[#119B91] shrink-0" />
                       <span>New to AfyaConnect? Create Free Account →</span>
@@ -1665,25 +1665,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
 
             {/* TRUST BADGES BAR */}
-            <div className="mt-2.5 sm:mt-3.5 max-w-7xl mx-auto w-full bg-white/90 backdrop-blur-xs border border-[#E5EDF5] rounded-xl py-1.5 sm:py-2 px-3 sm:px-6 shadow-xs flex flex-wrap items-center justify-around gap-x-4 gap-y-1.5 text-[11px] sm:text-xs font-semibold text-[#17324D] shrink-0">
-              <div className="flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#2784D8]" />
-                <span>Trusted Healthcare</span>
+            <div className="mt-3 sm:mt-3.5 max-w-7xl mx-auto w-full bg-white/90 backdrop-blur-xs border border-[#E5EDF5] rounded-xl p-4 sm:py-2 sm:px-6 shadow-xs grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-around gap-x-3 gap-y-3 sm:gap-x-4 sm:gap-y-1.5 text-[13px] sm:text-xs leading-tight font-semibold text-[#17324D] shrink-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <ShieldCheck className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#2784D8] shrink-0" />
+                <span className="min-w-0">Trusted Healthcare</span>
               </div>
               <div className="hidden sm:block w-px h-3.5 bg-[#E8EEF4]" />
-              <div className="flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-[#2784D8]" />
-                <span>Secure &amp; Reliable</span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#2784D8] shrink-0" />
+                <span className="min-w-0">Secure &amp; Reliable</span>
               </div>
               <div className="hidden sm:block w-px h-3.5 bg-[#E8EEF4]" />
-              <div className="flex items-center gap-1.5">
-                <Smartphone className="w-3.5 h-3.5 text-[#2784D8]" />
-                <span>Accessible Anywhere</span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Smartphone className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#2784D8] shrink-0" />
+                <span className="min-w-0">Accessible Anywhere</span>
               </div>
               <div className="hidden sm:block w-px h-3.5 bg-[#E8EEF4]" />
-              <div className="flex items-center gap-1.5">
-                <HeartPulse className="w-3.5 h-3.5 text-[#119B91]" />
-                <span>Better Health for All</span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <HeartPulse className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#119B91] shrink-0" />
+                <span className="min-w-0">Better Health for All</span>
               </div>
             </div>
           </div>
@@ -1691,12 +1691,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       </main>
 
       {/* Footer */}
-      <footer className="max-w-7xl w-full mx-auto pt-2 pb-1 border-t border-[#E5EDF5] flex flex-col md:flex-row items-center justify-between text-[11px] text-[#64748B] gap-1.5 shrink-0">
-        <div className="text-center md:text-left whitespace-nowrap font-medium">
+      <footer className="max-w-7xl w-full mx-auto pt-2 pb-1 border-t border-[#E5EDF5] flex flex-col md:flex-row items-center justify-between text-xs sm:text-[11px] text-[#64748B] gap-1.5 shrink-0">
+        <div className="text-center md:text-left sm:whitespace-nowrap font-medium">
           © 2026 Klinik Telehealth Ltd. All rights reserved.
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px]">
-          <div className="flex items-center gap-3 flex-wrap justify-center font-medium">
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 sm:gap-y-1 text-sm sm:text-[11px] text-center">
+          <div className="flex items-center gap-x-3 gap-y-2 sm:gap-y-1 flex-wrap justify-center font-medium">
             <a
               href="/privacy-policy"
               onClick={(e) => {
@@ -1704,7 +1704,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 window.history.pushState({}, '', '/privacy-policy');
                 window.dispatchEvent(new PopStateEvent('popstate'));
               }}
-              className="text-[#64748B] hover:text-[#17324D] hover:underline transition-colors cursor-pointer whitespace-nowrap"
+              className="text-[#64748B] hover:text-[#17324D] hover:underline transition-colors cursor-pointer whitespace-nowrap inline-flex items-center min-h-[44px] sm:min-h-0 px-1 sm:px-0"
             >
               Privacy Policy
             </a>
@@ -1716,7 +1716,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 window.history.pushState({}, '', '/terms-of-service');
                 window.dispatchEvent(new PopStateEvent('popstate'));
               }}
-              className="text-[#64748B] hover:text-[#17324D] hover:underline transition-colors cursor-pointer whitespace-nowrap"
+              className="text-[#64748B] hover:text-[#17324D] hover:underline transition-colors cursor-pointer whitespace-nowrap inline-flex items-center min-h-[44px] sm:min-h-0 px-1 sm:px-0"
             >
               Terms of Service
             </a>
@@ -1745,7 +1745,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   window.open(gmailWeb, '_blank');
                 }, 400);
               }}
-              className="text-[#64748B] hover:text-[#17324D] hover:underline transition-colors cursor-pointer whitespace-nowrap"
+              className="text-[#64748B] hover:text-[#17324D] hover:underline transition-colors cursor-pointer whitespace-nowrap inline-flex items-center min-h-[44px] sm:min-h-0 px-1 sm:px-0"
             >
               Support
             </a>

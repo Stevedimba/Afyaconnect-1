@@ -9858,7 +9858,18 @@ export const api = {
 
   async issueConsultationPrescription(
     apptId: string,
-    payload: { diagnosis_indication?: string; general_instructions?: string; medications: ConsultationPrescriptionItem[] }
+    payload: {
+      diagnosis_indication?: string;
+      general_instructions?: string;
+      internal_notes?: string;
+      allergy_status?: string;
+      allergies?: any[];
+      patient_weight_kg?: number;
+      late_signing_reason?: string;
+      stewardship_override_reason?: string;
+      controlled_drug_pin?: string;
+      medications: any[];
+    }
   ): Promise<{
     success: boolean;
     prescription: ConsultationPrescriptionPdfRecord;
