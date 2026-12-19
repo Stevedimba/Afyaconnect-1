@@ -873,8 +873,11 @@ export interface UserSession {
   name: string;
   email: string;
   role: Role;
+  application_role?: string;
+  role_display?: string;
   phone: string;
-  status: 'active' | 'suspended' | 'deactivated';
+  status: 'active' | 'pending_invitation' | 'suspended' | 'deactivated';
+  account_status?: 'ACTIVE' | 'PENDING_INVITATION' | 'SUSPENDED' | 'DEACTIVATED';
   mfa_enabled: boolean;
   last_login?: string;
   avatar_url?: string;
@@ -884,6 +887,12 @@ export interface UserSession {
   created_at?: string;
   employee_id?: string;
   practitioner_subtype?: PractitionerSubtype;
+  clinical_discipline?: string;
+  professional_designation?: string;
+  registration_number?: string;
+  licensing_body?: string;
+  auth_provider_linked?: boolean;
+  membership_id?: string;
   department_ids?: string[];
   branch_ids?: string[];
   assigned_corporate_client_ids?: string[];
@@ -4345,6 +4354,8 @@ export interface ProfessionalProfile {
   category_id: string;
   category_name: string;
   category_slug: string;
+  clinical_discipline?: string;
+  specialty?: string;
   full_name: string;
   title?: string;
   photo_url?: string;
@@ -4355,14 +4366,19 @@ export interface ProfessionalProfile {
   years_experience: number;
   specializations: string[];
   languages: string[];
+  department_ids?: string[];
+  consultation_modes?: string[];
   consultation_fee_kes: number;
   physical_enabled: boolean;
   phone_enabled: boolean;
   video_enabled: boolean;
   chat_enabled: boolean;
+  is_verified?: boolean;
+  is_featured?: boolean;
+  practice_mode?: string;
   verification_status: ProfessionalVerificationStatus;
   verification_state?: PractitionerLifecycleStatus;
-  regulatory_verification_status?: 'pending' | 'verified' | 'rejected' | 'suspended';
+  regulatory_verification_status?: 'pending' | 'pending_verification' | 'verified' | 'rejected' | 'suspended';
   is_first_practitioner?: boolean;
   verified_at?: string;
   verified_by?: string;
@@ -5902,11 +5918,13 @@ export interface FacilityUserAssignment {
   facility_type: FacilityCategoryType;
   role_code: Role;
   practitioner_subtype?: PractitionerSubtype;
+  professional_designation?: string;
+  clinical_discipline?: string;
   department_ids: string[];
   branch_ids: string[];
   assigned_corporate_client_ids: string[];
   custom_permission_overrides?: CentrePermissionEntry[];
-  status: 'active' | 'suspended' | 'deactivated';
+  status: 'active' | 'pending_invitation' | 'suspended' | 'deactivated';
   assigned_by_id: string;
   assigned_by_name: string;
   created_at: string;
@@ -5916,7 +5934,9 @@ export interface FacilityUserAssignment {
 export interface SensitiveRoleChangeRequest {
   id: string;
   facility_id: string;
+  facility_name?: string;
   target_user_id: string;
+  target_user_email?: string;
   target_user_name: string;
   current_role: Role;
   requested_role: Role;
@@ -5924,12 +5944,129 @@ export interface SensitiveRoleChangeRequest {
   justification: string;
   requested_by_id: string;
   requested_by_name: string;
-  status: 'pending_owner_approval' | 'approved' | 'rejected';
+  status: 'pending_owner_approval' | 'pending_superadmin_approval' | 'approved' | 'rejected';
+  requires_superadmin_approval?: boolean;
   reviewed_by_id?: string;
   reviewed_by_name?: string;
   review_notes?: string;
   created_at: string;
   reviewed_at?: string;
+}
+
+export interface StaffInvitationRecord {
+  id: string;
+  user_id: string;
+  facility_id: string;
+  facility_name?: string;
+  email: string;
+  full_name: string;
+  role?: Role;
+  role_code?: Role;
+  invited_role?: Role;
+  application_role?: string | null;
+  practitioner_subtype?: string;
+  clinical_discipline?: string;
+  token_hash: string;
+  purpose?: 'staff_invite' | 'practitioner_invite' | 'password_reset';
+  status?: 'PENDING' | 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED' | 'EXPIRED' | 'ACCEPTED' | 'REVOKED';
+  delivery_status: 'PENDING' | 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED' | 'EXPIRED' | 'ACCEPTED';
+  provider?: string;
+  provider_message_id?: string;
+  error_code?: string;
+  last_error_code?: string;
+  error_message?: string;
+  delivery_error?: string;
+  attempt_count: number;
+  last_attempt_at?: string;
+  last_sent_at?: string;
+  sent_at?: string;
+  accepted_at?: string;
+  used_at?: string;
+  expires_at: string;
+  invited_by_id?: string;
+  invited_by_name?: string;
+  created_by?: string;
+  created_by_name?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface AdminApprovalRequestRecord {
+  id: string;
+  facility_id: string;
+  facility_name: string;
+  request_type: 'create_facility_admin' | 'promote_facility_admin';
+  target_user_id?: string;
+  target_email: string;
+  target_name: string;
+  target_phone?: string;
+  current_role?: Role;
+  requested_role: Role;
+  justification?: string;
+  department_ids?: string[];
+  requested_by_id: string;
+  requested_by_name: string;
+  requested_by_email?: string;
+  status: 'PENDING_SUPERADMIN_APPROVAL' | 'APPROVED' | 'REJECTED';
+  reviewed_by?: string;
+  reviewed_by_id?: string;
+  reviewed_by_name?: string;
+  review_notes?: string;
+  created_at: string;
+  reviewed_at?: string;
+  updated_at?: string;
+}
+
+export interface IdentityAuditLogRecord {
+  id: string;
+  facility_id?: string;
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  action:
+    | 'STAFF_CREATED'
+    | 'ROLE_ASSIGNED'
+    | 'ROLE_CHANGED'
+    | 'ADMIN_APPROVAL_REQUESTED'
+    | 'ADMIN_APPROVAL_GRANTED'
+    | 'ADMIN_APPROVAL_REJECTED'
+    | 'ADMIN_APPROVED'
+    | 'ADMIN_REJECTED'
+    | 'WELCOME_EMAIL_SENT'
+    | 'WELCOME_EMAIL_FAILED'
+    | 'INVITATION_ACCEPTED'
+    | 'PASSWORD_SET'
+    | 'PASSWORD_RESET_REQUESTED'
+    | 'ACCOUNT_SUSPENDED'
+    | 'ACCOUNT_DEACTIVATED'
+    | 'ACCOUNT_REACTIVATED'
+    | 'USER_SUSPENDED'
+    | 'USER_DEACTIVATED'
+    | 'USER_REACTIVATED'
+    | 'LOGIN_SUCCESS'
+    | 'LOGIN_DENIED'
+    | 'UNAUTHORIZED_ACCESS_BLOCKED'
+    | 'ACCOUNT_RECONCILED'
+    | 'IDENTITY_RECONCILED';
+  target_user_id?: string;
+  target_email?: string;
+  details: string;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface StaffLinkageSummary {
+  facility_id: string;
+  subscription_count: number;
+  subscription_status: string;
+  total_staff_records: number;
+  linked_auth_accounts: number;
+  active_accounts: number;
+  pending_invitations: number;
+  suspended_accounts: number;
+  deactivated_accounts: number;
+  practitioner_profiles_count: number;
+  unlinked_profiles_count: number;
 }
 
 export interface ClinicalBreakGlassGrant {

@@ -196,6 +196,9 @@ import {
   CorporateWellnessPackage,
   CentreRbacAuditLog,
   ResolvedCentreRbacContext,
+  StaffLinkageSummary,
+  AdminApprovalRequestRecord,
+  StaffInvitationRecord,
   KlinikDepartmentCode,
   KlinikPermissionLevel,
   KlinikPermissionAction,
@@ -2516,11 +2519,27 @@ export const api = {
     mfa_enabled?: boolean;
     must_change_password?: boolean;
     employee_id?: string;
+    clinical_discipline?: string;
+    registration_number?: string;
+    licensing_body?: string;
+    justification?: string;
   }): Promise<{
-    user: UserSession;
-    credentials: {
+    success?: boolean;
+    pending_superadmin_approval?: boolean;
+    approval_request?: AdminApprovalRequestRecord;
+    message?: string;
+    user?: UserSession;
+    data?: UserSession;
+    invitation?: {
+      id: string;
+      status: string;
+      delivery_status: string;
+      delivered: boolean;
+      error_message?: string;
+      expires_at: string;
+    };
+    credentials?: {
       username: string;
-      temp_password: string;
       role: Role;
       employee_id?: string;
       mfa_enforced: boolean;
@@ -8444,8 +8463,37 @@ export const api = {
   },
 
   // ==========================================
-  // PROFESSIONAL CENTRE RBAC & CLINICAL PRIVACY API
+  // AUTHORITATIVE SESSION & CENTRE RBAC API
   // ==========================================
+
+  async getAuthMe(
+    facilityId?: string,
+    overrideSupabaseToken?: string
+  ): Promise<{
+    authenticated: boolean;
+    user: UserSession;
+    active_facility_id: string | null;
+    facility_context: ResolvedCentreRbacContext | null;
+    memberships: FacilityUserAssignment[];
+  }> {
+    const query = facilityId ? `?facility_id=${encodeURIComponent(facilityId)}` : '';
+    const headers = overrideSupabaseToken
+      ? {
+          'Content-Type': 'application/json',
+          'x-supabase-token': overrideSupabaseToken,
+          Authorization: `Bearer ${overrideSupabaseToken}`,
+        }
+      : await getFreshAuthHeaders();
+    const res = await fetch(`/api/auth/me${query}`, { headers });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw buildAuthApiError(res, data);
+    }
+    if (data?.user) {
+      setSession(data.user);
+    }
+    return data;
+  },
 
   async getMyFacilities(): Promise<{
     facilities: Array<{
@@ -8461,7 +8509,7 @@ export const api = {
     }>;
   }> {
     await ensureFreshSupabaseToken();
-    const res = await fetch('/api/auth/my-facilities', { headers: getHeaders() });
+    const res = await fetch('/api/auth/my-facilities', { headers: await getFreshAuthHeaders() });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;
@@ -8473,14 +8521,18 @@ export const api = {
     facility_type: FacilityCategoryType;
     role_code: Role;
     assignment?: FacilityUserAssignment;
+    user?: UserSession;
   }> {
     const res = await fetch('/api/auth/switch-facility', {
       method: 'POST',
-      headers: getHeaders(),
+      headers: await getFreshAuthHeaders(),
       body: JSON.stringify({ facility_id: facilityId }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
+    if (data?.user) {
+      setSession(data.user);
+    }
     return data;
   },
 
@@ -8506,9 +8558,12 @@ export const api = {
         department_ids: string[];
         branch_ids: string[];
         assigned_corporate_client_ids: string[];
+        latest_invitation?: Partial<StaffInvitationRecord> | null;
       }
     >;
     pending_role_requests: SensitiveRoleChangeRequest[];
+    pending_admin_approvals?: AdminApprovalRequestRecord[];
+    linkage_summary?: StaffLinkageSummary;
     role_definitions: CentreRoleDefinition[];
   }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/staff`, {
@@ -8527,17 +8582,33 @@ export const api = {
       phone?: string;
       role_code: CentreRoleCode;
       practitioner_subtype?: PractitionerSubtype;
+      clinical_discipline?: string;
+      registration_number?: string;
+      licensing_body?: string;
       department_ids?: string[];
       branch_ids?: string[];
       assigned_corporate_client_ids?: string[];
       employee_id?: string;
-      temp_password?: string;
       existing_user_id?: string;
+      justification?: string;
     }
   ): Promise<{
     success: boolean;
-    staff: UserSession & { assignment: FacilityUserAssignment };
-    assignment: FacilityUserAssignment;
+    pending_superadmin_approval?: boolean;
+    approval_request?: AdminApprovalRequestRecord;
+    message?: string;
+    staff?: UserSession & { assignment: FacilityUserAssignment };
+    assignment?: FacilityUserAssignment;
+    professional?: ProfessionalProfile;
+    invitation?: {
+      id: string;
+      status: string;
+      delivery_status: string;
+      delivered: boolean;
+      error_code?: string;
+      error_message?: string;
+      expires_at: string;
+    };
     onboarding_notice?: string;
   }> {
     return safeJsonMutation(`/api/centre/${encodeURIComponent(facilityId)}/staff`, 'POST', payload, {
@@ -8553,6 +8624,7 @@ export const api = {
       phone?: string;
       role_code?: CentreRoleCode;
       practitioner_subtype?: PractitionerSubtype;
+      clinical_discipline?: string;
       department_ids?: string[];
       branch_ids?: string[];
       assigned_corporate_client_ids?: string[];
@@ -8562,6 +8634,8 @@ export const api = {
   ): Promise<{
     success?: boolean;
     pending_owner_approval?: boolean;
+    pending_superadmin_approval?: boolean;
+    approval_request?: AdminApprovalRequestRecord;
     request?: SensitiveRoleChangeRequest;
     message?: string;
     staff?: UserSession & { assignment: FacilityUserAssignment };
@@ -8624,11 +8698,32 @@ export const api = {
       `/api/centre/${encodeURIComponent(facilityId)}/staff/${encodeURIComponent(userId)}/reset-password`,
       {
         method: 'POST',
-        headers: getHeaders(),
+        headers: await getFreshAuthHeaders(),
       }
     );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async resendCentreStaffInvite(
+    facilityId: string,
+    userId: string
+  ): Promise<{
+    success: boolean;
+    message: string;
+    error?: string;
+    invitation?: Partial<StaffInvitationRecord>;
+  }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/staff/${encodeURIComponent(userId)}/resend-invite`,
+      {
+        method: 'POST',
+        headers: await getFreshAuthHeaders(),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || data.message || res.statusText);
     return data;
   },
 
@@ -9672,11 +9767,37 @@ export const api = {
   // AFYACONNECT 14-MODULE ENHANCEMENTS APIs
   // ==========================================
 
-  async activatePractitionerAccount(payload: {
+  async verifyAccountActivationToken(token: string): Promise<{
+    valid: boolean;
+    error?: string;
+    preview?: {
+      name: string;
+      email: string;
+      facility_name: string;
+      role_label: string;
+      clinical_discipline?: string;
+      expires_at?: string;
+    };
+  }> {
+    const res = await fetch(
+      `/api/public/activate-account/verify?token=${encodeURIComponent(token)}`,
+      { method: 'GET' }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async activateStaffAccount(payload: {
     activation_token: string;
     password: string;
-  }): Promise<{ success: boolean; professional?: ProfessionalProfile; message: string }> {
-    const res = await fetch('/api/public/practitioner-activate', {
+  }): Promise<{
+    success: boolean;
+    professional?: ProfessionalProfile;
+    user?: UserSession;
+    message: string;
+  }> {
+    const res = await fetch('/api/public/activate-account', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -9687,6 +9808,13 @@ export const api = {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;
+  },
+
+  async activatePractitionerAccount(payload: {
+    activation_token: string;
+    password: string;
+  }): Promise<{ success: boolean; professional?: ProfessionalProfile; message: string }> {
+    return this.activateStaffAccount(payload);
   },
 
   async operationalReviewProfessional(
@@ -13947,6 +14075,59 @@ export const api = {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+  },
+
+  async getSuperAdminIdentityHealth(): Promise<any> {
+    const res = await fetch('/api/superadmin/identity-health', { headers: await getFreshAuthHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async reconcileTestMedicalCenterIdentity(): Promise<any> {
+    const res = await fetch('/api/superadmin/identity-health/reconcile', {
+      method: 'POST',
+      headers: await getFreshAuthHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async reviewAdminApprovalRequest(
+    requestId: string,
+    payload: { decision: 'approve' | 'reject'; notes?: string }
+  ): Promise<any> {
+    const res = await fetch(`/api/superadmin/admin-approvals/${encodeURIComponent(requestId)}/decision`, {
+      method: 'POST',
+      headers: await getFreshAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async retryStaffInvitationEmail(invitationId: string): Promise<any> {
+    const res = await fetch(
+      `/api/superadmin/identity-health/invitations/${encodeURIComponent(invitationId)}/retry`,
+      {
+        method: 'POST',
+        headers: await getFreshAuthHeaders(),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || data.error_message || res.statusText);
+    return data;
+  },
+
+  async getIdentityAuditReport(): Promise<any> {
+    const res = await fetch('/api/superadmin/identity-health/audit-report', {
+      headers: await getFreshAuthHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
   },
 
   getCurrentFacility,

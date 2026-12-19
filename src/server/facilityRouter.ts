@@ -76,6 +76,10 @@ import {
   PHARMACY_ONLY_ROLES,
 } from './rbac/CentreRbacEngine.ts';
 import {
+  consumeStaffActivationToken,
+  verifyStaffActivationToken,
+} from './rbac/staffProvisioningService.ts';
+import {
   createSignedDocToken,
   generatePrescriptionPdfBuffer,
   normalizePaymentReference,
@@ -1989,9 +1993,14 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
     }
   });
 
+  const roster = centreRbacEngine.getFacilityStaffRosterAndLinkage(facilityId);
   const adminAccount =
-    allFacilityUsers.find((s) => s.role === 'centre_admin' || s.role === 'centre_owner' || s.role === 'admin') || allFacilityUsers[0];
-  const cdAccount = allFacilityUsers.find((s) => s.role === 'clinical_director');
+    allFacilityUsers.find((s) => s.role === 'centre_admin' || s.role === 'centre_owner' || s.role === 'admin') ||
+    roster.staffRecords.find((r) => r.effective_role === 'centre_admin' || r.effective_role === 'centre_owner')?.user ||
+    allFacilityUsers[0];
+  const cdAccount =
+    allFacilityUsers.find((s) => s.role === 'clinical_director') ||
+    roster.staffRecords.find((r) => r.effective_role === 'clinical_director')?.user;
   const cdProf = professionals.find((p) => p.is_clinical_director);
 
   const canReadAllCredentials =
@@ -2031,8 +2040,9 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
         user_id: facility.clinical_director_user_id || cdAccount?.id || cdProf?.user_id,
         professional_id: cdProf?.id,
       },
-      staff_accounts_count: allFacilityUsers.length,
+      staff_accounts_count: roster.summary.linked_auth_accounts,
     },
+    staff_linkage_summary: roster.summary,
     staff_accounts: staffAccounts,
     consultation_config: { ...defaultConsultationConfig(), ...(facility.consultation_config || {}) },
     consultation_rooms: facility.consultation_rooms || [],
@@ -2579,129 +2589,66 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
   });
 });
 
+facilityRouter.get('/api/public/activate-account/verify', (req: Request, res: Response) => {
+  const token = String(req.query.token || req.query.activation_token || '').trim();
+  const verification = verifyStaffActivationToken(token);
+  if (!verification.valid) {
+    return res.status(verification.status).json({ valid: false, error: verification.error });
+  }
+  return res.json({
+    valid: true,
+    preview: verification.preview,
+  });
+});
+
+facilityRouter.post('/api/public/activate-account', async (req: Request, res: Response) => {
+  const body = req.body || {};
+  const token = body.token || body.activation_token;
+  const newPassword = body.new_password || body.password;
+  const outcome = await consumeStaffActivationToken({
+    rawToken: token,
+    newPassword,
+    ipAddress: req.ip,
+    userAgent: req.get('user-agent'),
+  });
+  if (!outcome.ok) {
+    return res.status(outcome.status).json({ success: false, error: outcome.error });
+  }
+  return res.json({
+    success: true,
+    message: outcome.message,
+    professional: outcome.professional,
+    user: outcome.user
+      ? {
+          id: outcome.user.id,
+          name: outcome.user.name,
+          email: outcome.user.email,
+          role: outcome.user.role,
+          role_display: outcome.user.role_display,
+          status: outcome.user.status,
+        }
+      : undefined,
+  });
+});
+
 facilityRouter.post('/api/public/practitioner-activate', async (req: Request, res: Response) => {
   const body = req.body || {};
   const token = body.token || body.activation_token;
-  const new_password = body.new_password || body.password;
-  if (!token || !new_password || String(new_password).length < 6) {
-    return res.status(400).json({ error: 'Valid activation token and new_password (min 6 chars) are required.' });
-  }
-  const db = ensureFacilityCollections();
-  const prof = db.professionals.find((p) => p.activation_token === token);
-  const userByToken = !prof ? db.users.find((u) => (u as any).reset_token === token) : null;
-
-  if (userByToken) {
-    const exp = (userByToken as any).reset_token_expires;
-    if (exp && new Date(exp).getTime() < Date.now()) {
-      return res.status(410).json({ error: 'Password reset link has expired. Request a new password reset.' });
-    }
-    userByToken.temp_password = String(new_password);
-    userByToken.must_change_password = false;
-    userByToken.status = 'active';
-    (userByToken as any).reset_token = undefined;
-    (userByToken as any).reset_token_expires = undefined;
-    storageManager.saveImmediate();
-
-    try {
-      await supabaseRepository.updateUserPasswordOrProvision({
-        email: userByToken.email,
-        password: String(new_password),
-        role: userByToken.role || 'staff',
-        pharmacy_id: userByToken.pharmacy_id,
-        full_name: userByToken.name,
-        userId: userByToken.id,
-      });
-    } catch (supaErr) {
-      console.warn('[practitioner-activate] Staff Supabase provision warning:', supaErr);
-    }
-
-    return res.json({ success: true, message: 'Password updated successfully. You can now sign in.' });
-  }
-
-  if (!prof) {
-    return res.status(404).json({ error: 'Activation link is invalid or has already been used.' });
-  }
-  if (prof.activation_expires_at && new Date(prof.activation_expires_at).getTime() < Date.now()) {
-    return res.status(410).json({ error: 'Activation link has expired. Request a new invitation from your Company Admin.' });
-  }
-
-  let targetUser = prof.user_id
-    ? db.users.find((u) => u.id === prof.user_id)
-    : db.users.find((u) => (u.email || '').toLowerCase() === (prof.email || '').toLowerCase());
-  const now = new Date().toISOString();
-
-  if (targetUser) {
-    targetUser.temp_password = String(new_password);
-    targetUser.must_change_password = false;
-    targetUser.status = 'active';
-    if (!prof.user_id) {
-      prof.user_id = targetUser.id;
-    }
-  } else {
-    const userId = prof.user_id || `user-prof-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-    prof.user_id = userId;
-    targetUser = {
-      id: userId,
-      pharmacy_id: prof.facility_id,
-      name: prof.full_name,
-      email: (prof.email || '').toLowerCase(),
-      phone: prof.phone || '',
-      role: 'professional',
-      status: 'active',
-      mfa_enabled: false,
-      temp_password: String(new_password),
-      must_change_password: false,
-      created_at: now,
-    };
-    db.users.push(targetUser);
-  }
-
-  try {
-    centreRbacEngine.upsertAssignment({
-      user_id: targetUser.id,
-      facility_id: prof.facility_id,
-      role_code: 'professional',
-      status: 'active',
-      actor: targetUser,
-    });
-  } catch {}
-
-  try {
-    const supaRes = await supabaseRepository.updateUserPasswordOrProvision({
-      email: targetUser.email || prof.email || '',
-      password: String(new_password),
-      role: 'professional',
-      pharmacy_id: prof.facility_id,
-      full_name: prof.full_name,
-      userId: targetUser.id || prof.user_id,
-    });
-    if (supaRes && supaRes.userId && supaRes.userId !== targetUser.id) {
-      targetUser.id = supaRes.userId;
-      prof.user_id = supaRes.userId;
-    }
-  } catch (err) {
-    console.warn('[practitioner-activate] Supabase user provision warning (local auth active):', err);
-  }
-
-  prof.activation_token = undefined;
-  prof.activated_at = now;
-  prof.verification_status = 'verified';
-  prof.verification_state = 'APPROVED';
-  prof.regulatory_verification_status = 'verified';
-  prof.status = 'active';
-  prof.updated_at = now;
-  prof.verification_history = prof.verification_history || [];
-  prof.verification_history.push({
-    action: 'ACCOUNT_ACTIVATED',
-    previous_state: 'INVITED',
-    new_state: 'APPROVED',
-    actor_id: targetUser.id,
-    actor_name: prof.full_name,
-    actor_role: 'professional',
-    timestamp: now,
+  const newPassword = body.new_password || body.password;
+  const outcome = await consumeStaffActivationToken({
+    rawToken: token,
+    newPassword,
+    ipAddress: req.ip,
+    userAgent: req.get('user-agent'),
   });
-  storageManager.saveImmediate();
-  return res.json({ success: true, professional: prof, message: 'Practitioner account activated successfully. You can now sign in.' });
+  if (!outcome.ok) {
+    return res.status(outcome.status).json({ success: false, error: outcome.error });
+  }
+  return res.json({
+    success: true,
+    professional: outcome.professional,
+    message: outcome.message || 'Account activated successfully. You can now sign in.',
+  });
 });
 
 facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/resend-invite', async (req: AuthedReq, res: Response) => {

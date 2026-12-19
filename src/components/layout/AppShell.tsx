@@ -72,6 +72,11 @@ import {
   isCentreStaffRole,
   DEFAULT_CENTRE_ROLE_DEFINITIONS,
 } from '../../data/defaultCentreRbac';
+import {
+  formatAuthoritativeRoleBadge,
+  toCanonicalApplicationRole,
+  isCentreTabAllowedForRole,
+} from '../../utils/identityDisplay';
 import { NotificationDrawer } from './NotificationDrawer';
 import { RoleNotificationBanner } from './RoleNotificationBanner';
 import { HelpGuideModal } from './HelpGuideModal';
@@ -247,6 +252,15 @@ export const AppShell: React.FC<AppShellProps> = ({
   const isCentreWorkspace =
     isCentreStaffRole(currentRole) ||
     (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre');
+
+  const authoritativeRoleBadge =
+    currentUser?.role_display ||
+    formatAuthoritativeRoleBadge({
+      role: centreRbacCtx?.role_code || currentRole,
+      clinicalDiscipline: currentUser?.clinical_discipline,
+      practitionerSubtype: centreRbacCtx?.practitioner_subtype || currentUser?.practitioner_subtype,
+      facilityType: activePharmacy?.facility_type,
+    });
 
   useEffect(() => {
     if (
@@ -493,40 +507,77 @@ export const AppShell: React.FC<AppShellProps> = ({
     }
 
     if (isCentreWorkspace) {
-      const staffGovItems = [
-        canCentre('staff_management', 'READ')
-          ? { id: 'centre:staff_rbac', label: 'Staff & RBAC', icon: <UserCheck className="w-4 h-4" /> }
-          : null,
-        canCentre('departments', 'READ')
-          ? { id: 'centre:departments', label: 'Departments', icon: <Building2 className="w-4 h-4" /> }
-          : null,
-      ].filter(Boolean) as NavSection['items'];
+      const resolvedCentreRole = centreRbacCtx?.role_code || currentRole;
+      const canonicalCentreRole = toCanonicalApplicationRole(resolvedCentreRole, 'PROFESSIONAL_CENTRE');
+      const isCentreOwnerOrAdmin = ['centre_owner', 'centre_admin', 'admin'].includes(resolvedCentreRole);
+      const isIntakeStaff = ['intake_counsellor', 'intake_officer'].includes(resolvedCentreRole);
+      const isClinicalLead = ['clinical_counselling_manager', 'clinical_director'].includes(resolvedCentreRole);
+      const isPractitionerStaff = resolvedCentreRole === 'professional';
+      const isFinanceOrReports = ['centre_finance_officer', 'reports_officer', 'reports_compliance_officer'].includes(resolvedCentreRole);
+      const isReceptionist = resolvedCentreRole === 'receptionist';
+      const isCorpMgr = resolvedCentreRole === 'corporate_account_manager';
 
+      const staffGovItems = (
+        !isReceptionist && !isIntakeStaff && !isPractitionerStaff
+          ? [
+              canCentre('staff_management', 'READ')
+                ? { id: 'centre:staff_rbac', label: 'Staff & RBAC', icon: <UserCheck className="w-4 h-4" /> }
+                : null,
+              canCentre('departments', 'READ')
+                ? { id: 'centre:departments', label: 'Departments', icon: <Building2 className="w-4 h-4" /> }
+                : null,
+            ]
+          : []
+      ).filter(Boolean) as NavSection['items'];
+
+      // Clinical Workspace & Results Inbox ONLY for clinical roles or explicit clinical_consultations grant
       const hasClinicalWorkspaceAccess =
-        canCentre('clinical_consultations', 'READ') ||
-        canCentre('prescriptions', 'READ') ||
-        canCentre('laboratory_requests', 'READ') ||
-        canCentre('counselling_therapy', 'READ') ||
-        canCentre('patient_records', 'READ');
+        !isReceptionist &&
+        !isIntakeStaff &&
+        (isPractitionerStaff ||
+          isClinicalLead ||
+          canCentre('clinical_consultations', 'READ') ||
+          canCentre('counselling_therapy', 'READ'));
 
       const practiceItems = [
-        canCentre('practitioner_management', 'READ') || canCentre('facility_management', 'READ')
-          ? { id: 'centre:professionals', label: 'Practitioners & Team', icon: <Stethoscope className="w-4 h-4" /> }
+        (isCentreOwnerOrAdmin || isClinicalLead || isPractitionerStaff) &&
+        (canCentre('practitioner_management', 'READ') || canCentre('facility_management', 'READ'))
+          ? {
+              id: 'centre:professionals',
+              label: isPractitionerStaff ? 'My Practitioner Profile' : 'Practitioners & Team',
+              icon: <Stethoscope className="w-4 h-4" />,
+            }
           : null,
-        canCentre('facility_management', 'READ') || canCentre('practitioner_management', 'READ')
+        (isCentreOwnerOrAdmin || isClinicalLead) &&
+        (canCentre('facility_management', 'READ') || canCentre('practitioner_management', 'READ'))
           ? { id: 'centre:services', label: 'Consultation Services', icon: <Layers className="w-4 h-4" /> }
           : null,
-        canCentre('practitioner_management', 'READ') || canCentre('appointments', 'READ')
-          ? { id: 'centre:availability', label: 'Schedules & Rooms', icon: <Clock className="w-4 h-4" /> }
+        (isCentreOwnerOrAdmin || isClinicalLead || isPractitionerStaff) &&
+        (canCentre('practitioner_management', 'READ') || canCentre('appointments', 'READ'))
+          ? {
+              id: 'centre:availability',
+              label: isPractitionerStaff ? 'My Schedule & Rooms' : 'Schedules & Rooms',
+              icon: <Clock className="w-4 h-4" />,
+            }
           : null,
-        canCentre('patient_registration', 'READ') || canCentre('appointments', 'READ')
-          ? { id: 'centre:reception', label: 'Medical Reception Desk', icon: <UserCheck className="w-4 h-4" /> }
+        isReceptionist || isCentreOwnerOrAdmin
+          ? canCentre('patient_registration', 'READ') || canCentre('appointments', 'READ')
+            ? { id: 'centre:reception', label: 'Appointments & Check-In Desk', icon: <UserCheck className="w-4 h-4" /> }
+            : null
           : null,
-        canCentre('clinical_triage', 'READ')
-          ? { id: 'centre:triage', label: 'Clinical Triage Desk', icon: <Activity className="w-4 h-4" /> }
+        (isIntakeStaff || isClinicalLead || isPractitionerStaff) && canCentre('clinical_triage', 'READ')
+          ? { id: 'centre:triage', label: 'Intake & Triage Queue', icon: <Activity className="w-4 h-4" /> }
           : null,
         canCentre('patient_registration', 'READ') || canCentre('patient_records', 'READ')
-          ? { id: 'centre:patients', label: 'Patient Intake & Triage', icon: <Users className="w-4 h-4" /> }
+          ? {
+              id: 'centre:patients',
+              label: isIntakeStaff
+                ? 'Patient Directory & Consents'
+                : isReceptionist
+                ? 'Patient Directory & Registration'
+                : 'Patient Directory',
+              icon: <Users className="w-4 h-4" />,
+            }
           : null,
         canCentre('appointments', 'READ')
           ? { id: 'centre:appointments', label: 'Appointments & Queue', icon: <Calendar className="w-4 h-4" /> }
@@ -537,63 +588,83 @@ export const AppShell: React.FC<AppShellProps> = ({
         hasClinicalWorkspaceAccess
           ? { id: 'clinical_results_inbox', label: 'Clinical Results Inbox', icon: <FileCheck className="w-4 h-4" /> }
           : null,
-        { id: 'referrals_receiving', label: 'Referrals & Partner Desk', icon: <Building2 className="w-4 h-4" /> },
-      ].filter(Boolean) as NavSection['items'];
+        isPractitionerStaff || isClinicalLead || isCentreOwnerOrAdmin
+          ? { id: 'referrals_receiving', label: 'Referrals & Partner Desk', icon: <Building2 className="w-4 h-4" /> }
+          : null,
+      ]
+        .filter(Boolean)
+        .filter((item) =>
+          isCentreTabAllowedForRole({
+            tabId: item!.id,
+            role: resolvedCentreRole,
+            grantedCategories: centreRbacCtx?.permissions,
+          })
+        ) as NavSection['items'];
 
-      const corporateItems = [
-        canCentre('corporate_clients', 'READ')
-          ? { id: 'corporate:clients', label: 'Corporate Clients', icon: <Building2 className="w-4 h-4" /> }
-          : null,
-        canCentre('employee_enrolment', 'READ')
-          ? { id: 'corporate:members', label: 'Corporate Members', icon: <UserCheck className="w-4 h-4" /> }
-          : null,
-        canCentre('corporate_wellness', 'READ') || canCentre('billing', 'READ') || canCentre('corporate_clients', 'READ')
-          ? { id: 'corporate:billing', label: 'Wellness & Contracts', icon: <CreditCard className="w-4 h-4" /> }
-          : null,
-      ].filter(Boolean) as NavSection['items'];
+      const corporateItems = (!isReceptionist && !isIntakeStaff && !isPractitionerStaff
+        ? [
+            canCentre('corporate_clients', 'READ')
+              ? { id: 'corporate:clients', label: 'Corporate Clients', icon: <Building2 className="w-4 h-4" /> }
+              : null,
+            canCentre('employee_enrolment', 'READ')
+              ? { id: 'corporate:members', label: 'Corporate Members', icon: <UserCheck className="w-4 h-4" /> }
+              : null,
+            canCentre('corporate_wellness', 'READ') || canCentre('billing', 'READ') || canCentre('corporate_clients', 'READ')
+              ? { id: 'corporate:billing', label: 'Wellness & Contracts', icon: <CreditCard className="w-4 h-4" /> }
+              : null,
+          ]
+        : []
+      ).filter(Boolean) as NavSection['items'];
 
       const financeItems =
-        canCentre('billing', 'READ') || canCentre('payments', 'READ')
-          ? [
-              { id: 'finance:wallet', label: 'Facility Wallet & Ledger', icon: <Wallet className="w-4 h-4" /> },
-              { id: 'finance:invoices', label: 'Platform Invoices & Proof', icon: <FileText className="w-4 h-4" /> },
-              { id: 'finance:withdrawals', label: 'Withdrawals & Accounts', icon: <Landmark className="w-4 h-4" /> },
-              { id: 'finance:statements', label: 'Statements & Credit', icon: <Scale className="w-4 h-4" /> },
-            ]
+        !isIntakeStaff && !isPractitionerStaff && (canCentre('billing', 'READ') || canCentre('payments', 'READ'))
+          ? isReceptionist
+            ? [
+                { id: 'centre:payments', label: 'Billing & Receipt Verification', icon: <CreditCard className="w-4 h-4" /> },
+              ]
+            : [
+                { id: 'finance:wallet', label: 'Facility Wallet & Ledger', icon: <Wallet className="w-4 h-4" /> },
+                { id: 'finance:invoices', label: 'Platform Invoices & Proof', icon: <FileText className="w-4 h-4" /> },
+                { id: 'finance:withdrawals', label: 'Withdrawals & Accounts', icon: <Landmark className="w-4 h-4" /> },
+                { id: 'finance:statements', label: 'Statements & Credit', icon: <Scale className="w-4 h-4" /> },
+              ]
           : [];
 
       const complianceItems = [
-        canCentre('reports', 'READ')
+        !isReceptionist && !isIntakeStaff && !isPractitionerStaff && canCentre('reports', 'READ')
           ? { id: 'reports', label: 'Reports & Analytics', icon: <BarChart3 className="w-4 h-4" /> }
           : null,
-        canCentre('audit_logs', 'READ')
+        !isReceptionist && !isIntakeStaff && !isPractitionerStaff && canCentre('audit_logs', 'READ')
           ? { id: 'centre:audit_logs', label: 'Audit Logs', icon: <ShieldCheck className="w-4 h-4" /> }
           : null,
+        !isReceptionist &&
+        !isIntakeStaff &&
+        !isPractitionerStaff &&
         (canCentre('settings', 'READ') || canCentre('facility_management', 'READ') || canCentre('audit_logs', 'READ'))
           ? { id: 'centre:compliance_dpa', label: 'Data Protection & DPA', icon: <Lock className="w-4 h-4" /> }
           : null,
         { id: 'notifications', label: 'Notification Centre', icon: <Bell className="w-4 h-4" />, badge: unreadNotifCount > 0 ? `${unreadNotifCount}` : undefined },
-        canCentre('settings', 'READ') || canCentre('facility_management', 'READ')
+        !isReceptionist &&
+        !isIntakeStaff &&
+        !isPractitionerStaff &&
+        (canCentre('settings', 'READ') || canCentre('facility_management', 'READ'))
           ? { id: 'settings', label: 'Organisation Governance', icon: <Settings className="w-4 h-4" /> }
           : null,
-        canCentre('settings', 'READ') || canCentre('facility_management', 'READ')
+        !isReceptionist &&
+        !isIntakeStaff &&
+        !isPractitionerStaff &&
+        (canCentre('settings', 'READ') || canCentre('facility_management', 'READ'))
           ? { id: 'settings:notifications', label: 'Notifications & SMS', icon: <Bell className="w-4 h-4" /> }
           : null,
+        !isReceptionist &&
+        !isIntakeStaff &&
+        !isPractitionerStaff &&
         (canCentre('settings', 'READ') || canCentre('billing', 'READ')) &&
-        ['centre_owner', 'centre_admin', 'centre_finance_officer', 'admin'].includes(currentRole)
+        ['centre_owner', 'centre_admin', 'centre_finance_officer', 'admin'].includes(resolvedCentreRole)
           ? { id: 'settings:subscription', label: 'Subscription & Billing', icon: <CreditCard className="w-4 h-4" /> }
           : null,
         { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4" /> },
       ].filter(Boolean) as NavSection['items'];
-
-      const resolvedCentreRole = centreRbacCtx?.role_code || currentRole;
-      const isCentreOwnerOrAdmin = ['centre_owner', 'centre_admin'].includes(resolvedCentreRole);
-      const isIntakeStaff = ['intake_counsellor', 'intake_officer'].includes(resolvedCentreRole);
-      const isClinicalLead = ['clinical_counselling_manager', 'clinical_director'].includes(resolvedCentreRole);
-      const isPractitionerStaff = resolvedCentreRole === 'professional';
-      const isFinanceOrReports = ['centre_finance_officer', 'reports_officer'].includes(resolvedCentreRole);
-      const isReceptionist = resolvedCentreRole === 'receptionist';
-      const isCorpMgr = resolvedCentreRole === 'corporate_account_manager';
 
       const activeFac = activePharmacy as any;
       const facilityServiceCategories = activeFac?.service_categories || activeFac?.service_entitlements || [];
@@ -621,7 +692,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         isIntakeStaff || isClinicalLead || isPractitionerStaff
           ? { id: 'counselling:intake', label: 'Intake Management', icon: <FileText className="w-4 h-4" /> }
           : null,
-        isIntakeStaff || isClinicalLead || isPractitionerStaff
+        isClinicalLead || isPractitionerStaff
           ? { id: 'counselling:clinical_notes', label: 'Counselling Clinical Notes', icon: <HeartPulse className="w-4 h-4" /> }
           : null,
         isIntakeStaff || isClinicalLead || isPractitionerStaff || isCentreOwnerOrAdmin
@@ -644,17 +715,35 @@ export const AppShell: React.FC<AppShellProps> = ({
           : null,
       ].filter(Boolean) as NavSection['items'] : [];
 
+      const homeLabel =
+        canonicalCentreRole === 'PRACTITIONER'
+          ? 'Practitioner Overview'
+          : canonicalCentreRole === 'RECEPTIONIST'
+          ? 'Reception Dashboard'
+          : canonicalCentreRole === 'INTAKE_OFFICER' || canonicalCentreRole === 'INTAKE_COUNSELLOR'
+          ? 'Intake & Triage Dashboard'
+          : 'Organisation Overview';
+
       const sections: NavSection[] = [
         {
           title: 'HOME',
-          items: [{ id: 'dashboard', label: 'Organisation Overview', icon: <LayoutDashboard className="w-4 h-4" /> }],
+          items: [{ id: 'dashboard', label: homeLabel, icon: <LayoutDashboard className="w-4 h-4" /> }],
         },
       ];
       if (staffGovItems.length > 0) {
         sections.push({ title: 'STAFF & GOVERNANCE', items: staffGovItems });
       }
       if (practiceItems.length > 0) {
-        sections.push({ title: 'PRACTICE & CARE', items: practiceItems });
+        sections.push({
+          title: isReceptionist
+            ? 'RECEPTION DESK'
+            : isIntakeStaff
+            ? 'INTAKE & TRIAGE'
+            : isPractitionerStaff
+            ? 'CLINICAL PRACTICE'
+            : 'PRACTICE & CARE',
+          items: practiceItems,
+        });
       }
       if (counsellingItems.length > 0) {
         sections.push({ title: 'COUNSELLING MANAGEMENT', items: counsellingItems });
@@ -663,9 +752,9 @@ export const AppShell: React.FC<AppShellProps> = ({
         sections.push({ title: 'CORPORATE WELLNESS', items: corporateItems });
       }
       if (financeItems.length > 0) {
-        sections.push({ title: 'FINANCE & PAYMENTS', items: financeItems });
+        sections.push({ title: isReceptionist ? 'RECEIPTS & PAYMENTS' : 'FINANCE & PAYMENTS', items: financeItems });
       }
-      sections.push({ title: 'COMPLIANCE & SETTINGS', items: complianceItems });
+      sections.push({ title: isPractitionerStaff || isReceptionist || isIntakeStaff ? 'ACCOUNT & ALERTS' : 'COMPLIANCE & SETTINGS', items: complianceItems });
       return sections;
     }
 
@@ -870,6 +959,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         {
           title: 'GOVERNANCE',
           items: [
+            { id: 'identity_health', label: 'Identity & Email Health', icon: <UserCheck className="w-4 h-4" /> },
+            { id: 'identity_audit_report', label: 'Identity Audit Report', icon: <FileText className="w-4 h-4" /> },
             { id: 'centre_rbac', label: 'Centre RBAC & Privacy', icon: <ShieldCheck className="w-4 h-4" /> },
             { id: 'infrastructure', label: 'Platform & Cyber Hardening', icon: <Activity className="w-4 h-4" /> },
             { id: 'security', label: 'Security Operations', icon: <ShieldCheck className="w-4 h-4" /> },
@@ -1082,6 +1173,21 @@ export const AppShell: React.FC<AppShellProps> = ({
       setMobileSidebarOpen(false);
       return;
     }
+    if (
+      isCentreWorkspace &&
+      !isCentreTabAllowedForRole({
+        tabId,
+        role: centreRbacCtx?.role_code || currentRole,
+        grantedCategories: centreRbacCtx?.permissions,
+      })
+    ) {
+      setAccessDeniedBanner(
+        `Access Denied (403): Module "${tabId}" is not authorized for ${authoritativeRoleBadge}.`
+      );
+      setMobileSidebarOpen(false);
+      return;
+    }
+    setAccessDeniedBanner(null);
     onTabChange(tabId);
     setMobileSidebarOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1585,11 +1691,11 @@ export const AppShell: React.FC<AppShellProps> = ({
                     {currentUser?.name?.[0] || 'U'}
                   </div>
                   <div className="hidden lg:block">
-                    <span className="text-xs font-semibold text-slate-800 block leading-tight truncate max-w-[120px]">
+                    <span className="text-xs font-semibold text-slate-800 block leading-tight truncate max-w-[140px]">
                       {currentUser?.name || 'User'}
                     </span>
-                    <span className="text-[10px] text-emerald-700 capitalize block leading-tight font-medium">
-                      {currentRole}
+                    <span className="text-[10px] text-emerald-700 block leading-tight font-semibold truncate max-w-[170px]" title={authoritativeRoleBadge}>
+                      {authoritativeRoleBadge}
                     </span>
                   </div>
                   <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
@@ -1597,13 +1703,13 @@ export const AppShell: React.FC<AppShellProps> = ({
 
                 {/* Profile Dropdown Menu */}
                 {userDropdownOpen && (
-                  <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95 duration-100 text-xs">
+                  <div className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95 duration-100 text-xs">
                     <div className="px-3.5 py-2 border-b border-slate-100">
                       <div className="font-bold text-slate-900">{currentUser?.name}</div>
-                      <div className="text-[11px] text-slate-500 font-mono">{currentUser?.email}</div>
-                      <div className="mt-1">
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold uppercase">
-                          {currentRole}
+                      <div className="text-[11px] text-slate-500 font-mono truncate">{currentUser?.email}</div>
+                      <div className="mt-1.5">
+                        <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold uppercase">
+                          {authoritativeRoleBadge}
                         </span>
                       </div>
                     </div>
@@ -1615,7 +1721,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                           Production Isolation Active
                         </div>
                         <p className="text-[11px] text-slate-500 leading-tight">
-                          Account: <strong className="text-slate-800">{currentUser?.name}</strong> ({currentRole.toUpperCase()})
+                          Account: <strong className="text-slate-800">{currentUser?.name}</strong> ·{' '}
+                          <span className="font-semibold text-slate-700">{authoritativeRoleBadge}</span>
                         </p>
                       </div>
                     </div>
@@ -1837,8 +1944,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                         </div>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
-                      {currentRole}
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0 max-w-[140px] truncate" title={authoritativeRoleBadge}>
+                      {authoritativeRoleBadge}
                     </span>
                   </div>
 
@@ -1941,7 +2048,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   1st Login
                 </span>
                 <span className="leading-snug">
-                  <strong>Security Requirement:</strong> Welcome <strong>{currentUser.name}</strong> ({currentUser.role.toUpperCase()})! A temporary password is currently in effect. Please update your personal confidential password before continuing clinical or pharmacy operations.
+                  <strong>Security Requirement:</strong> Welcome <strong>{currentUser.name}</strong> ({authoritativeRoleBadge})! A temporary password is currently in effect. Please update your personal confidential password before continuing clinical or pharmacy operations.
                 </span>
               </div>
               <button

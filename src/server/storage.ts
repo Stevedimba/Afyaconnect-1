@@ -148,6 +148,9 @@ import {
   CentreDepartment,
   FacilityUserAssignment,
   SensitiveRoleChangeRequest,
+  StaffInvitationRecord,
+  AdminApprovalRequestRecord,
+  IdentityAuditLogRecord,
   ClinicalBreakGlassGrant,
   CentrePatientRegistration,
   CentreClinicalRecord,
@@ -451,6 +454,9 @@ export interface DatabaseState {
   centreDepartments?: CentreDepartment[];
   facilityUserAssignments?: FacilityUserAssignment[];
   sensitiveRoleChangeRequests?: SensitiveRoleChangeRequest[];
+  staffInvitations?: StaffInvitationRecord[];
+  adminApprovalRequests?: AdminApprovalRequestRecord[];
+  identityAuditLogs?: IdentityAuditLogRecord[];
   clinicalBreakGlassGrants?: ClinicalBreakGlassGrant[];
   centrePatientRegistrations?: CentrePatientRegistration[];
   centreClinicalRecords?: CentreClinicalRecord[];
@@ -785,6 +791,9 @@ class StorageManager {
       centreDepartments: [],
       facilityUserAssignments: [],
       sensitiveRoleChangeRequests: [],
+      staffInvitations: [],
+      adminApprovalRequests: [],
+      identityAuditLogs: [],
       clinicalBreakGlassGrants: [],
       centrePatientRegistrations: [],
       centreClinicalRecords: [],
@@ -1166,6 +1175,9 @@ class StorageManager {
         if (!this.state.centreDepartments) this.state.centreDepartments = [];
         if (!this.state.facilityUserAssignments) this.state.facilityUserAssignments = [];
         if (!this.state.sensitiveRoleChangeRequests) this.state.sensitiveRoleChangeRequests = [];
+        if (!this.state.staffInvitations) this.state.staffInvitations = [];
+        if (!this.state.adminApprovalRequests) this.state.adminApprovalRequests = [];
+        if (!this.state.identityAuditLogs) this.state.identityAuditLogs = [];
         if (!this.state.clinicalBreakGlassGrants) this.state.clinicalBreakGlassGrants = [];
         if (!this.state.centrePatientRegistrations) this.state.centrePatientRegistrations = [];
         if (!this.state.centreClinicalRecords) this.state.centreClinicalRecords = [];

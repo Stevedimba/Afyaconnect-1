@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-12-17T09:48:42.016Z",
+  "last_updated_at": "2026-12-19T03:10:06.242Z",
   "pharmacies": [
     {
       "id": "e332394b-09bf-462d-8089-b192c096a4dc",
@@ -113,7 +113,13 @@
       "mfa_enabled": false,
       "temp_password": "Afya#2026Secure",
       "must_change_password": false,
-      "created_at": "2026-12-16T23:00:48.998Z"
+      "created_at": "2026-12-16T23:00:48.998Z",
+      "account_status": "ACTIVE",
+      "practitioner_subtype": "General Practitioner",
+      "clinical_discipline": "General Practitioner",
+      "professional_designation": "General Practitioner",
+      "registration_number": "KMPDC/B67890/2026",
+      "licensing_body": "KMPDC"
     },
     {
       "id": "user-tmc-admin-2026",
@@ -126,7 +132,73 @@
       "mfa_enabled": false,
       "temp_password": "Afya#2026Secure",
       "must_change_password": false,
-      "created_at": "2026-12-16T23:00:48.998Z"
+      "created_at": "2026-12-16T23:00:48.998Z",
+      "account_status": "ACTIVE"
+    },
+    {
+      "id": "user-tmc-john-doc-2026",
+      "pharmacy_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "name": "Dr. John Test",
+      "email": "stevedimba+doc@gmail.com",
+      "phone": "+254700000012",
+      "role": "professional",
+      "status": "active",
+      "account_status": "ACTIVE",
+      "mfa_enabled": false,
+      "temp_password": "Afya#2026Secure",
+      "must_change_password": false,
+      "auth_provider_linked": true,
+      "practitioner_subtype": "General Practitioner",
+      "clinical_discipline": "General Practitioner",
+      "professional_designation": "General Practitioner",
+      "registration_number": "KMPDC/A12345/2026",
+      "licensing_body": "KMPDC",
+      "created_at": "2026-12-19T03:10:06.214Z"
+    },
+    {
+      "id": "user-tmc-alice-test-2026",
+      "pharmacy_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "name": "Alice Test",
+      "email": "stevedimba+test3@gmail.com",
+      "phone": "+254700000003",
+      "role": "receptionist",
+      "status": "active",
+      "account_status": "ACTIVE",
+      "mfa_enabled": false,
+      "temp_password": "Afya#2026Secure",
+      "must_change_password": false,
+      "auth_provider_linked": true,
+      "created_at": "2026-12-19T03:10:06.214Z"
+    },
+    {
+      "id": "user-tmc-bob-test-2026",
+      "pharmacy_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "name": "Bob Test",
+      "email": "stevedimba+test4@gmail.com",
+      "phone": "+254700000004",
+      "role": "receptionist",
+      "status": "active",
+      "account_status": "ACTIVE",
+      "mfa_enabled": false,
+      "temp_password": "Afya#2026Secure",
+      "must_change_password": false,
+      "auth_provider_linked": true,
+      "created_at": "2026-12-19T03:10:06.214Z"
+    },
+    {
+      "id": "user-tmc-grace-test-2026",
+      "pharmacy_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "name": "Grace TEST",
+      "email": "stevedimba+test5@gmail.com",
+      "phone": "+254700000005",
+      "role": "intake_officer",
+      "status": "active",
+      "account_status": "ACTIVE",
+      "mfa_enabled": false,
+      "temp_password": "Afya#2026Secure",
+      "must_change_password": false,
+      "auth_provider_linked": true,
+      "created_at": "2026-12-19T03:10:06.214Z"
     }
   ],
   "patients": [
@@ -5180,26 +5252,27 @@
       "updated_at": "2026-12-16T23:00:48.998Z"
     },
     {
-      "id": "prof-tmc-gp-1797411770277",
+      "id": "prof-tmc-john-doc-2026",
+      "user_id": "user-tmc-john-doc-2026",
       "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
       "facility_name": "Test Medical Center",
       "category_id": "cat-gp-doctor",
       "category_name": "General Practitioner",
       "category_slug": "general-practitioner",
-      "full_name": "Dr. Test Medical Practitioner, MD",
+      "full_name": "Dr. John Test",
       "title": "General Practitioner & Medical Officer",
-      "bio": "Experienced general practitioner at Test Medical Center providing primary care, chronic disease management, and tele-consultations.",
+      "bio": "Licensed General Practitioner at Test Medical Center.",
       "qualifications": [
-        "MBChB (UON)",
-        "KMPDC Registered Medical Officer"
+        "MBChB",
+        "KMPDC Registered Practitioner"
       ],
       "registration_number": "KMPDC/A12345/2026",
       "licensing_body": "KMPDC",
-      "years_experience": 8,
+      "years_experience": 7,
       "specializations": [
         "General Practice",
         "Primary Care",
-        "Preventative Medicine"
+        "Telehealth"
       ],
       "languages": [
         "English",
@@ -5210,13 +5283,14 @@
       "phone_enabled": true,
       "video_enabled": true,
       "chat_enabled": true,
-      "is_clinical_director": true,
       "verification_status": "verified",
+      "verification_state": "APPROVED",
+      "regulatory_verification_status": "verified",
       "status": "active",
-      "email": "stevedimba+testgp@gmail.com",
-      "phone": "+254 712 000000",
-      "created_at": "2026-12-16T09:02:50.277Z",
-      "updated_at": "2026-12-16T09:02:50.277Z"
+      "email": "stevedimba+doc@gmail.com",
+      "phone": "+254700000012",
+      "created_at": "2026-12-19T03:10:06.214Z",
+      "updated_at": "2026-12-19T03:10:06.214Z"
     }
   ],
   "professionalCredentials": [],
@@ -5228,8 +5302,8 @@
       "appointment_number": "AC-2026-0101",
       "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
       "facility_name": "Test Medical Center",
-      "professional_id": "prof-tmc-gp-1797411770277",
-      "professional_name": "Dr. Test Medical Practitioner, MD",
+      "professional_id": "prof-tmc-john-doc-2026",
+      "professional_name": "Dr. John Test",
       "professional_category": "General Practitioner",
       "professional_reg_number": "KMPDC/A12345/2026",
       "customer_id": "cust-tester-3",
@@ -5259,8 +5333,8 @@
       "appointment_number": "AC-2026-0102",
       "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
       "facility_name": "Test Medical Center",
-      "professional_id": "prof-tmc-gp-1797411770277",
-      "professional_name": "Dr. Test Medical Practitioner, MD",
+      "professional_id": "prof-tmc-john-doc-2026",
+      "professional_name": "Dr. John Test",
       "professional_category": "General Practitioner",
       "professional_reg_number": "KMPDC/A12345/2026",
       "customer_id": "cust-tester-3",
@@ -5290,8 +5364,8 @@
       "appointment_number": "AC-2026-0103",
       "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
       "facility_name": "Test Medical Center",
-      "professional_id": "prof-tmc-gp-1797411770277",
-      "professional_name": "Dr. Test Medical Practitioner, MD",
+      "professional_id": "prof-tmc-john-doc-2026",
+      "professional_name": "Dr. John Test",
       "professional_category": "General Practitioner",
       "professional_reg_number": "KMPDC/A12345/2026",
       "service_name": "General Practitioner Consultation",
@@ -6183,7 +6257,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-12-17T09:48:40.946Z"
+      "updated_at": "2026-12-19T03:10:06.212Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -7547,7 +7621,7 @@
       "assigned_by_id": "system-migration",
       "assigned_by_name": "AfyaConnect RBAC Migration",
       "created_at": "2026-12-16T23:00:48.998Z",
-      "updated_at": "2026-12-17T09:48:40.934Z"
+      "updated_at": "2026-12-18T23:38:24.052Z"
     },
     {
       "id": "fua-mig-user-tmc-admin-2026-e332394b-09bf-462d-8089-b192c096a4dc",
@@ -7562,7 +7636,68 @@
       "assigned_by_id": "system-migration",
       "assigned_by_name": "AfyaConnect RBAC Migration",
       "created_at": "2026-12-16T23:00:48.998Z",
-      "updated_at": "2026-12-17T09:48:40.939Z"
+      "updated_at": "2026-12-18T23:38:24.057Z"
+    },
+    {
+      "id": "fua-1797649806214-624",
+      "user_id": "user-tmc-john-doc-2026",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "professional",
+      "practitioner_subtype": "General Practitioner",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-reconciliation",
+      "assigned_by_name": "AfyaConnect Identity Reconciliation",
+      "created_at": "2026-12-19T03:10:06.214Z",
+      "updated_at": "2026-12-19T03:10:06.214Z"
+    },
+    {
+      "id": "fua-1797649806220-869",
+      "user_id": "user-tmc-alice-test-2026",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "receptionist",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-reconciliation",
+      "assigned_by_name": "AfyaConnect Identity Reconciliation",
+      "created_at": "2026-12-19T03:10:06.220Z",
+      "updated_at": "2026-12-19T03:10:06.220Z"
+    },
+    {
+      "id": "fua-1797649806231-293",
+      "user_id": "user-tmc-bob-test-2026",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "receptionist",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-reconciliation",
+      "assigned_by_name": "AfyaConnect Identity Reconciliation",
+      "created_at": "2026-12-19T03:10:06.231Z",
+      "updated_at": "2026-12-19T03:10:06.231Z"
+    },
+    {
+      "id": "fua-1797649806236-523",
+      "user_id": "user-tmc-grace-test-2026",
+      "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "intake_officer",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-reconciliation",
+      "assigned_by_name": "AfyaConnect Identity Reconciliation",
+      "created_at": "2026-12-19T03:10:06.236Z",
+      "updated_at": "2026-12-19T03:10:06.236Z"
     }
   ],
   "sensitiveRoleChangeRequests": [],
@@ -7581,8 +7716,8 @@
       "appointment_id": "appt-ac-2026-0103",
       "facility_id": "e332394b-09bf-462d-8089-b192c096a4dc",
       "facility_name": "Test Medical Center",
-      "professional_id": "prof-tmc-gp-1797411770277",
-      "professional_name": "Dr. Test Medical Practitioner, MD",
+      "professional_id": "prof-tmc-john-doc-2026",
+      "professional_name": "Dr. John Test",
       "service_name": "General Practitioner Consultation",
       "consultation_mode": "physical",
       "scheduled_date": "2026-12-16",
@@ -12501,5 +12636,8 @@
   "counsellingClinicalNotes": [],
   "counsellingClientPreferences": [],
   "counsellorDutyRosters": [],
-  "counsellorAllocations": []
+  "counsellorAllocations": [],
+  "staffInvitations": [],
+  "adminApprovalRequests": [],
+  "identityAuditLogs": []
 }

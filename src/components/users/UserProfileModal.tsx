@@ -28,6 +28,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
+import { formatAuthoritativeRoleBadge, toCanonicalApplicationRole } from '../../utils/identityDisplay';
 import { api } from '../../services/api';
 import { ArrowRight, Zap, Loader2 } from 'lucide-react';
 import { CommunicationPreferencesPanel } from '../common/CommunicationPreferencesPanel';
@@ -160,21 +161,47 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   };
 
   const getRolePermissionsSummary = (role: string) => {
-    switch (role) {
+    const canonical = toCanonicalApplicationRole(role, currentPharmacy?.facility_type);
+    switch (canonical || role) {
+      case 'SUPERADMIN':
       case 'superadmin':
-        return 'Global Multi-Tenant Platform Control · Carrier Telephony Governance · Package & Subscription Management · ODPC Data Governance';
+        return 'Global Multi-Tenant Platform Control · Carrier Telephony Governance · Package & Subscription Management · Admin Provisioning Approvals';
+      case 'FACILITY_OWNER':
+      case 'FACILITY_ADMIN':
       case 'admin':
-        return 'Facility Operations · POS Management · Inventory & Unit Pricing · Staff Onboarding · Commercial Subscription & Billing';
+        return 'Facility Operations · Staff Directory & Roles · Corporate Wellness · Finance & Subscription Management (Non-Clinical Governance)';
+      case 'CLINICAL_DIRECTOR':
+      case 'CLINICAL_COUNSELLING_MANAGER':
+        return 'Clinical Governance · Practitioner Credential Oversight · Multi-Disciplinary Clinical Quality & Follow-Ups';
+      case 'PRACTITIONER':
+        return 'Clinical Consultation Workspace · Encounter Notes · Prescriptions & Diagnostics · Patient History & Schedules';
+      case 'RECEPTIONIST':
+        return 'Front Desk Check-In · Appointment Booking & Queue · Patient Registration · Receipt Verification';
+      case 'INTAKE_OFFICER':
+      case 'INTAKE_COUNSELLOR':
+        return 'Patient Intake Queue · Pre-Consultation Vitals & Triage · Consent Verification (Non-Diagnostic)';
+      case 'PHARMACIST':
       case 'pharmacist':
         return 'Clinical Verification · Drug Safety Review · Dispensing · Chronic Condition Care · MTM Consultations · Prescriptions';
+      case 'PHARMACY_ASSISTANT':
       case 'assistant':
         return 'Prescription Intake · Refill Outreach · Dispatch Management · Care Circle Coordination · SMS & WhatsApp Queue';
+      case 'PATIENT':
       case 'patient':
         return 'Self-Care Portal · Vitals Tracking · Refill Requests · Digital Health Passport · Emergency Contact Profile';
       default:
-        return 'Standard Healthcare User Clearance';
+        return 'Scoped Healthcare Workspace Clearance';
     }
   };
+
+  const authoritativeRoleBadge =
+    currentUser.role_display ||
+    formatAuthoritativeRoleBadge({
+      role: currentUser.role,
+      clinicalDiscipline: currentUser.clinical_discipline,
+      practitionerSubtype: currentUser.practitioner_subtype,
+      facilityType: currentPharmacy?.facility_type,
+    });
 
   const calculatePasswordStrength = (pass: string) => {
     if (!pass) return 0;
@@ -234,7 +261,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   {currentUser.name}
                 </h2>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border shrink-0 ${getRoleBadgeStyle(currentUser.role)}`}>
-                  {currentUser.role}
+                  {authoritativeRoleBadge}
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-slate-300 truncate">
@@ -361,8 +388,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     <span className="font-bold truncate block">{currentPharmacy?.pharmacy_code || '—'}</span>
                   </div>
                   <div className="p-2 bg-white/70 rounded-lg border border-emerald-200/60">
-                    <span className="text-emerald-700/80 block text-[10px] font-sans font-medium">Role Level</span>
-                    <span className="font-bold capitalize truncate block">{currentUser.role}</span>
+                    <span className="text-emerald-700/80 block text-[10px] font-sans font-medium">Role Clearance</span>
+                    <span className="font-bold truncate block" title={authoritativeRoleBadge}>{authoritativeRoleBadge}</span>
                   </div>
                   <div className="p-2 bg-white/70 rounded-lg border border-emerald-200/60">
                     <span className="text-emerald-700/80 block text-[10px] font-sans font-medium">Compliance</span>

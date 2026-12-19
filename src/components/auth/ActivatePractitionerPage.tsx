@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   UserCheck,
   Eye,
@@ -8,6 +8,8 @@ import {
   ArrowLeft,
   ShieldCheck,
   Loader2,
+  Building2,
+  Mail,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
@@ -22,10 +24,57 @@ export const ActivatePractitionerPage: React.FC<ActivatePractitionerPageProps> =
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [verifying, setVerifying] = useState(true);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{
+    name: string;
+    email: string;
+    facility_name: string;
+    role_label: string;
+    clinical_discipline?: string;
+    expires_at?: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [completed, setCompleted] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const trimmed = String(token || '').trim();
+    if (!trimmed) {
+      setVerifyError('Activation token is missing from this link.');
+      setVerifying(false);
+      return;
+    }
+
+    setVerifying(true);
+    setVerifyError(null);
+    api
+      .verifyAccountActivationToken(trimmed)
+      .then((res) => {
+        if (!active) return;
+        if (res.valid && res.preview) {
+          setPreview(res.preview);
+        } else {
+          setVerifyError(res.error || 'This activation link is invalid, expired, or has already been used.');
+        }
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        setVerifyError(
+          sanitizeFriendlyErrorMessage(err?.message) ||
+            'This activation link is invalid, expired, or has already been used.'
+        );
+      })
+      .finally(() => {
+        if (active) setVerifying(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,8 +84,8 @@ export const ActivatePractitionerPage: React.FC<ActivatePractitionerPageProps> =
       setFormError('Activation token is missing from URL.');
       return;
     }
-    if (newPassword.length < 6) {
-      setFormError('Password must be at least 6 characters long.');
+    if (newPassword.length < 8) {
+      setFormError('Password must be at least 8 characters long.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -46,15 +95,20 @@ export const ActivatePractitionerPage: React.FC<ActivatePractitionerPageProps> =
 
     setSubmitting(true);
     try {
-      const res = await api.activatePractitionerAccount({
+      const res = await api.activateStaffAccount({
         activation_token: token.trim(),
         password: newPassword,
       });
-      setSuccessMessage(res.message || 'Practitioner account activated successfully.');
+      setSuccessMessage(
+        res.message || 'Your AfyaConnect account has been activated. You can now sign in.'
+      );
       setCompleted(true);
-      emitAppToast('Practitioner account activated successfully', 'success');
+      emitAppToast('Account activated successfully', 'success');
     } catch (err: any) {
-      setFormError(sanitizeFriendlyErrorMessage(err?.message) || 'Activation link is invalid, expired, or has already been used.');
+      setFormError(
+        sanitizeFriendlyErrorMessage(err?.message) ||
+          'Activation link is invalid, expired, or has already been used.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -69,7 +123,7 @@ export const ActivatePractitionerPage: React.FC<ActivatePractitionerPageProps> =
               <UserCheck className="w-4 h-4 text-emerald-400" />
             </div>
             <div>
-              <h1 className="text-base font-semibold tracking-tight">Activate Practitioner Account</h1>
+              <h1 className="text-base font-semibold tracking-tight">Activate Your AfyaConnect Account</h1>
               <p className="text-[11px] text-slate-300">AfyaConnect | Klinik Telehealth Network</p>
             </div>
           </div>
@@ -77,12 +131,62 @@ export const ActivatePractitionerPage: React.FC<ActivatePractitionerPageProps> =
         </div>
 
         <div className="p-6 space-y-4 text-xs">
-          {!completed ? (
+          {verifying ? (
+            <div className="py-10 flex flex-col items-center justify-center gap-3 text-slate-600">
+              <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+              <p className="font-medium">Verifying your single-use activation link...</p>
+            </div>
+          ) : verifyError ? (
+            <div className="space-y-4">
+              <div className="p-4 bg-rose-50 border border-rose-200 rounded-lg text-rose-900 flex items-start gap-2.5">
+                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-semibold text-sm">Activation Link Unavailable</p>
+                  <p className="leading-relaxed text-rose-800">{verifyError}</p>
+                  <p className="text-[11px] text-rose-700 pt-1">
+                    Ask your Facility Administrator or Klinik SuperAdmin to click Resend Invite to issue a fresh 48-hour link.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onComplete}
+                className="w-full min-h-[42px] px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-sm flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Return to Sign In</span>
+              </button>
+            </div>
+          ) : !completed ? (
             <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+              {preview && (
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] text-slate-500 font-medium">Invited Staff Account</p>
+                      <p className="text-sm font-bold text-slate-900">{preview.name}</p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold text-[10px] uppercase tracking-wide shrink-0">
+                      {preview.role_label}
+                    </span>
+                  </div>
+                  <div className="pt-1.5 border-t border-slate-200/80 space-y-1 text-[11px] text-slate-600">
+                    <p className="flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="font-medium text-slate-800">{preview.facility_name}</span>
+                    </p>
+                    <p className="flex items-center gap-1.5 font-mono">
+                      <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span>{preview.email}</span>
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div className="p-3 bg-sky-50 border border-sky-200 rounded-lg text-sky-900 space-y-1">
-                <p className="font-semibold">Secure Practitioner Onboarding</p>
+                <p className="font-semibold">Set Your Personal Password</p>
                 <p className="text-[11px] text-sky-800 leading-relaxed">
-                  Establish your account password below to activate your professional profile and access consultation schedules.
+                  Choose a strong private password (minimum 8 characters) to activate your account and access your assigned portal workspace.
                 </p>
               </div>
 
@@ -98,7 +202,7 @@ export const ActivatePractitionerPage: React.FC<ActivatePractitionerPageProps> =
 
               <div>
                 <label htmlFor="prac-password" className="block font-semibold text-slate-700 mb-1">
-                  New Password (min 6 characters) *
+                  New Password (min 8 characters) *
                 </label>
                 <div className="relative">
                   <input
@@ -163,7 +267,7 @@ export const ActivatePractitionerPage: React.FC<ActivatePractitionerPageProps> =
                     <span>Activating Account...</span>
                   </>
                 ) : (
-                  <span>Activate & Set Password</span>
+                  <span>Activate &amp; Set Password</span>
                 )}
               </button>
 
@@ -185,7 +289,7 @@ export const ActivatePractitionerPage: React.FC<ActivatePractitionerPageProps> =
                 <div className="space-y-1">
                   <p className="font-semibold text-sm">Account Activated Successfully</p>
                   <p className="leading-relaxed text-emerald-800">
-                    {successMessage || 'Your practitioner profile is now active and verified.'}
+                    {successMessage || 'Your account is now active. You may sign in with your email and new password.'}
                   </p>
                 </div>
               </div>
@@ -200,7 +304,7 @@ export const ActivatePractitionerPage: React.FC<ActivatePractitionerPageProps> =
           )}
 
           <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-            <span>Operated by Klinik Telehealth Ltd.</span>
+            <span>AfyaConnect | Klinik Telehealth Ltd.</span>
             <a href="mailto:support@klinik.co.ke" className="text-sky-700 hover:underline">
               support@klinik.co.ke
             </a>

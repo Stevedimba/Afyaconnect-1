@@ -550,12 +550,101 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         }
       }
 
+      // 3. Hydrate authoritative role, membership, and status via /api/auth/me (NEVER coerce 'facility' -> 'admin')
+      let authoritativeUser: UserSession | null = null;
+      try {
+        const meRes = await api.getAuthMe(
+          profileRow.facility_id ? String(profileRow.facility_id).trim() : undefined,
+          authData.session.access_token
+        );
+        if (meRes?.user) {
+          authoritativeUser = meRes.user;
+        }
+      } catch (meErr: any) {
+        if (meErr?.status === 403) {
+          await supabase.auth.signOut().catch(() => {});
+          clearSession();
+          setLoginError(
+            meErr?.responseBody?.error ||
+              meErr?.message ||
+              'Your facility account is not currently active. Please contact your facility administrator.'
+          );
+          return;
+        }
+        // Fallback cleanly to backend login endpoint if /api/auth/me failed unexpectedly
+        const recovered = await tryBackendLogin(meErr?.message);
+        if (recovered) return;
+      }
+
+      if (authoritativeUser) {
+        const authRoleLower = String(authoritativeUser.role || '').toLowerCase();
+        if (activePortalDoor === 'superadmin' && !superadminPortalRoles.has(authRoleLower)) {
+          await supabase.auth.signOut().catch(() => {});
+          clearSession();
+          setDetectedFacilityRedirect({
+            email: rawId,
+            message: 'This account is a Facility account. Please sign in through Option A: Pharmacy & Facility Portal.',
+          });
+          return;
+        }
+        if (activePortalDoor !== 'superadmin' && (authRoleLower === 'patient' || authRoleLower === 'courier')) {
+          await supabase.auth.signOut().catch(() => {});
+          clearSession();
+          setLoginError('This account is not authorized for the Facility Portal.');
+          return;
+        }
+
+        setSession(authoritativeUser, rememberFacility, undefined, authData.session.access_token);
+        if (typeof window !== 'undefined') {
+          if (rememberFacility) {
+            localStorage.setItem('afyaconnect_remember_facility_email', rawId);
+          } else {
+            localStorage.removeItem('afyaconnect_remember_facility_email');
+          }
+        }
+        onLogin(authoritativeUser);
+        return;
+      }
+
+      const allowedFallbackRoles = new Set([
+        'pharmacy_admin',
+        'admin',
+        'pharmacist',
+        'pharmtech',
+        'assistant',
+        'cashier',
+        'centre_owner',
+        'centre_admin',
+        'clinical_director',
+        'professional',
+        'practitioner',
+        'receptionist',
+        'intake_officer',
+        'nurse',
+        'lab_tech',
+        'radiographer',
+        'counsellor',
+        'nutritionist',
+        'doctor',
+        'specialist',
+        'records_officer',
+        'billing_officer',
+        'corporate_admin',
+        'superadmin',
+      ]);
+
       const mappedRole: Role =
-        lowerRole === 'pharmacy_admin' || lowerRole === 'facility'
+        lowerRole === 'pharmacy_admin'
           ? 'admin'
           : lowerRole === 'centre_owner'
             ? 'centre_admin'
-            : ((rawRole || (profileType === 'superadmin' ? 'superadmin' : 'admin')) as Role);
+            : lowerRole === 'practitioner' || lowerRole === 'doctor' || lowerRole === 'specialist'
+              ? 'professional'
+              : lowerRole === 'pharmtech'
+                ? 'pharmTech'
+                : allowedFallbackRoles.has(lowerRole)
+                  ? (rawRole as Role)
+                  : ((profileType === 'superadmin' ? 'superadmin' : 'receptionist') as Role);
 
       let resolvedFacilityId = String(profileRow.facility_id || '').trim();
       if (resolvedFacilityId && profileType === 'facility') {
@@ -565,10 +654,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           .eq('id', resolvedFacilityId)
           .maybeSingle();
         if (!existingFac?.id) {
-          console.warn('[AfyaConnect Auth] Clearing stale profiles.facility_id not found in public.facilities:', {
-            staleFacilityId: resolvedFacilityId,
-            userId: authData.user.id,
-          });
           resolvedFacilityId = '';
         }
       }

@@ -5,6 +5,7 @@ import { Role, PharmacyTenant, PatientRecord, UserSession, LegalDocumentSlug } f
 import { api, getSession, setSession, getCurrentFacility } from './services/api';
 import { supabase } from './services/supabaseClient';
 import { isCentreStaffRole } from './data/defaultCentreRbac';
+import { formatAuthoritativeRoleBadge, isCentreTabAllowedForRole } from './utils/identityDisplay';
 import { CentreRbacProvider } from './context/CentreRbacContext';
 import { SkeletonPage } from './components/common/SkeletonLoader';
 import { GlobalFormToastHost } from './components/common/FormError';
@@ -181,7 +182,7 @@ export default function App() {
   const resolvePractitionerActivationToken = (): string | null => {
     if (typeof window === 'undefined') return null;
     const path = window.location.pathname.replace(/\/+$/, '');
-    if (path === '/activate-practitioner') {
+    if (path === '/activate-practitioner' || path === '/activate-account' || path === '/activate') {
       const searchParams = new URLSearchParams(window.location.search);
       return searchParams.get('token') || searchParams.get('activation_token') || null;
     }
@@ -366,8 +367,21 @@ export default function App() {
     }
 
     setIsLoggedOut(false);
-    setNotification(`Signed in as ${user.name} (${user.role.toUpperCase()})`);
+    setNotification(`Signed in as ${user.name} (${formatAuthoritativeRoleBadge(user)})`);
     setTimeout(() => setNotification(null), 3500);
+
+    // Ensure session stays synced with authoritative /api/auth/me on initial login if needed
+    if (!user.role_display || !user.application_role) {
+      api
+        .getAuthMe(user.pharmacy_id)
+        .then((meRes) => {
+          if (meRes?.user) {
+            setCurrentUser(meRes.user);
+            setCurrentRole(meRes.user.role);
+          }
+        })
+        .catch(() => {});
+    }
 
     const shouldFetchPatients =
       user.role !== 'superadmin' &&
@@ -461,12 +475,27 @@ export default function App() {
       }
 
       if (!isLoggedOut) {
+        let s = getSession();
+        if (s.id && (s.role as string) !== 'guest') {
+          try {
+            const meRes = await api.getAuthMe(s.pharmacy_id);
+            if (meRes?.user) {
+              s = meRes.user;
+              setCurrentUser(s);
+              setCurrentRole(s.role);
+            }
+          } catch (meErr: any) {
+            if (meErr?.status === 403 || meErr?.status === 401) {
+              handleLogout();
+              return;
+            }
+          }
+        }
         const phList = await api.getPharmacies().catch((err) => {
           console.error('[AfyaConnect Diagnostic] Error fetching facilities (public.facilities / /api/pharmacies) on loadInitialData:', err);
           return [] as PharmacyTenant[];
         });
         setPharmacies(phList);
-        const s = getSession();
         if (s.id && s.role !== 'superadmin' && s.role !== 'patient' && s.role !== 'courier' && (s.role as string) !== 'guest') {
           try {
             const currentFac = await getCurrentFacility(s.pharmacy_id);
@@ -825,7 +854,7 @@ export default function App() {
         setActivePharmacy(facility);
         setActiveTab('dashboard');
         refreshData();
-        setNotification(`Switched active facility to ${facility.name} (${role_code.toUpperCase()})`);
+        setNotification(`Switched active facility to ${facility.name} (${formatAuthoritativeRoleBadge(updatedUser)})`);
         setTimeout(() => setNotification(null), 3500);
       }}
       impersonatedTenant={impersonatedTenant}
@@ -951,21 +980,47 @@ export default function App() {
           {activeTab !== 'notifications' &&
             (isCentreStaffRole(currentRole) ||
               (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')) && activePharmacy && (
-            <CentreRbacProvider
-              key={`rbac-${currentUser.id}-${activePharmacy.id}`}
-              facilityId={activePharmacy.id}
-              currentRole={currentRole}
-              userId={currentUser.id}
-            >
-              <ProfessionalCentreDashboard
-                key={`centre-${currentUser.id}-${activePharmacy.id}`}
-                facility={activePharmacy}
-                currentUser={currentUser}
-                activeTab={activeTab}
-                onTabChange={setActiveTab}
-                onFacilityUpdated={refreshData}
-              />
-            </CentreRbacProvider>
+              isCentreTabAllowedForRole({ tabId: activeTab, role: currentRole }) ? (
+                <CentreRbacProvider
+                  key={`rbac-${currentUser.id}-${activePharmacy.id}`}
+                  facilityId={activePharmacy.id}
+                  currentRole={currentRole}
+                  userId={currentUser.id}
+                >
+                  <ProfessionalCentreDashboard
+                    key={`centre-${currentUser.id}-${activePharmacy.id}`}
+                    facility={activePharmacy}
+                    currentUser={currentUser}
+                    activeTab={activeTab}
+                    onTabChange={setActiveTab}
+                    onFacilityUpdated={refreshData}
+                  />
+                </CentreRbacProvider>
+              ) : (
+                <div className="bg-white rounded-xl border border-rose-200 p-8 text-center space-y-3 max-w-lg mx-auto my-8">
+                  <div className="text-xs font-mono font-bold uppercase tracking-wider text-rose-600">
+                    HTTP 403 · Access Denied
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Module Restricted for Your Role ({formatAuthoritativeRoleBadge({
+                      role: currentRole,
+                      clinicalDiscipline: currentUser.clinical_discipline,
+                      practitionerSubtype: currentUser.practitioner_subtype,
+                      facilityType: activePharmacy.facility_type,
+                    })})
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Least-privilege clinical and operational separation prevents access to this module from your assigned role.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('dashboard')}
+                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                  >
+                    Return to My Dashboard
+                  </button>
+                </div>
+              )
           )}
 
           {/* PHARMACY ADMINISTRATOR VIEWS */}
@@ -1208,7 +1263,7 @@ export default function App() {
               setCurrentUser(updatedUser);
               setSession(updatedUser);
               setIsFirstLoginModalOpen(false);
-              setNotification(`Password secured for ${updatedUser.name} (${updatedUser.role.toUpperCase()})`);
+              setNotification(`Password secured for ${updatedUser.name} (${formatAuthoritativeRoleBadge(updatedUser)})`);
               setTimeout(() => setNotification(null), 3500);
             }}
             onClose={() => setIsFirstLoginModalOpen(false)}

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express, { Request, Response } from 'express';
 import {
   CentreClinicalRecord,
@@ -11,6 +12,7 @@ import {
   ClinicalBreakGlassGrant,
   CorporateWellnessPackage,
   PractitionerSubtype,
+  ProfessionalProfile,
   Role,
   SensitiveRoleChangeRequest,
   UserSession,
@@ -20,7 +22,7 @@ import {
   CLINICAL_SENSITIVE_CATEGORIES,
 } from '../../data/defaultCentreRbac.ts';
 import { storageManager } from '../storage.ts';
-import { supabaseRepository } from '../supabaseRepository.ts';
+import { supabaseRepository, splitFullName, isUuidString } from '../supabaseRepository.ts';
 import {
   centreRbacEngine,
   ensurePatientRegistrationForBooking,
@@ -29,6 +31,16 @@ import {
   normalizeKenyanPhoneDigits,
   PHARMACY_ONLY_ROLES,
 } from './CentreRbacEngine.ts';
+import {
+  formatAuthoritativeRoleBadge,
+  normalizeAccountStatus,
+  toCanonicalApplicationRole,
+} from '../../utils/identityDisplay.ts';
+import {
+  createSuperAdminApprovalRequest,
+  issueStaffActivationAndSendEmail,
+  normalizeSubmittedStaffRole,
+} from './staffProvisioningService.ts';
 import { dispatchNotification } from '../notifications/notificationEngine.ts';
 import { buildSharedClientConsultationHistory } from '../consultationTranscriptionRouter.ts';
 import { SUMMARY_MODEL, TRANSCRIPTION_MODEL } from '../geminiConsultationAi.ts';
@@ -40,16 +52,35 @@ interface AuthedReq extends Request {
 export const centreRbacRouter = express.Router();
 
 function resolveReqUser(req: AuthedReq): UserSession | undefined {
-  if (req.user) return req.user;
+  const reqFacId =
+    (typeof req.params?.facilityId === 'string' && req.params.facilityId) ||
+    (req.headers['x-pharmacy-id'] as string | undefined) ||
+    undefined;
+  if (req.user) {
+    return centreRbacEngine.hydrateAuthoritativeUserSession(req.user, {
+      activeFacilityId: reqFacId,
+    });
+  }
   const db = centreRbacEngine.ensureRbacCollections();
   const auth = req.headers['authorization'] as string | undefined;
   if (auth && auth.startsWith('Bearer ')) {
     const token = auth.slice(7).trim();
     const u = db.users.find((x) => token.includes(x.id) || (x as any).session_token === token);
-    if (u) return u;
+    if (u) {
+      return centreRbacEngine.hydrateAuthoritativeUserSession(u, {
+        activeFacilityId: reqFacId,
+      });
+    }
   }
   const uid = req.headers['x-user-id'] as string | undefined;
-  if (uid) return db.users.find((x) => x.id === uid);
+  if (uid) {
+    const u = db.users.find((x) => x.id === uid);
+    if (u) {
+      return centreRbacEngine.hydrateAuthoritativeUserSession(u, {
+        activeFacilityId: reqFacId,
+      });
+    }
+  }
   return undefined;
 }
 
@@ -71,19 +102,27 @@ async function resolveReqUserAsync(req: AuthedReq): Promise<UserSession | undefi
     if (!verified.ok || !verified.userId) return undefined;
 
     const db = centreRbacEngine.ensureRbacCollections();
+    const reqFacId =
+      (typeof req.params?.facilityId === 'string' && req.params.facilityId) ||
+      (req.headers['x-pharmacy-id'] as string | undefined) ||
+      '';
     const existing =
       db.users.find((u) => u.id === verified.userId) ||
       (verified.email
         ? db.users.find((u) => u.email && u.email.trim().toLowerCase() === verified.email!.trim().toLowerCase())
         : undefined);
     if (existing) {
-      req.user = existing;
-      return existing;
+      const hydratedExisting = centreRbacEngine.hydrateAuthoritativeUserSession(existing, {
+        activeFacilityId: reqFacId || existing.pharmacy_id,
+        appMetadataFacilityRole:
+          typeof verified.appMetadata?.facility_role === 'string' ? verified.appMetadata.facility_role : undefined,
+      });
+      req.user = hydratedExisting;
+      return hydratedExisting;
     }
 
     const profileRes = await supabaseRepository.getProfileById(verified.userId, candidateJwt);
     const pRow = profileRes.row;
-    const reqFacId = (req.params?.facilityId || req.headers['x-pharmacy-id'] || '') as string;
     const emailLower = String(pRow?.email || verified.email || '').trim().toLowerCase();
     const facMatch =
       (reqFacId ? db.pharmacies.find((p) => p.id === reqFacId) : undefined) ||
@@ -95,26 +134,33 @@ async function resolveReqUserAsync(req: AuthedReq): Promise<UserSession | undefi
           )
         : undefined);
 
-    const rawRole = String(pRow?.role || '').trim().toLowerCase();
-    const resolvedRole: Role =
-      rawRole === 'pharmacy_admin' || rawRole === 'facility' || rawRole === 'facility_admin' || rawRole === 'owner'
-        ? 'admin'
-        : ((pRow?.role as Role) || (facMatch ? 'admin' : ((req.headers['x-user-role'] as Role) || 'centre_admin')));
-
-    const hydrated: UserSession = {
-      id: verified.userId,
-      pharmacy_id: String(pRow?.facility_id || facMatch?.id || reqFacId || 'all').trim(),
-      name:
-        [pRow?.first_name, pRow?.last_name].filter(Boolean).join(' ').trim() ||
-        String(pRow?.full_name || '').trim() ||
-        facMatch?.administrator_name ||
-        (emailLower ? emailLower.split('@')[0] : 'Facility User'),
-      email: emailLower,
-      phone: String(pRow?.phone || facMatch?.administrator_phone || '').trim(),
-      role: resolvedRole,
-      status: 'active',
-      mfa_enabled: false,
-    };
+    const rawRole = String(pRow?.role || '').trim();
+    const hydrated = centreRbacEngine.hydrateAuthoritativeUserSession(
+      {
+        id: verified.userId,
+        pharmacy_id: String(pRow?.facility_id || facMatch?.id || reqFacId || 'all').trim(),
+        name:
+          [pRow?.first_name, pRow?.last_name].filter(Boolean).join(' ').trim() ||
+          String(pRow?.full_name || '').trim() ||
+          facMatch?.administrator_name ||
+          (emailLower ? emailLower.split('@')[0] : 'Facility User'),
+        email: emailLower,
+        phone: String(pRow?.phone || facMatch?.administrator_phone || '').trim(),
+        role: (typeof verified.appMetadata?.facility_role === 'string'
+          ? verified.appMetadata.facility_role
+          : rawRole && rawRole.toLowerCase() !== 'facility'
+            ? rawRole
+            : undefined) as Role,
+        status: 'active',
+        mfa_enabled: false,
+      },
+      {
+        activeFacilityId: String(pRow?.facility_id || facMatch?.id || reqFacId || '').trim() || undefined,
+        profileRole: rawRole,
+        appMetadataFacilityRole:
+          typeof verified.appMetadata?.facility_role === 'string' ? verified.appMetadata.facility_role : undefined,
+      }
+    );
     if (hydrated.role !== 'patient') {
       db.users.push(hydrated);
     }
@@ -272,12 +318,17 @@ centreRbacRouter.post('/api/auth/switch-facility', async (req: AuthedReq, res: R
     ...getClientMeta(req),
   });
 
+  const switchedUser = centreRbacEngine.hydrateAuthoritativeUserSession(user, {
+    activeFacilityId: facility_id,
+  });
+
   res.json({
     success: true,
     facility: fac,
     facility_type: getNormalizedFacilityType(fac),
     role_code: assignment.role_code,
     assignment,
+    user: { ...switchedUser, temp_password: '' },
   });
 });
 
@@ -288,8 +339,13 @@ centreRbacRouter.get('/api/centre/:facilityId/rbac/my-permissions', async (req: 
   if (!resolved.ok) {
     return res.status(resolved.status).json({ error: resolved.error, code: resolved.code });
   }
+  const hydrated = user
+    ? centreRbacEngine.hydrateAuthoritativeUserSession(user, { activeFacilityId: facilityId })
+    : undefined;
   res.json({
     context: resolved.context,
+    user: hydrated ? { ...hydrated, temp_password: '' } : undefined,
+    linkage_summary: centreRbacEngine.getFacilityStaffRosterAndLinkage(facilityId).summary,
     role_definitions: centreRbacEngine.getRoleDefinitions(),
   });
 });
@@ -312,34 +368,80 @@ centreRbacRouter.get('/api/centre/:facilityId/staff', (req: AuthedReq, res: Resp
   }
 
   const db = centreRbacEngine.ensureRbacCollections();
-  const assignments = db.facilityUserAssignments.filter(
-    (a) => a.facility_id === req.params.facilityId
-  );
-  const assignedUserIds = new Set(assignments.map((a) => a.user_id));
+  const { facilityId } = req.params;
+  const roster = centreRbacEngine.getFacilityStaffRosterAndLinkage(facilityId);
+  const assignments = db.facilityUserAssignments.filter((a) => a.facility_id === facilityId);
 
-  const staff = db.users
-    .filter((u) => assignedUserIds.has(u.id) || u.pharmacy_id === req.params.facilityId)
-    .map((u) => {
-      const a = assignments.find((x) => x.user_id === u.id);
-      return {
-        ...sanitizeUserForResponse(u),
-        assignment: a || null,
-        effective_role: a?.role_code || u.role,
-        assignment_status: a?.status || u.status,
-        practitioner_subtype: a?.practitioner_subtype || u.practitioner_subtype,
-        department_ids: a?.department_ids || u.department_ids || [],
-        branch_ids: a?.branch_ids || u.branch_ids || [],
-        assigned_corporate_client_ids: a?.assigned_corporate_client_ids || u.assigned_corporate_client_ids || [],
-      };
-    });
+  const staff = roster.staffRecords.map((entry) => {
+    const u = entry.user;
+    const a = entry.assignment || assignments.find((x) => x.user_id === u.id) || null;
+    const effectiveRole = (entry.effective_role || a?.role_code || u.role) as Role;
+    const clinicalDiscipline =
+      a?.clinical_discipline ||
+      a?.practitioner_subtype ||
+      u.clinical_discipline ||
+      u.practitioner_subtype ||
+      entry.professional?.clinical_discipline ||
+      entry.professional?.specialty;
+
+    const latestInvite = db.staffInvitations.find(
+      (inv) =>
+        inv.facility_id === facilityId &&
+        (inv.user_id === u.id || inv.email.toLowerCase() === u.email.trim().toLowerCase())
+    );
+
+    const safeInvite = latestInvite
+      ? {
+          id: latestInvite.id,
+          status: latestInvite.status,
+          delivery_status: latestInvite.delivery_status,
+          delivery_error: latestInvite.delivery_error,
+          last_error_code: latestInvite.last_error_code,
+          last_sent_at: latestInvite.last_sent_at,
+          accepted_at: latestInvite.accepted_at,
+          expires_at: latestInvite.expires_at,
+          attempt_count: latestInvite.attempt_count,
+          provider: latestInvite.provider,
+        }
+      : null;
+
+    return {
+      ...sanitizeUserForResponse(u),
+      role: effectiveRole,
+      application_role: toCanonicalApplicationRole(effectiveRole),
+      role_display: formatAuthoritativeRoleBadge({
+        role: effectiveRole,
+        clinical_discipline: clinicalDiscipline,
+      }),
+      account_status: entry.account_status,
+      clinical_discipline: clinicalDiscipline,
+      registration_number: u.registration_number || entry.professional?.registration_number,
+      licensing_body: u.licensing_body || entry.professional?.licensing_body,
+      professional_profile_id: entry.professional?.id,
+      membership_id: a?.id || null,
+      assignment: a,
+      effective_role: effectiveRole,
+      assignment_status: a?.status || u.status,
+      practitioner_subtype: a?.practitioner_subtype || u.practitioner_subtype,
+      department_ids: a?.department_ids || u.department_ids || [],
+      branch_ids: a?.branch_ids || u.branch_ids || [],
+      assigned_corporate_client_ids: a?.assigned_corporate_client_ids || u.assigned_corporate_client_ids || [],
+      latest_invitation: safeInvite,
+    };
+  });
 
   const pendingRoleRequests = db.sensitiveRoleChangeRequests.filter(
-    (r) => r.facility_id === req.params.facilityId && r.status === 'pending_owner_approval'
+    (r) => r.facility_id === facilityId && r.status === 'pending_owner_approval'
+  );
+  const pendingAdminApprovals = db.adminApprovalRequests.filter(
+    (r) => r.facility_id === facilityId && r.status === 'PENDING_SUPERADMIN_APPROVAL'
   );
 
   res.json({
     staff,
     pending_role_requests: pendingRoleRequests,
+    pending_admin_approvals: pendingAdminApprovals,
+    linkage_summary: roster.summary,
     role_definitions: db.centreRoleDefinitions,
   });
 });
@@ -370,26 +472,36 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', async (req: AuthedReq, re
     email,
     phone,
     role_code,
+    role,
+    application_role,
     practitioner_subtype,
+    clinical_discipline,
+    registration_number,
+    licensing_body,
     department_ids = [],
     branch_ids = [],
     assigned_corporate_client_ids = [],
     employee_id,
-    temp_password,
     existing_user_id,
+    justification,
   } = req.body || {};
 
-  if (!role_code || !CENTRE_ROLE_CODE_SET.has(role_code as CentreRoleCode)) {
+  const normalizedRole = normalizeSubmittedStaffRole(role_code || role || application_role);
+  if (!normalizedRole || !CENTRE_ROLE_CODE_SET.has(normalizedRole as CentreRoleCode)) {
     return res.status(400).json({
-      error: 'Valid Professional Centre role_code is required.',
+      success: false,
+      field: 'role_code',
+      error: 'A valid official staff role (Practitioner, Receptionist, Intake Officer, etc.) must be explicitly selected.',
+      message: 'Select a valid official role for the staff member.',
     });
   }
 
-  const targetRole = role_code as CentreRoleCode;
+  const targetRole = normalizedRole as CentreRoleCode;
   const actorCentreRole = auth.context.role_code;
+  const isSuperAdminActor = actor!.role === 'superadmin';
 
   // ANTI-ESCALATION RULE 1: Non-owner / non-superadmin CANNOT provision Facility Owner
-  if (targetRole === 'centre_owner' && actorCentreRole !== 'centre_owner' && actorCentreRole !== 'superadmin') {
+  if (targetRole === 'centre_owner' && actorCentreRole !== 'centre_owner' && !isSuperAdminActor) {
     centreRbacEngine.recordAudit({
       facility_id: facilityId,
       user: actor!,
@@ -406,8 +518,70 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', async (req: AuthedReq, re
     });
   }
 
+  // SUPERADMIN APPROVAL GATE FOR FACILITY ADMINISTRATOR (FACILITY_ADMIN) CREATION
+  if (targetRole === 'centre_admin' && !isSuperAdminActor) {
+    const cleanEmailInput = String(email || '').trim().toLowerCase();
+    const cleanNameInput = String(name || '').trim();
+    if (!existing_user_id && (!cleanNameInput || !cleanEmailInput)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Name and email are required to submit a Facility Administrator approval request.',
+      });
+    }
+    const approvalReq = createSuperAdminApprovalRequest({
+      facilityId,
+      facilityName: auth.facility.name,
+      requestType: 'create_facility_admin',
+      targetUserId: existing_user_id ? String(existing_user_id).trim() : undefined,
+      targetEmail: cleanEmailInput || `${existing_user_id}@pending`,
+      targetName: cleanNameInput || String(existing_user_id),
+      targetPhone: phone ? String(phone).trim() : undefined,
+      requestedRole: 'centre_admin',
+      justification,
+      actor: actor!,
+    });
+    return res.status(202).json({
+      success: true,
+      pending_superadmin_approval: true,
+      approval_request: approvalReq,
+      message:
+        'Facility Administrator provisioning requires Klinik SuperAdmin approval. Your request has been queued cleanly without granting elevated access.',
+    });
+  }
+
   const db = centreRbacEngine.ensureRbacCollections();
   const now = new Date().toISOString();
+  const resolvedDiscipline = String(clinical_discipline || practitioner_subtype || '').trim();
+  const resolvedRegNo = String(registration_number || '').trim();
+  const resolvedLicensingBody = String(licensing_body || '').trim();
+
+  // Role-specific validation: PRACTITIONER requires discipline, license/reg number, licensing body
+  if (targetRole === 'professional') {
+    if (!resolvedDiscipline) {
+      return res.status(400).json({
+        success: false,
+        field: 'clinical_discipline',
+        message: 'Clinical discipline / specialty is required for Practitioner accounts.',
+        error: 'Clinical discipline / specialty is required for Practitioner accounts.',
+      });
+    }
+    if (!resolvedRegNo) {
+      return res.status(400).json({
+        success: false,
+        field: 'registration_number',
+        message: 'Professional registration / license number is required for Practitioner accounts.',
+        error: 'Professional registration / license number is required for Practitioner accounts.',
+      });
+    }
+    if (!resolvedLicensingBody) {
+      return res.status(400).json({
+        success: false,
+        field: 'licensing_body',
+        message: 'Licensing body (e.g. KMPDC, NCK, PPB, KCOA) is required for Practitioner accounts.',
+        error: 'Licensing body is required for Practitioner accounts.',
+      });
+    }
+  }
 
   // Case A: Assign an existing staff user to this Professional Centre (multi-facility assignment)
   if (existing_user_id) {
@@ -420,7 +594,7 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', async (req: AuthedReq, re
       user_id: existingUser.id,
       facility_id: facilityId,
       role_code: targetRole,
-      practitioner_subtype,
+      practitioner_subtype: (resolvedDiscipline || undefined) as PractitionerSubtype | undefined,
       department_ids: Array.isArray(department_ids) ? department_ids : [],
       branch_ids: Array.isArray(branch_ids) ? branch_ids : [],
       assigned_corporate_client_ids: Array.isArray(assigned_corporate_client_ids) ? assigned_corporate_client_ids : [],
@@ -435,9 +609,20 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', async (req: AuthedReq, re
       resource_id: existingUser.id,
       outcome: 'allowed',
       access_scope: 'entire_facility',
-      after_state: { role_code: targetRole, practitioner_subtype },
+      after_state: { role_code: targetRole, clinical_discipline: resolvedDiscipline || undefined },
       ...getClientMeta(req),
     });
+    centreRbacEngine.recordIdentityAudit({
+      facility_id: facilityId,
+      actor_user_id: actor!.id,
+      actor_name: actor!.name,
+      target_user_id: existingUser.id,
+      target_email: existingUser.email,
+      event_type: 'ROLE_ASSIGNED',
+      outcome: 'allowed',
+      details: { role_code: targetRole, multi_facility_assignment: true },
+    });
+    storageManager.saveImmediate();
     return res.status(201).json({
       success: true,
       staff: { ...sanitizeUserForResponse(existingUser), assignment },
@@ -447,13 +632,14 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', async (req: AuthedReq, re
 
   // Case B: Create a brand new staff account
   if (!name || !String(name).trim()) {
-    return res.status(400).json({ success: false, field: 'name', message: 'This field is required', error: 'Full name is required.' });
+    return res.status(400).json({ success: false, field: 'name', message: 'Full name is required.', error: 'Full name is required.' });
   }
   if (!email || !String(email).trim()) {
-    return res.status(400).json({ success: false, field: 'email', message: 'This field is required', error: 'Email is required.' });
+    return res.status(400).json({ success: false, field: 'email', message: 'Email is required.', error: 'Email is required.' });
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
-    return res.status(400).json({ success: false, field: 'email', message: 'Enter a valid email address', error: 'Enter a valid email address' });
+  const cleanEmail = String(email).trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return res.status(400).json({ success: false, field: 'email', message: 'Enter a valid email address.', error: 'Enter a valid email address.' });
   }
   const phoneVal = validatePhone(phone);
   if (!phoneVal.valid) {
@@ -465,18 +651,45 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', async (req: AuthedReq, re
     });
   }
 
-  const cleanEmail = String(email).trim().toLowerCase();
+  // Enforce duplicate email & phone prevention cleanly in local store AND Supabase (never match by name!)
+  const localEmailDup = db.users.some(
+    (u) => Boolean(u) && typeof u.email === 'string' && u.email.trim().toLowerCase() === cleanEmail
+  );
+  if (localEmailDup) {
+    return res.status(409).json({
+      success: false,
+      field: 'email',
+      code: 'DUPLICATE_EMAIL',
+      message: 'A staff or platform account with this email already exists.',
+      error: 'This email is already in use.',
+    });
+  }
+
+  const normalizedPhoneDigits = normalizeKenyanPhoneDigits(phoneVal.normalized || '');
+  const localPhoneDup = db.users.some(
+    (u) => normalizedPhoneDigits.length >= 9 && normalizeKenyanPhoneDigits(u.phone || '') === normalizedPhoneDigits
+  );
+  if (localPhoneDup) {
+    const msg = 'This phone number is already registered. Please use a different number or attach the existing record.';
+    return res.status(409).json({
+      success: false,
+      field: 'phone',
+      code: 'DUPLICATE_PHONE',
+      message: msg,
+      error: msg,
+    });
+  }
+
   if (supabaseRepository.isConfigured()) {
     const staffDupCheck = await supabaseRepository.findDuplicateFacilityUser({
       email: cleanEmail,
       phone: phoneVal.normalized,
     });
     if (staffDupCheck.error) {
-      console.error('[Centre Staff] duplicate check error:', staffDupCheck.error);
       return res.status(500).json({
         success: false,
-        message: 'Could not save. Please try again. If this keeps happening, contact support.',
-        error: 'Could not save. Please try again. If this keeps happening, contact support.',
+        message: 'Could not verify account uniqueness. Please try again.',
+        error: 'Could not verify account uniqueness.',
         code: 'DUPLICATE_CHECK_FAILED',
       });
     }
@@ -485,51 +698,101 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', async (req: AuthedReq, re
         success: false,
         field: 'email',
         code: 'DUPLICATE_EMAIL',
-        message: 'This email is already in use.',
+        message: 'This email is already registered.',
         error: 'This email is already in use.',
       });
     }
     if (staffDupCheck.duplicatePhone) {
-      const msg = 'This phone number is already registered. Please use a different number or search for the existing record.';
       return res.status(409).json({
         success: false,
         field: 'phone',
         code: 'DUPLICATE_PHONE',
-        message: msg,
-        error: msg,
+        message: 'This phone number is already registered.',
+        error: 'This phone number is already registered.',
       });
     }
   }
 
-  const initialPassword =
-    temp_password && String(temp_password).trim().length >= 6
-      ? String(temp_password).trim()
-      : `Afya#${Math.random().toString(36).slice(-6).toUpperCase()}9!`;
+  // Cryptographic internal provisioning secret (NEVER shared, logged, or emailed — user sets password via single-use activation link)
+  const internalCryptoSecret = `Afya!${crypto.randomBytes(18).toString('base64url')}`;
+  let newUserId = `user-pc-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  let authLinked = false;
+  const cleanFullName = String(name).trim();
 
-  const newUserId = `user-pc-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  if (supabaseRepository.isConfigured() && supabaseRepository.hasServiceRole()) {
+    const nameParts = splitFullName(cleanFullName);
+    const supaCreate = await supabaseRepository.createAuthUserWithAdminApi({
+      email: cleanEmail,
+      password: internalCryptoSecret,
+      email_confirm: false,
+      app_metadata: {
+        role: 'facility',
+        facility_role: targetRole,
+        application_role: toCanonicalApplicationRole(targetRole),
+        ...(isUuidString(facilityId) ? { pharmacy_id: facilityId, facility_id: facilityId } : {}),
+        ...(resolvedDiscipline ? { clinical_discipline: resolvedDiscipline } : {}),
+      },
+      user_metadata: {
+        profile_type: 'facility',
+        role: targetRole,
+        first_name: nameParts.first_name || cleanFullName,
+        last_name: nameParts.last_name,
+        phone: phoneVal.normalized!,
+        full_name: cleanFullName,
+      },
+    });
+    if (!supaCreate.ok || !supaCreate.userId) {
+      if (supaCreate.alreadyExists) {
+        return res.status(409).json({
+          success: false,
+          field: 'email',
+          code: 'DUPLICATE_EMAIL',
+          message: 'This email is already registered.',
+          error: 'This email is already registered.',
+        });
+      }
+      return res.status(502).json({
+        success: false,
+        code: 'SUPABASE_PROVISION_FAILED',
+        message: supaCreate.error || 'Failed to provision authentication identity.',
+        error: supaCreate.error || 'Failed to provision authentication identity.',
+      });
+    }
+    newUserId = supaCreate.userId;
+    authLinked = true;
+  }
+
+  const roleBadge = formatAuthoritativeRoleBadge({
+    role: targetRole,
+    clinical_discipline: resolvedDiscipline || undefined,
+  });
+
   const newUser: UserSession = {
     id: newUserId,
     pharmacy_id: facilityId,
-    name: String(name).trim(),
+    name: cleanFullName,
     email: cleanEmail,
     role: targetRole,
+    application_role: toCanonicalApplicationRole(targetRole) || undefined,
+    role_display: roleBadge,
+    account_status: 'PENDING_INVITATION',
+    clinical_discipline: resolvedDiscipline || undefined,
+    registration_number: resolvedRegNo || undefined,
+    licensing_body: resolvedLicensingBody || undefined,
+    auth_provider_linked: authLinked,
     phone: phoneVal.normalized!,
-    status: 'active',
+    status: 'pending_invitation',
     mfa_enabled: ['centre_owner', 'centre_admin', 'clinical_director', 'professional'].includes(targetRole),
-    temp_password: initialPassword,
+    temp_password: internalCryptoSecret,
     must_change_password: true,
     created_at: now,
     employee_id: employee_id ? String(employee_id).trim() : `PC-${Math.floor(1000 + Math.random() * 9000)}`,
-    practitioner_subtype: practitioner_subtype as PractitionerSubtype | undefined,
+    practitioner_subtype: (resolvedDiscipline || undefined) as PractitionerSubtype | undefined,
     department_ids: Array.isArray(department_ids) ? department_ids : [],
     branch_ids: Array.isArray(branch_ids) ? branch_ids : [],
     assigned_corporate_client_ids: Array.isArray(assigned_corporate_client_ids) ? assigned_corporate_client_ids : [],
   };
 
-  const staleStaffIdx = db.users.findIndex(
-    (u) => Boolean(u) && u.role !== 'superadmin' && typeof u.email === 'string' && u.email.trim().toLowerCase() === cleanEmail
-  );
-  if (staleStaffIdx >= 0) db.users.splice(staleStaffIdx, 1);
   db.users.push(newUser);
   await supabaseRepository.upsertFacilityUser({
     facility_id: facilityId,
@@ -538,19 +801,75 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', async (req: AuthedReq, re
     email: newUser.email,
     phone: newUser.phone,
     role: newUser.role,
-    status: 'active',
+    status: 'pending_invitation',
+    practitioner_subtype: resolvedDiscipline || undefined,
+    clinical_discipline: resolvedDiscipline || undefined,
   });
+
   const assignment = centreRbacEngine.upsertAssignment({
     user_id: newUser.id,
     facility_id: facilityId,
     role_code: targetRole,
-    practitioner_subtype,
+    practitioner_subtype: (resolvedDiscipline || undefined) as PractitionerSubtype | undefined,
     department_ids: newUser.department_ids,
     branch_ids: newUser.branch_ids,
     assigned_corporate_client_ids: newUser.assigned_corporate_client_ids,
-    status: 'active',
+    status: 'pending_invitation',
     actor: actor!,
   });
+  assignment.clinical_discipline = resolvedDiscipline || undefined;
+
+  let createdProfessional: ProfessionalProfile | undefined;
+  if (targetRole === 'professional') {
+    const profList = (db as any).professionals || ((db as any).professionals = []);
+    const existingProf = profList.find(
+      (p: ProfessionalProfile) =>
+        p.facility_id === facilityId &&
+        ((p.user_id && p.user_id === newUser.id) || (p.email && p.email.trim().toLowerCase() === cleanEmail))
+    );
+    if (!existingProf) {
+      createdProfessional = {
+        id: `prof-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        facility_id: facilityId,
+        facility_name: auth.facility.name,
+        user_id: newUser.id,
+        full_name: newUser.name,
+        category_id: 'cat-medical',
+        category_name: resolvedDiscipline,
+        category_slug: resolvedDiscipline.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        clinical_discipline: resolvedDiscipline,
+        specialty: resolvedDiscipline,
+        bio: `${resolvedDiscipline} at ${auth.facility.name}`,
+        qualifications: [],
+        specializations: [resolvedDiscipline],
+        email: newUser.email,
+        phone: newUser.phone,
+        registration_number: resolvedRegNo,
+        licensing_body: resolvedLicensingBody,
+        verification_status: 'pending_review',
+        verification_state: 'INVITED',
+        is_verified: false,
+        regulatory_verification_status: 'pending',
+        is_featured: false,
+        practice_mode: 'facility_affiliated',
+        status: 'inactive',
+        department_ids: newUser.department_ids,
+        consultation_modes: ['video', 'audio', 'chat', 'physical'],
+        consultation_fee_kes: 0,
+        physical_enabled: true,
+        phone_enabled: true,
+        video_enabled: true,
+        chat_enabled: true,
+        rating: 5.0,
+        reviews_count: 0,
+        years_experience: 1,
+        languages: ['English', 'Swahili'],
+        created_at: now,
+        updated_at: now,
+      };
+      profList.push(createdProfessional);
+    }
+  }
 
   centreRbacEngine.recordAudit({
     facility_id: facilityId,
@@ -563,20 +882,188 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', async (req: AuthedReq, re
     after_state: {
       email: newUser.email,
       role_code: targetRole,
-      practitioner_subtype,
+      application_role: newUser.application_role,
+      clinical_discipline: resolvedDiscipline || undefined,
       department_ids: assignment.department_ids,
     },
     ...getClientMeta(req),
   });
+  centreRbacEngine.recordIdentityAudit({
+    facility_id: facilityId,
+    actor_user_id: actor!.id,
+    actor_name: actor!.name,
+    target_user_id: newUser.id,
+    target_email: newUser.email,
+    event_type: 'STAFF_CREATED',
+    outcome: 'success',
+    details: {
+      role_code: targetRole,
+      application_role: newUser.application_role,
+      clinical_discipline: resolvedDiscipline || undefined,
+      professional_profile_id: createdProfessional?.id,
+    },
+  });
+  centreRbacEngine.recordIdentityAudit({
+    facility_id: facilityId,
+    actor_user_id: actor!.id,
+    actor_name: actor!.name,
+    target_user_id: newUser.id,
+    target_email: newUser.email,
+    event_type: 'ROLE_ASSIGNED',
+    outcome: 'success',
+    details: { role_code: targetRole, role_display: roleBadge, membership_id: assignment.id },
+  });
+
+  // Dispatch transactional welcome / activation email cleanly via Truehost SMTP / Resend (never plaintext passwords)
+  const reqOrigin =
+    req.headers.origin && /^https?:\/\//i.test(String(req.headers.origin))
+      ? String(req.headers.origin)
+      : req.protocol && req.get('host')
+        ? `${req.protocol}://${req.get('host')}`
+        : undefined;
+
+  const emailOutcome = await issueStaffActivationAndSendEmail({
+    facilityId,
+    facilityName: auth.facility.name,
+    user: newUser,
+    roleLabel: roleBadge,
+    clinicalDiscipline: resolvedDiscipline || undefined,
+    registrationNumber: resolvedRegNo || undefined,
+    actor: actor!,
+    baseOrigin: reqOrigin,
+  });
 
   storageManager.saveImmediate();
 
-  // Security: NEVER embed temp password in any URL or audit log. Return flag for secure onboarding notice.
+  const onboardingNotice = emailOutcome.delivered
+    ? `Staff account provisioned for ${newUser.email} as ${roleBadge}. Single-use 48-hour activation email sent from AfyaConnect | Klinik Telehealth <info@klinik.co.ke>.`
+    : `Staff account created for ${newUser.email} (Pending Invitation), but welcome email delivery did not succeed (${emailOutcome.error_message || emailOutcome.delivery_status}). Use Resend Invite after verifying SMTP settings.`;
+
   res.status(201).json({
     success: true,
-    staff: { ...sanitizeUserForResponse(newUser), assignment },
+    staff: {
+      ...sanitizeUserForResponse(newUser),
+      role: targetRole,
+      application_role: newUser.application_role,
+      role_display: roleBadge,
+      account_status: normalizeAccountStatus(newUser.status),
+      membership_id: assignment.id,
+      assignment,
+      professional_profile_id: createdProfessional?.id,
+    },
     assignment,
-    onboarding_notice: `Account created for ${newUser.email}. One-time onboarding credentials dispatched; password change enforced at first sign-in.`,
+    professional: createdProfessional,
+    invitation: {
+      id: emailOutcome.invitation.id,
+      status: emailOutcome.invitation.status,
+      delivery_status: emailOutcome.delivery_status,
+      delivered: emailOutcome.delivered,
+      error_code: emailOutcome.error_code,
+      error_message: emailOutcome.error_message,
+      expires_at: emailOutcome.invitation.expires_at,
+    },
+    onboarding_notice: onboardingNotice,
+  });
+});
+
+centreRbacRouter.post('/api/centre/:facilityId/staff/:userId/resend-invite', async (req: AuthedReq, res: Response) => {
+  const actor = resolveReqUser(req);
+  const { facilityId, userId } = req.params;
+  const auth = centreRbacEngine.authorize({
+    user: actor,
+    facilityId,
+    category: 'staff_management',
+    action: 'UPDATE',
+    target: { resource_id: userId },
+    ...getClientMeta(req),
+  });
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error, code: auth.code });
+  }
+
+  const db = centreRbacEngine.ensureRbacCollections();
+  const targetUser = db.users.find((u) => u.id === userId);
+  if (!targetUser) return res.status(404).json({ error: 'Staff member not found.' });
+
+  if (targetUser.status === 'deactivated' || targetUser.status === 'suspended') {
+    return res.status(400).json({ error: `Cannot send invitation to a ${targetUser.status} account. Reactivate first.` });
+  }
+
+  const assignment = db.facilityUserAssignments.find(
+    (a) => a.user_id === userId && a.facility_id === facilityId
+  );
+  const roleCode = (assignment?.role_code || targetUser.role) as Role;
+  const discipline = assignment?.clinical_discipline || assignment?.practitioner_subtype || targetUser.clinical_discipline || targetUser.practitioner_subtype;
+
+  const reqOrigin =
+    req.headers.origin && /^https?:\/\//i.test(String(req.headers.origin))
+      ? String(req.headers.origin)
+      : req.protocol && req.get('host')
+        ? `${req.protocol}://${req.get('host')}`
+        : undefined;
+
+  const recentSentInvite = db.staffInvitations.find(
+    (inv) =>
+      inv.facility_id === facilityId &&
+      (inv.user_id === userId || inv.email.toLowerCase() === targetUser.email.trim().toLowerCase()) &&
+      (inv.delivery_status === 'SENT' || inv.delivery_status === 'DELIVERED' || inv.delivery_status === 'QUEUED') &&
+      Date.now() - new Date(inv.sent_at || inv.last_sent_at || inv.created_at).getTime() < 30_000
+  );
+  if (recentSentInvite) {
+    return res.status(429).json({
+      success: false,
+      code: 'INVITE_COOLDOWN_ACTIVE',
+      error: 'Activation email was already sent moments ago. Please wait 30 seconds before resending.',
+      retry_after_seconds: 30,
+    });
+  }
+
+  const emailOutcome = await issueStaffActivationAndSendEmail({
+    facilityId,
+    facilityName: auth.facility.name,
+    user: { ...targetUser, role: roleCode },
+    roleLabel: formatAuthoritativeRoleBadge({ role: roleCode, clinical_discipline: discipline }),
+    clinicalDiscipline: discipline,
+    registrationNumber: targetUser.registration_number,
+    actor: actor!,
+    isResend: true,
+    baseOrigin: reqOrigin,
+  });
+
+  if (emailOutcome.cooldown_blocked) {
+    return res.status(429).json({
+      success: false,
+      code: 'INVITE_COOLDOWN_ACTIVE',
+      error: 'Please wait 30 seconds before resending this invitation.',
+      retry_after_seconds: 30,
+    });
+  }
+
+  if (!emailOutcome.delivered) {
+    return res.status(502).json({
+      success: false,
+      error: emailOutcome.error_message || 'Welcome email delivery failed.',
+      error_code: emailOutcome.error_code,
+      delivery_status: emailOutcome.delivery_status,
+      invitation: {
+        id: emailOutcome.invitation.id,
+        status: emailOutcome.invitation.status,
+        delivery_status: emailOutcome.delivery_status,
+        error_message: emailOutcome.error_message,
+      },
+    });
+  }
+
+  res.json({
+    success: true,
+    message: `Activation email re-sent to ${targetUser.email}.`,
+    invitation: {
+      id: emailOutcome.invitation.id,
+      status: emailOutcome.invitation.status,
+      delivery_status: emailOutcome.delivery_status,
+      delivered: true,
+      expires_at: emailOutcome.invitation.expires_at,
+    },
   });
 });
 
@@ -660,16 +1147,36 @@ centreRbacRouter.patch('/api/centre/:facilityId/staff/:userId', (req: AuthedReq,
     });
   }
 
-  // Sensitive Role Change Approval Workflow:
-  // If a Facility Administrator attempts to elevate someone to centre_admin / clinical_director
-  // OR grant clinical permission overrides, route to Facility Owner approval!
+  // SuperAdmin Approval Gate for FACILITY_ADMIN promotion + Owner gate for Clinical Director / overrides
+  if (role_code === 'centre_admin' && role_code !== currentRole && actor!.role !== 'superadmin') {
+    const approvalReq = createSuperAdminApprovalRequest({
+      facilityId,
+      facilityName: auth.facility.name,
+      requestType: 'promote_facility_admin',
+      targetUserId: targetUser.id,
+      targetEmail: targetUser.email,
+      targetName: targetUser.name,
+      targetPhone: targetUser.phone,
+      currentRole,
+      requestedRole: 'centre_admin',
+      justification,
+      actor: actor!,
+    });
+    return res.status(202).json({
+      pending_superadmin_approval: true,
+      pending_owner_approval: true,
+      approval_request: approvalReq,
+      message: 'Promoting a staff member to Facility Administrator requires Klinik SuperAdmin approval and has been queued.',
+    });
+  }
+
   const requestedClinicalOverride = Array.isArray(custom_permission_overrides)
     ? custom_permission_overrides.some((ov: CentrePermissionEntry) =>
         CLINICAL_SENSITIVE_CATEGORIES.includes(ov.category)
       )
     : false;
   const isSensitivePromotion =
-    (role_code && ['centre_admin', 'clinical_director'].includes(role_code) && role_code !== currentRole) ||
+    (role_code && role_code === 'clinical_director' && role_code !== currentRole) ||
     requestedClinicalOverride;
 
   if (isSensitivePromotion && actorRole !== 'centre_owner' && actorRole !== 'superadmin') {
@@ -903,6 +1410,14 @@ centreRbacRouter.patch('/api/centre/:facilityId/staff/:userId/status', (req: Aut
   );
   if (targetUser.pharmacy_id === facilityId || !otherActiveAssignments) {
     targetUser.status = status;
+    targetUser.account_status = normalizeAccountStatus(status);
+  }
+  if (status === 'suspended' || status === 'deactivated') {
+    for (const inv of db.staffInvitations) {
+      if (inv.facility_id === facilityId && inv.user_id === userId && inv.status !== 'ACCEPTED') {
+        inv.status = 'REVOKED';
+      }
+    }
   }
 
   centreRbacEngine.recordAudit({
@@ -916,6 +1431,21 @@ centreRbacRouter.patch('/api/centre/:facilityId/staff/:userId/status', (req: Aut
     before_state: { status: beforeStatus },
     after_state: { status },
     ...getClientMeta(req),
+  });
+  centreRbacEngine.recordIdentityAudit({
+    facility_id: facilityId,
+    actor_user_id: actor!.id,
+    actor_name: actor!.name,
+    target_user_id: userId,
+    target_email: targetUser.email,
+    event_type:
+      status === 'suspended'
+        ? 'USER_SUSPENDED'
+        : status === 'deactivated'
+          ? 'USER_DEACTIVATED'
+          : 'USER_REACTIVATED',
+    outcome: 'success',
+    details: { before_status: beforeStatus, after_status: status },
   });
 
   storageManager.saveImmediate();

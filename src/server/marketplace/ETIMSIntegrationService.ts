@@ -172,68 +172,30 @@ export function ensureMarketplaceCollections() {
     }
   }
 
+  // Strictly ensure Test Medical Center practitioner & staff records are matched by email/user_id (never by display name)
   const existingProfsForTmc = db.professionals.filter(
-    (p) =>
-      p.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' ||
-      (p.facility_name && /test\s+medical\s+cent/i.test(p.facility_name))
+    (p) => p.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc'
   );
-
-  if (existingProfsForTmc.length === 0) {
-    const defaultGp = {
-      id: `prof-tmc-gp-${Date.now()}`,
-      facility_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
-      facility_name: 'Test Medical Center',
-      category_id: 'cat-gp-doctor',
-      category_name: 'General Practitioner',
-      category_slug: 'general-practitioner',
-      full_name: 'Dr. Test Medical Practitioner, MD',
-      title: 'General Practitioner & Medical Officer',
-      bio: 'Experienced general practitioner at Test Medical Center providing primary care, chronic disease management, and tele-consultations.',
-      qualifications: ['MBChB (UON)', 'KMPDC Registered Medical Officer'],
-      registration_number: 'KMPDC/A12345/2026',
-      licensing_body: 'KMPDC',
-      years_experience: 8,
-      specializations: ['General Practice', 'Primary Care', 'Preventative Medicine'],
-      languages: ['English', 'Swahili'],
-      consultation_fee_kes: 1150,
-      physical_enabled: true,
-      phone_enabled: true,
-      video_enabled: true,
-      chat_enabled: true,
-      is_clinical_director: true,
-      verification_status: 'verified' as any,
-      verification_state: 'APPROVED' as any,
-      regulatory_verification_status: 'verified' as any,
-      status: 'active' as any,
-      email: 'stevedimba+testgp@gmail.com',
-      phone: '+254 712 000000',
-      created_at: nowIso(),
-      updated_at: nowIso(),
-    };
-    db.professionals.unshift(defaultGp);
-    migrated = true;
-  } else {
-    for (const prof of existingProfsForTmc) {
-      if (prof.verification_status !== 'verified' || prof.status !== 'active') {
-        prof.verification_status = 'verified';
-        prof.verification_state = 'APPROVED';
-        prof.regulatory_verification_status = 'verified';
-        prof.status = 'active';
-        prof.verified_at = prof.verified_at || nowIso();
-        migrated = true;
-      }
-      if (!prof.consultation_fee_kes) {
-        prof.consultation_fee_kes = 1150;
-        migrated = true;
-      }
+  for (const prof of existingProfsForTmc) {
+    if (prof.verification_status !== 'verified' || prof.status !== 'active') {
+      prof.verification_status = 'verified';
+      prof.verification_state = 'APPROVED';
+      prof.regulatory_verification_status = 'verified';
+      prof.status = 'active';
+      prof.verified_at = prof.verified_at || nowIso();
+      migrated = true;
+    }
+    if (!prof.consultation_fee_kes) {
+      prof.consultation_fee_kes = 1150;
+      migrated = true;
     }
   }
 
-  // Ensure Dr. Jane Test (stevedimba+test2@gmail.com) is always present and active
+  // Ensure Dr. Jane Test (stevedimba+test2@gmail.com) is resolved strictly by email
   const janeProf = db.professionals.find(
     (p) =>
       p.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' &&
-      (p.email?.toLowerCase() === 'stevedimba+test2@gmail.com' || /jane\s+test/i.test(p.full_name))
+      p.email?.trim().toLowerCase() === 'stevedimba+test2@gmail.com'
   );
   if (!janeProf) {
     const drJane = {
@@ -280,88 +242,13 @@ export function ensureMarketplaceCollections() {
     }
   }
 
-  // 5. Ensure practitioner and facility admin users are active in db.users
+  // Reconcile all 6 confirmed Test Medical Center staff & memberships deterministically (strictly keyed by email/user_id)
   if (!Array.isArray(db.users)) {
     db.users = [];
   }
-
-  const existingJaneUser = db.users.find((u) => u.email?.toLowerCase() === 'stevedimba+test2@gmail.com');
-  if (!existingJaneUser) {
-    db.users.push({
-      id: 'user-tmc-jane-test-2026',
-      pharmacy_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
-      name: 'Dr. Jane Test',
-      email: 'stevedimba+test2@gmail.com',
-      phone: '+254 700000002',
-      role: 'professional',
-      status: 'active',
-      mfa_enabled: false,
-      temp_password: 'Afya#2026Secure',
-      must_change_password: false,
-      created_at: nowIso(),
-    });
+  const reconRes = centreRbacEngine.reconcileTestMedicalCenterAccounts(db as any);
+  if (reconRes.changes > 0) {
     migrated = true;
-  } else {
-    if (existingJaneUser.status !== 'active') {
-      existingJaneUser.status = 'active';
-      migrated = true;
-    }
-  }
-
-  const existingAdminUser = db.users.find((u) => u.email?.toLowerCase() === 'stevedimba+testmed@gmail.com');
-  if (!existingAdminUser) {
-    db.users.push({
-      id: 'user-tmc-admin-2026',
-      pharmacy_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
-      name: 'Dr. John Test',
-      email: 'stevedimba+testmed@gmail.com',
-      phone: '+254 712 000000',
-      role: 'centre_admin',
-      status: 'active',
-      mfa_enabled: false,
-      temp_password: 'Afya#2026Secure',
-      must_change_password: false,
-      created_at: nowIso(),
-    });
-    migrated = true;
-  } else {
-    if (existingAdminUser.status !== 'active') {
-      existingAdminUser.status = 'active';
-      migrated = true;
-    }
-  }
-
-  try {
-    if (existingJaneUser) {
-      centreRbacEngine.upsertAssignment({
-        user_id: existingJaneUser.id,
-        facility_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
-        role_code: 'professional',
-        status: 'active',
-        actor: existingAdminUser || existingJaneUser,
-      });
-    }
-    if (existingAdminUser) {
-      centreRbacEngine.upsertAssignment({
-        user_id: existingAdminUser.id,
-        facility_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
-        role_code: 'centre_admin',
-        status: 'active',
-        actor: existingAdminUser,
-      });
-    }
-  } catch {
-    // rbac assignment safeguard
-  }
-
-  for (const u of db.users) {
-    if (
-      u.pharmacy_id === 'e332394b-09bf-462d-8089-b192c096a4dc' &&
-      (u.status === 'suspended' || (u.status as string) === 'pending_approval')
-    ) {
-      u.status = 'active';
-      migrated = true;
-    }
   }
 
   // 6. Ensure Tester 3 patient record exists in Patient Directory

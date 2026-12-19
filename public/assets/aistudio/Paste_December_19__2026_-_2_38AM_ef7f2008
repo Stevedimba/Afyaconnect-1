@@ -1,0 +1,905 @@
+# AFYACONNECT – PRODUCTION IDENTITY, USER MANAGEMENT, RBAC, EMAIL PROVISIONING & NAVIGATION CORRECTIVE IMPLEMENTATION
+
+**Priority: CRITICAL – EXISTING PRODUCTION ENVIRONMENT**
+
+**Platform:** AfyaConnect  
+**Infrastructure:** Contabo hosting  
+**Database and Authentication:** Existing Supabase implementation  
+**Application:** Existing production application built using Google AI Studio.
+
+## 1. MISSION AND OBJECTIVE
+
+Act as a Senior Full-Stack Engineer, Supabase Architect, Identity and Access Management Specialist, Cybersecurity Engineer and QA Lead.
+
+Investigate and permanently correct inconsistencies in AfyaConnect's facility staff creation, account provisioning, role assignment, authentication, welcome email delivery, facility subscription linkage and role-based navigation.
+
+The objective is to establish a reliable, secure and consistent facility user management architecture.
+
+This is an existing live production application.
+
+Do not rebuild the application, replace existing modules, introduce a parallel authentication system or disrupt existing production records.
+
+Investigate the actual implementation, identify the root causes, implement corrections and produce a formal investigation and corrective-action report.
+
+## 2. PRODUCTION EVIDENCE AND REFERENCE ACCOUNTS
+
+Use the three supplied screenshots as evidence.
+
+They represent the same Test Medical Center facility, facility reference AFPC-874, and show inconsistencies between the account dropdown, organisation overview and staff governance records.
+
+### 2.1 Confirmed staff records and role assignments
+
+The following six records are the reference configuration captured in the facility administrator's Organisation Staff & Role Assignments section.
+
+| Staff member | Email | Correct role | Status |
+|---|---|---|---|
+| Dr. Jane Test | stevedimba+test2@gmail.com | PRACTITIONER | ACTIVE |
+| Dr. John Test | stevedimba+testmed@gmail.com | ADMINISTRATOR (FACILITY MANAGEMENT) | ACTIVE |
+| Dr. John Test | stevedimba+doc@gmail.com | PRACTITIONER | ACTIVE |
+| Alice Test | stevedimba+test3@gmail.com | RECEPTIONIST | ACTIVE |
+| Bob Test | stevedimba+test4@gmail.com | RECEPTIONIST | ACTIVE |
+| Grace TEST | stevedimba+test5@gmail.com | INTAKE_OFFICER | ACTIVE |
+
+These are six separate user records under one subscription.
+
+IMPORTANT:
+
+Dr. John Test appears twice, using two different email addresses and two different application roles.
+
+Do not merge these accounts based on matching names.
+
+The email and authentication identity must be used to establish the correct account relationship.
+
+Preserve the correct administrator and practitioner distinction.
+
+### 2.2 Other evidence from the screenshots
+
+The screenshots reveal the following:
+
+- The account dropdown identifies both Dr. Jane Test and Dr. John Test as ADMIN.
+- The organisation overview identifies the signed-in users as healthcare professionals and General Practitioners.
+- The organisation governance section identifies a facility administrator and a clinical director.
+- The facility administrator's staff management section correctly shows six staff records with their individual roles.
+- Another dashboard view previously reported zero linked login accounts under one subscription.
+- Newly created staff members did not receive welcome emails or login instructions.
+
+Investigate why the different sections of the application report inconsistent user roles and subscription linkage.
+
+The administrator's staff management records are the reference for the six role assignments above, but verify these against the actual authentication identities, database records and audit history before making corrections.
+
+Do not blindly overwrite existing database roles.
+
+## 3. ROOT CAUSE INVESTIGATION
+
+Before implementing changes, trace the entire identity lifecycle.
+
+Inspect:
+
+1. Supabase Auth users.
+2. Existing user profile tables.
+3. Facility membership tables.
+4. Practitioner profile tables.
+5. Facility subscription records.
+6. Role assignment tables or columns.
+7. Authentication session handling.
+8. Frontend account dropdown logic.
+9. Organisation overview data queries.
+10. Staff management queries.
+11. Backend user creation functions.
+12. Supabase RLS policies.
+13. Email invitation functions.
+14. Existing email provider integration.
+15. Frontend caching and state management.
+
+Identify the exact cause of the role discrepancy.
+
+Investigate whether:
+- All newly created accounts inherit the creator's ADMIN role.
+- Role display uses an incorrect default.
+- Professional designation is being confused with application role.
+- The authenticated user's ID is being mapped to another staff record.
+- Email-based lookup is incorrectly handling duplicate names.
+- Facility membership queries return incorrect records.
+- Subscription account counts use the wrong relationship.
+- Cached account information is overriding authoritative database information.
+- Multiple identity records are being incorrectly joined.
+
+For each confirmed issue, document the actual evidence.
+
+Do not present an assumption as an established root cause.
+
+## 4. ESTABLISH THE OFFICIAL ROLE ARCHITECTURE
+
+Implement a consistent role model across the application.
+
+The application must distinguish:
+
+A. Authentication identity.
+
+B. Personal user profile.
+
+C. Facility membership.
+
+D. Application role.
+
+E. Professional designation.
+
+F. Clinical discipline.
+
+G. Professional registration and credentials.
+
+H. Facility-specific permissions.
+
+I. Account status.
+
+Do not combine these attributes into a single role field.
+
+### 4.1 Official application roles
+
+The following role identifiers must be supported:
+
+**1. ADMINISTRATOR (FACILITY MANAGEMENT)**
+
+Internal identifier: FACILITY_ADMIN
+
+Responsibilities:
+- Facility administration.
+- Staff management.
+- Staff account creation.
+- Practitioner management and credential submissions.
+- Subscription and billing management.
+- Facility configuration.
+- Rooms and schedules administration.
+- Operational reporting.
+- Facility-level oversight.
+- Staff permissions management within authorised limits.
+- Administrative notifications.
+
+Only an appropriately approved facility administrator can access these functions.
+
+Only SuperAdmin can approve facility administrators and grant the corresponding administrative privileges.
+
+**2. PRACTITIONER**
+
+Internal identifier: PRACTITIONER
+
+Applicable professional designations include:
+- General Practitioner.
+- Clinical Pharmacist.
+- Clinical Officer.
+- Nurse.
+- Nutritionist and Dietitian.
+- Counsellor.
+- Psychologist.
+- Other approved healthcare professional categories supported by the existing application.
+
+Responsibilities:
+- Own practitioner profile.
+- Own clinical schedule.
+- Assigned appointments.
+- Clinical Workspace.
+- Authorised patient records.
+- Clinical Results Inbox where applicable.
+- Relevant clinical referrals.
+- Clinical notifications.
+
+Professional designation must be stored separately from the PRACTITIONER application role.
+
+A practitioner must not automatically receive facility administrator privileges.
+
+**3. RECEPTIONIST**
+
+Internal identifier: RECEPTIONIST
+
+Responsibilities:
+- Medical Reception Desk.
+- Patient registration.
+- Patient administrative information.
+- Patient intake.
+- Appointment booking.
+- Appointment queue management.
+- Reception scheduling.
+- Relevant operational notifications.
+
+A receptionist must not automatically access confidential clinical notes, diagnosis records, prescriptions or practitioner-only clinical workflows.
+
+**4. INTAKE OFFICER**
+
+Internal identifier: INTAKE_OFFICER
+
+Responsibilities:
+- Patient intake and registration.
+- Intake assessment.
+- Initial triage information collection.
+- Patient demographic verification.
+- Intake documentation.
+- Routing patients to the appropriate clinical professional.
+- Appointment preparation.
+- Relevant intake notifications.
+
+The Intake Officer role must remain distinct from Receptionist.
+
+Do not automatically grant the Receptionist all Intake Officer permissions or vice versa.
+
+### 4.2 Additional clinical designation: Clinical Director
+
+The organisation governance screen also identifies a Clinical Director responsible for clinical oversight.
+
+Investigate how this designation is represented in the current application.
+
+Do not automatically create a new independent authentication role if the existing architecture supports it through an authorised practitioner designation and specific clinical governance permissions.
+
+A Clinical Director must have explicitly assigned oversight permissions.
+
+These permissions must not automatically grant financial, subscription or unrestricted facility administrator access.
+
+Maintain the distinction between:
+- Clinical oversight.
+- Facility administration.
+- Practitioner clinical practice.
+
+## 5. ROLE ASSIGNMENT AND STAFF CREATION
+
+Correct the Add Staff workflow.
+
+A facility administrator must be able to create staff accounts using approved roles.
+
+The creation form must capture:
+
+- Full name.
+- Email.
+- Mobile number.
+- Application role.
+- Professional designation where applicable.
+- Clinical discipline where applicable.
+- Professional registration number where applicable.
+- Facility association.
+- Department or operational unit where applicable.
+
+### Required role-specific validation
+
+If PRACTITIONER is selected:
+- Professional designation must be captured.
+- Relevant credentials must be recorded.
+- Registration number must be validated where applicable.
+- Practitioner profile must be created or linked correctly.
+- Existing credential verification workflow must be retained.
+
+If RECEPTIONIST is selected:
+- Professional registration fields must not be mandatory.
+- Reception permissions must be assigned.
+
+If INTAKE_OFFICER is selected:
+- Intake-specific permissions must be assigned.
+- Practitioner registration must not be required unless applicable.
+
+If FACILITY_ADMIN is selected:
+- The backend must verify the required SuperAdmin authorisation.
+- Ordinary facility administrators must not be able to promote users to this role without approval.
+
+Do not use the role of the account creator as the default role of a newly created user.
+
+Never silently assign ADMIN to newly created users.
+
+### 5.1 Account creation sequence
+
+Implement this sequence:
+
+1. Administrator opens Staff Management.
+2. Administrator selects Add Staff.
+3. Administrator enters staff details.
+4. Administrator selects the application role.
+5. Administrator selects professional designation where applicable.
+6. Backend validates the administrator's authority.
+7. Backend checks for an existing authentication identity.
+8. Backend safely creates or links the Supabase Auth identity.
+9. Backend creates or updates the personal profile.
+10. Backend creates the correct facility membership.
+11. Backend creates or links the practitioner profile where applicable.
+12. Backend assigns the approved application role.
+13. Backend records account activation and invitation status.
+14. Backend triggers the invitation email.
+15. Frontend displays the actual account and invitation status.
+
+Implement idempotency and safe recovery.
+
+Prevent duplicate authentication identities, duplicate memberships and orphaned practitioner records.
+
+Do not report success when a critical provisioning operation has failed.
+
+## 6. CORRECT AUTHENTICATION AND IDENTITY DISPLAY
+
+The account dropdown must always display the authenticated user's actual role.
+
+Expected examples:
+
+Dr. Jane Test:
+PRACTITIONER | General Practitioner
+
+Dr. John Test – administrator account:
+ADMINISTRATOR | Facility Management
+
+Dr. John Test – practitioner account:
+PRACTITIONER | General Practitioner
+
+Alice Test:
+RECEPTIONIST
+
+Bob Test:
+RECEPTIONIST
+
+Grace TEST:
+INTAKE OFFICER
+
+The displayed role must come from the authoritative authenticated identity and active facility membership.
+
+Never derive the role from:
+- The account creator.
+- A hardcoded ADMIN fallback.
+- Professional designation alone.
+- A stale browser session.
+- Local storage.
+- Another user's profile.
+- The facility owner's role.
+
+Ensure consistent identity display across:
+
+- Account dropdown.
+- Organisation Overview.
+- Organisation Staff & Role Assignments.
+- Practitioner Management.
+- User profile.
+- Navigation menu.
+- Audit logs.
+- Permission checks.
+
+Resolve identity using stable user IDs and facility membership IDs, not display names.
+
+## 7. CORRECT SUBSCRIPTION AND STAFF ACCOUNT LINKAGE
+
+The administrator screenshot confirms six staff records under one subscription.
+
+Investigate why another view previously displayed:
+
+"0 linked login account(s) under 1 subscription".
+
+Determine whether the discrepancy is caused by:
+- Incorrect SQL joins.
+- Missing subscription membership references.
+- Incorrect facility IDs.
+- Stale frontend cache.
+- Inconsistent definitions of linked login accounts.
+- Counting practitioner profiles instead of authentication memberships.
+- Excluding certain role types from the query.
+
+Correct the underlying data relationships and reporting logic.
+
+The system must accurately distinguish:
+
+- Total facility staff records.
+- Total linked authentication accounts.
+- Active accounts.
+- Pending invitations.
+- Suspended accounts.
+- Deactivated accounts.
+- Practitioner profiles.
+
+These are not necessarily identical numbers and should be reported separately.
+
+For the reference facility, validate the six records individually and establish the correct count from actual linked authentication identities.
+
+Never hardcode the number six.
+
+Never fabricate account counts.
+
+## 8. WELCOME EMAIL AND ACCOUNT INVITATION SYSTEM
+
+Newly created staff accounts must receive a secure invitation email.
+
+Investigate why emails were not sent.
+
+Use the existing authorised email infrastructure.
+
+**Sender:** info@klinik.co.ke
+
+**Display name:** AfyaConnect | Klinik Telehealth
+
+**Reply-To:** support@klinik.co.ke
+
+Do not invent SMTP credentials or expose secrets in frontend code.
+
+### 8.1 Invitation email
+
+Every successfully provisioned new account must trigger an invitation containing:
+
+- AfyaConnect branding.
+- User's full name.
+- Facility name.
+- Assigned application role.
+- Professional designation where applicable.
+- Secure account activation link.
+- Account setup instructions.
+- Support contact.
+- Invitation expiry information.
+
+Never email plaintext passwords.
+
+Use secure, single-use, time-limited activation links.
+
+### 8.2 Invitation status
+
+Implement:
+
+- PENDING.
+- QUEUED.
+- SENT.
+- DELIVERED, where provider confirmation is available.
+- FAILED.
+- EXPIRED.
+- ACCEPTED.
+
+Do not confuse successful API submission with confirmed email delivery.
+
+Facility administrators must see the actual invitation status and be able to resend failed or expired invitations.
+
+Implement appropriate retries and duplicate-send protection.
+
+### 8.3 Password management
+
+New users must set their own passwords.
+
+Provide:
+- Secure activation.
+- Password reset.
+- Password change.
+- Session management.
+- Account deactivation.
+- Session revocation where necessary.
+
+Never reveal passwords to administrators.
+
+## 9. ROLE-BASED LEFT NAVIGATION
+
+Audit and correct the current left-hand menu.
+
+The existing menu includes:
+
+HOME:
+- Organisation Overview.
+
+PRACTICE & CARE:
+- Schedules & Rooms.
+- Medical Reception Desk.
+- Clinical Triage Desk.
+- Patient Intake & Triage.
+- Appointments & Queue.
+- Clinical Workspace.
+- Clinical Results Inbox.
+- Referrals & Partner Desk.
+
+COMPLIANCE & SETTINGS:
+- Reports & Analytics.
+- Audit Logs.
+- Data Protection & DPA.
+- Notification Centre.
+- Notifications & SMS.
+- Organisation Governance.
+- Subscription & Billing.
+- Withdrawals & Accounts.
+- Statements & Credit.
+- Help & Support.
+
+These modules must be permission-controlled.
+
+### 9.1 Facility administrator navigation
+
+Show:
+- Organisation Overview.
+- Schedules & Rooms.
+- Medical Reception Desk oversight.
+- Clinical Triage Desk oversight where authorised.
+- Patient Intake & Triage oversight.
+- Appointments & Queue oversight.
+- Practitioner and Staff Management.
+- Reports & Analytics.
+- Audit Logs where authorised.
+- Organisation Governance.
+- Subscription & Billing.
+- Notifications & SMS where authorised.
+- Notification Centre.
+- Withdrawals & Accounts and Statements & Credit only where facility financial permissions apply.
+- Help & Support.
+
+Clinical Workspace must not automatically be granted simply because the user is an administrator.
+
+### 9.2 Practitioner navigation
+
+Show:
+- Practitioner Overview.
+- My Schedule.
+- Appointments & Queue.
+- Clinical Workspace.
+- Clinical Results Inbox where applicable.
+- Referrals & Partner Desk.
+- Notification Centre.
+- My Professional Profile.
+- Help & Support.
+
+Do not show facility administrator functions, staff governance, subscription management or facility financial controls unless separately authorised.
+
+### 9.3 Receptionist navigation
+
+Show:
+- Reception Dashboard.
+- Medical Reception Desk.
+- Patient Registration.
+- Appointments & Queue.
+- Patient Intake & Triage according to assigned permissions.
+- Relevant Schedules & Rooms information.
+- Notification Centre.
+- Help & Support.
+
+### 9.4 Intake Officer navigation
+
+Show:
+- Intake Dashboard.
+- Patient Intake & Triage.
+- Clinical Triage Desk where authorised.
+- Patient Registration where authorised.
+- Appointments & Queue where authorised.
+- Relevant patient routing and intake documentation.
+- Notification Centre.
+- Help & Support.
+
+Do not grant unrestricted clinical workspace access.
+
+### 9.5 Navigation security
+
+Hiding menu items is not sufficient.
+
+Implement permission enforcement at:
+
+- Frontend route level.
+- Backend/API level.
+- Supabase RLS level.
+- File and document access level.
+
+A user entering an unauthorised URL must receive an access-denied response.
+
+The application must not rely on frontend visibility as its security boundary.
+
+Ensure role-specific landing pages and consistent menus after login and refresh.
+
+## 10. SUPERADMIN GOVERNANCE AND SECURITY
+
+Maintain the existing governance model:
+
+- SuperAdmin approves facility administrators.
+- Facility administrators manage ordinary facility staff.
+- Facility administrators cannot promote staff to SuperAdmin.
+- Facility administrators cannot grant themselves additional privileges.
+- Practitioners cannot modify their application roles.
+- Receptionists and Intake Officers cannot modify permissions.
+
+Implement secure server-side role validation.
+
+Ensure tenant isolation so that one facility cannot access or manage another facility's users.
+
+Review all relevant Supabase RLS policies.
+
+Do not weaken RLS to resolve application errors.
+
+## 11. IDENTITY HEALTH AND AUDIT MONITORING
+
+Introduce a SuperAdmin User Provisioning & Identity Health dashboard.
+
+Monitor:
+
+- Auth users without profile records.
+- Profiles without facility memberships.
+- Facility memberships without valid roles.
+- Practitioner profiles without authentication identities.
+- Duplicate facility memberships.
+- Incorrect subscription linkage.
+- Incorrect role mappings.
+- Failed invitations.
+- Expired invitations.
+- Suspended accounts.
+- Cross-facility access violations.
+
+Implement audit logs for:
+
+- Staff creation.
+- Invitation dispatch.
+- Invitation acceptance.
+- Role assignment.
+- Role changes.
+- Account activation.
+- Account suspension.
+- Account deactivation.
+- Password reset events where appropriate.
+
+Every audit entry should identify:
+- Actor.
+- Target user.
+- Facility.
+- Action.
+- Previous value where relevant.
+- New value where relevant.
+- Timestamp.
+- Outcome.
+
+Never log passwords or authentication tokens.
+
+## 12. PRODUCTION ACCOUNT RECONCILIATION
+
+Investigate and reconcile the six reference records.
+
+Verify each account using its unique email and authentication identity.
+
+Confirm:
+
+1. Correct application role.
+2. Correct facility membership.
+3. Correct subscription association.
+4. Correct profile linkage.
+5. Correct practitioner profile linkage where applicable.
+6. Correct account status.
+7. Correct displayed identity.
+8. Correct navigation permissions.
+9. Correct invitation status.
+
+Pay particular attention to the two Dr. John Test records.
+
+Preserve their distinct roles and identities.
+
+Do not merge them simply because their names match.
+
+Investigate the administrator account and practitioner account independently.
+
+Also inspect the Clinical Director governance record and establish its relationship with the relevant practitioner and facility identities.
+
+Do not delete or recreate valid production records unnecessarily.
+
+## 13. TESTING AND REGRESSION VALIDATION
+
+Execute the following tests using controlled accounts.
+
+### Test A – Practitioner
+
+Create a new practitioner.
+
+Expected:
+- PRACTITIONER role.
+- Correct professional designation.
+- Correct practitioner profile.
+- Correct facility membership.
+- Correct clinical navigation.
+- No ADMIN badge.
+- Secure invitation email.
+- Successful activation.
+
+### Test B – Administrator
+
+Create or approve an administrator through the authorised SuperAdmin workflow.
+
+Expected:
+- FACILITY_ADMIN role.
+- Correct facility association.
+- Administrative navigation.
+- No unintended practitioner privileges.
+- Successful invitation and activation.
+
+### Test C – Receptionist
+
+Create a receptionist.
+
+Expected:
+- RECEPTIONIST role.
+- Reception-specific navigation.
+- No unrestricted clinical access.
+- Secure invitation email.
+
+### Test D – Intake Officer
+
+Create an Intake Officer.
+
+Expected:
+- INTAKE_OFFICER role.
+- Intake-specific navigation.
+- No unrestricted administrator or practitioner access.
+- Secure invitation email.
+
+### Test E – Identity persistence
+
+For every role:
+- Log in.
+- Refresh.
+- Sign out.
+- Log in again.
+- Open a new browser session.
+- Test direct URL access.
+
+The correct role and permissions must persist.
+
+### Test F – Tenant isolation
+
+Attempt to access another facility's users and records.
+
+Expected:
+- Access denied.
+- No data leakage.
+- No privilege escalation.
+
+### Test G – Email
+
+Test:
+- New invitation.
+- Resend.
+- Expired invitation.
+- Duplicate invitation.
+- Invalid address.
+- Provider authentication failure.
+- Failed delivery.
+- Password reset.
+
+### Test H – Subscription reporting
+
+Validate the six reference staff records and ensure the dashboard's linked account count agrees with actual authentication and membership relationships.
+
+## 14. FORMAL INVESTIGATION REPORT
+
+Produce an investigation report inside the SuperAdmin administration environment.
+
+Title:
+
+**AfyaConnect Production Identity & User Management Audit – Root Cause and Corrective Actions**
+
+The report must contain:
+
+### A. Executive summary
+
+Describe the problems identified and their business and security implications.
+
+### B. Root cause analysis
+
+For each confirmed problem:
+- Actual root cause.
+- Affected component.
+- Evidence.
+- Impact.
+- Corrective measure.
+
+### C. Production account reconciliation
+
+Provide a table covering all six reference accounts.
+
+Show:
+- Staff identity.
+- Application role.
+- Professional designation where applicable.
+- Facility association.
+- Authentication linkage.
+- Account status.
+- Invitation status.
+- Reconciliation outcome.
+
+### D. Technical implementation
+
+List:
+- Frontend files modified.
+- Backend functions modified.
+- Database migrations.
+- RLS policy changes.
+- Email integration changes.
+- Navigation changes.
+- Authentication changes.
+
+### E. Testing results
+
+Use:
+
+| Test | Expected | Actual | Status |
+|---|---|---|---|
+| Practitioner creation | Correct role | Verified result | PASS/FAIL |
+| Administrator creation | Correct role | Verified result | PASS/FAIL |
+| Receptionist creation | Correct role | Verified result | PASS/FAIL |
+| Intake Officer creation | Correct role | Verified result | PASS/FAIL |
+| Welcome email | Invitation dispatched | Verified result | PASS/FAIL |
+| Subscription linkage | Correct count | Verified result | PASS/FAIL |
+| Navigation | Role-specific | Verified result | PASS/FAIL |
+| Tenant isolation | Restricted | Verified result | PASS/FAIL |
+| Session persistence | Correct role retained | Verified result | PASS/FAIL |
+
+### F. Outstanding dependencies
+
+Identify any issues requiring:
+- Email provider configuration.
+- Supabase configuration.
+- Production permissions.
+- External credentials.
+- Manual administrator intervention.
+
+### G. Deployment record
+
+Document:
+- Changes made.
+- Migrations executed.
+- Functions deployed.
+- Tests executed.
+- Deployment status.
+- Rollback plan.
+
+Do not mark untested or unverified operations as successful.
+
+## 15. IMPLEMENTATION AND DEPLOYMENT SAFEGUARDS
+
+Work with the existing Contabo and Supabase production architecture.
+
+Do not:
+- Rebuild the application.
+- Introduce a second database.
+- Introduce a second authentication provider unnecessarily.
+- Delete production records.
+- Truncate tables.
+- Reset authentication.
+- Introduce mock user records.
+- Hardcode user roles.
+- Hardcode email delivery success.
+- Expose service-role keys.
+- Weaken RLS policies.
+- Deploy destructive migrations.
+
+Use additive, backward-compatible migrations wherever possible.
+
+Test changes in an appropriate controlled environment before production deployment.
+
+Preserve all existing:
+- Facilities.
+- Subscriptions.
+- Patients.
+- Practitioners.
+- Appointments.
+- Clinical records.
+- Prescriptions.
+- Financial records.
+- Authentication identities.
+
+## 16. DEFINITION OF DONE
+
+The corrective implementation is complete only when:
+
+1. Facility administrators can create staff using the correct predefined roles.
+2. Practitioners remain practitioners, not administrators.
+3. Receptionists and Intake Officers have distinct permissions.
+4. Professional designation remains separate from application role.
+5. Duplicate names do not cause account identity confusion.
+6. Staff accounts link correctly to their facility and subscription.
+7. Every new user receives a secure invitation email.
+8. Users can activate their accounts and set their own passwords.
+9. Account dropdowns display the correct role.
+10. Left navigation reflects actual role permissions.
+11. Backend and database security enforce those permissions.
+12. Correct roles persist after refresh and subsequent login.
+13. The six reference records are reconciled against production data.
+14. SuperAdmin can monitor identity and provisioning health.
+15. The final investigation report contains verified findings and actual implementation results.
+
+**FINAL INSTRUCTION:**
+
+Do not stop at identifying problems or proposing code changes.
+
+Investigate, implement, test and verify the corrections in the existing AfyaConnect application wherever the available access permits.
+
+If any operation cannot be completed, explicitly identify what remains outstanding and why.
+
+The final response must distinguish between:
+- Investigated.
+- Corrected.
+- Tested.
+- Deployed.
+- Pending external configuration.
+
+Never claim that production has been fixed when only code has been generated or a proposed migration has not been executed.
+
+The ultimate objective is a reliable, secure and scalable facility staff identity and role management system for all AfyaConnect facilities.

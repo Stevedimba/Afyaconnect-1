@@ -335,6 +335,13 @@ export class SupabaseServerRepository {
     return Boolean(this.isValidHttpUrl(this.resolveUrl()) && this.resolveKey().isServiceRole);
   }
 
+  public getDiagnostics(): { configured: boolean; hasServiceRoleKey: boolean } {
+    return {
+      configured: this.isConfigured(),
+      hasServiceRoleKey: this.hasServiceRole(),
+    };
+  }
+
   public getConfiguredHost(): string {
     const url = this.resolveUrl();
     if (!url) return 'not_configured';
@@ -1301,7 +1308,34 @@ export class SupabaseServerRepository {
     }
   }
 
-    private mapRoleToFacilityUserRole(role?: string): string {
+  private mapRoleToFacilityUserRole(role?: string): string {
+    const raw = String(role || '').trim();
+    const lower = raw.toLowerCase();
+    const aliasMap: Record<string, string> = {
+      facility_admin: 'centre_admin',
+      centre_admin: 'centre_admin',
+      administrator: 'centre_admin',
+      centre_owner: 'centre_owner',
+      facility_owner: 'centre_owner',
+      practitioner: 'professional',
+      professional: 'professional',
+      doctor: 'professional',
+      clinician: 'professional',
+      receptionist: 'receptionist',
+      front_desk: 'receptionist',
+      intake_officer: 'intake_officer',
+      triage_officer: 'intake_officer',
+      intake_counsellor: 'intake_counsellor',
+      clinical_director: 'clinical_director',
+      clinical_counselling_manager: 'clinical_counselling_manager',
+      clinical_support_assistant: 'clinical_support_assistant',
+      centre_finance_officer: 'centre_finance_officer',
+      customer_care_officer: 'customer_care_officer',
+      corporate_account_manager: 'corporate_account_manager',
+      reports_compliance_officer: 'reports_compliance_officer',
+      pharmtech: 'pharmTech',
+    };
+    const normalized = aliasMap[lower] || raw;
     const allowed = new Set([
       'superadmin', 'admin', 'pharmacist', 'pharmTech', 'assistant', 'cashier', 'nurse',
       'centre_owner', 'centre_admin', 'clinical_director', 'clinical_counselling_manager',
@@ -1309,7 +1343,7 @@ export class SupabaseServerRepository {
       'clinical_support_assistant', 'centre_finance_officer', 'customer_care_officer',
       'corporate_account_manager', 'reports_compliance_officer',
     ]);
-    return role && allowed.has(role) ? role : 'assistant';
+    return normalized && allowed.has(normalized) ? normalized : 'assistant';
   }
 
   public async upsertFacilityUser(params: {
@@ -1319,7 +1353,9 @@ export class SupabaseServerRepository {
     email: string;
     phone?: string;
     role?: string;
-    status?: 'active' | 'suspended';
+    status?: 'active' | 'pending_invitation' | 'suspended' | 'deactivated';
+    practitioner_subtype?: string;
+    clinical_discipline?: string;
   }): Promise<{ ok: boolean; error?: string; notConfigured?: boolean }> {
     const client = this.getAdminClient();
     if (!client) {
@@ -1333,19 +1369,54 @@ export class SupabaseServerRepository {
       return { ok: false, error: 'facility_id must be a valid UUID to persist in public.facility_users.' };
     }
     try {
+      const normalizedStatus =
+        params.status === 'suspended' || params.status === 'deactivated'
+          ? params.status
+          : params.status === 'pending_invitation'
+            ? 'active'
+            : 'active';
+      const mappedRole = this.mapRoleToFacilityUserRole(params.role);
       const row = {
         facility_id: params.facility_id.trim(),
         user_id: String(params.user_id).trim(),
         full_name: String(params.full_name || 'Administrator').trim(),
         email: String(params.email || '').trim().toLowerCase(),
         phone: params.phone ? String(params.phone).trim() : null,
-        role: this.mapRoleToFacilityUserRole(params.role),
-        status: params.status === 'suspended' ? 'suspended' : 'active',
+        role: mappedRole,
+        status: normalizedStatus,
         updated_at: new Date().toISOString(),
       };
       const { error } = await client
         .from('facility_users')
         .upsert(row, { onConflict: 'facility_id,user_id' });
+
+      // Best-effort sync to public.facility_memberships if migration is applied
+      if (isUuidString(String(params.user_id || '').trim())) {
+        try {
+          await client.from('facility_memberships').upsert(
+            {
+              facility_id: params.facility_id.trim(),
+              user_id: String(params.user_id).trim(),
+              role_code: mappedRole,
+              professional_designation: params.practitioner_subtype || null,
+              clinical_discipline: params.clinical_discipline || params.practitioner_subtype || null,
+              account_status:
+                params.status === 'suspended'
+                  ? 'SUSPENDED'
+                  : params.status === 'deactivated'
+                    ? 'DEACTIVATED'
+                    : params.status === 'pending_invitation'
+                      ? 'PENDING_INVITATION'
+                      : 'ACTIVE',
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'facility_id,user_id' }
+          );
+        } catch {
+          // additive table may not exist yet prior to SQL migration
+        }
+      }
+
       if (error) {
         const missingTable =
           error.code === 'PGRST205' ||
@@ -1715,13 +1786,26 @@ export class SupabaseServerRepository {
           ? cleanAppMetadata.pharmacy_id.trim()
           : undefined;
 
+      const granularFacilityRole =
+        typeof cleanAppMetadata.facility_role === 'string' && cleanAppMetadata.facility_role.trim()
+          ? cleanAppMetadata.facility_role.trim()
+          : typeof cleanUserMetadata.facility_role === 'string' && cleanUserMetadata.facility_role.trim()
+            ? cleanUserMetadata.facility_role.trim()
+            : cleanUserMetadata.role && cleanUserMetadata.role !== 'facility'
+              ? String(cleanUserMetadata.role).trim()
+              : undefined;
+
       const profileCandidate: Record<string, any> = {
         id: userId,
         email: cleanEmail,
         profile_type: cleanUserMetadata.profile_type,
-        role: cleanUserMetadata.profile_type === 'facility' ? 'facility' : cleanUserMetadata.role,
+        role:
+          cleanUserMetadata.profile_type === 'facility'
+            ? granularFacilityRole || 'facility'
+            : cleanUserMetadata.role,
         first_name: cleanUserMetadata.first_name,
         last_name: cleanUserMetadata.last_name,
+        full_name: cleanUserMetadata.full_name || [cleanUserMetadata.first_name, cleanUserMetadata.last_name].filter(Boolean).join(' ').trim(),
         phone: cleanUserMetadata.phone,
         ...(facilityIdCandidate ? { facility_id: facilityIdCandidate } : {}),
       };
@@ -2652,14 +2736,29 @@ export class SupabaseServerRepository {
     }
   }
 
-  private verifiedTokenCache = new Map<string, { userId: string; email?: string; expiresAt: number }>();
+  private verifiedTokenCache = new Map<
+    string,
+    {
+      userId: string;
+      email?: string;
+      appMetadata?: Record<string, any>;
+      userMetadata?: Record<string, any>;
+      expiresAt: number;
+    }
+  >();
 
   /**
    * Verifies a Supabase Auth access token via auth.getUser(token) with a short in-memory cache.
    */
   public async verifyAccessToken(
     accessToken?: string
-  ): Promise<{ ok: boolean; userId?: string; email?: string }> {
+  ): Promise<{
+    ok: boolean;
+    userId?: string;
+    email?: string;
+    appMetadata?: Record<string, any>;
+    userMetadata?: Record<string, any>;
+  }> {
     const token = String(accessToken || '').trim();
     if (!token || !this.isConfigured()) {
       return { ok: false };
@@ -2667,7 +2766,13 @@ export class SupabaseServerRepository {
     const now = Date.now();
     const cached = this.verifiedTokenCache.get(token);
     if (cached && cached.expiresAt > now) {
-      return { ok: true, userId: cached.userId, email: cached.email };
+      return {
+        ok: true,
+        userId: cached.userId,
+        email: cached.email,
+        appMetadata: cached.appMetadata,
+        userMetadata: cached.userMetadata,
+      };
     }
     const authClient = this.getAuthClient();
     if (!authClient) return { ok: false };
@@ -2680,9 +2785,17 @@ export class SupabaseServerRepository {
       this.verifiedTokenCache.set(token, {
         userId: data.user.id,
         email: data.user.email,
+        appMetadata: data.user.app_metadata || {},
+        userMetadata: data.user.user_metadata || {},
         expiresAt: now + 60_000,
       });
-      return { ok: true, userId: data.user.id, email: data.user.email };
+      return {
+        ok: true,
+        userId: data.user.id,
+        email: data.user.email,
+        appMetadata: data.user.app_metadata || {},
+        userMetadata: data.user.user_metadata || {},
+      };
     } catch {
       return { ok: false };
     }

@@ -191,6 +191,7 @@ import {
   professionalSubscriptionEngine,
 } from './src/server/subscription/ProfessionalSubscriptionEngine.ts';
 import { centreRbacRouter } from './src/server/rbac/centreRbacRouter.ts';
+import { identityHealthRouter } from './src/server/rbac/identityHealthRouter.ts';
 import {
   centreRbacEngine,
   ensurePatientRegistrationForBooking,
@@ -573,17 +574,6 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
         const pType = String(pRow.profile_type || '').trim().toLowerCase();
         const rawRole = String(pRow.role || '').trim();
         const lowerRole = rawRole.toLowerCase();
-        const mappedRole: Role =
-          lowerRole === 'pharmacy_admin' ||
-          lowerRole === 'facility' ||
-          lowerRole === 'facility_admin' ||
-          lowerRole === 'owner' ||
-          lowerRole === 'pharmacy_owner' ||
-          (!lowerRole && pType === 'facility')
-            ? 'admin'
-            : lowerRole === 'centre_owner'
-              ? 'centre_admin'
-              : ((rawRole || pType || 'patient') as Role);
         const fullName =
           [pRow.first_name, pRow.last_name].filter(Boolean).join(' ').trim() ||
           String(pRow.full_name || '').trim() ||
@@ -608,9 +598,11 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
             : undefined;
         if (
           !resolvedFacilityId &&
-          mappedRole !== 'superadmin' &&
-          mappedRole !== 'patient' &&
-          mappedRole !== 'courier' &&
+          lowerRole !== 'superadmin' &&
+          lowerRole !== 'patient' &&
+          lowerRole !== 'courier' &&
+          pType !== 'patient' &&
+          pType !== 'courier' &&
           !matchedFacility
         ) {
           matchedFacility =
@@ -620,30 +612,46 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
               candidateJwt
             )) || undefined;
         }
-        const resolvedSession: UserSession = {
+
+        const baseSession: Partial<UserSession> & { id: string } = {
           id: verified.userId,
           pharmacy_id:
+            safeRequestedFacilityId ||
             resolvedFacilityId ||
             matchedFacility?.id ||
             localMatchedUser?.pharmacy_id ||
-            safeRequestedFacilityId ||
-            (mappedRole === 'superadmin' ? 'klinik_platform' : 'all'),
+            (lowerRole === 'superadmin' ? 'klinik_platform' : 'all'),
           name: fullName,
           email: pRow.email || verified.email || localMatchedUser?.email || '',
           phone: pRow.phone || localMatchedUser?.phone || '',
-          role: mappedRole,
+          role: (localMatchedUser?.role ||
+            verified.appMetadata?.facility_role ||
+            (lowerRole && lowerRole !== 'facility' ? rawRole : pType === 'patient' ? 'patient' : pType === 'courier' ? 'courier' : undefined)) as Role,
           status: 'active',
-          mfa_enabled: false,
-          ...(mappedRole === 'patient' ? { associated_patient_id: verified.userId } : {}),
+          mfa_enabled: localMatchedUser?.mfa_enabled ?? false,
         };
-        if (!localMatchedUser && resolvedSession.role !== 'patient') {
+
+        const resolvedSession = centreRbacEngine.hydrateAuthoritativeUserSession(baseSession, {
+          activeFacilityId: safeRequestedFacilityId || resolvedFacilityId || matchedFacility?.id,
+          profileRole: rawRole,
+          appMetadataFacilityRole:
+            typeof verified.appMetadata?.facility_role === 'string'
+              ? verified.appMetadata.facility_role
+              : typeof verified.appMetadata?.role === 'string' && verified.appMetadata.role !== 'facility'
+                ? verified.appMetadata.role
+                : undefined,
+        });
+
+        if (resolvedSession.role === 'patient') {
+          resolvedSession.associated_patient_id = verified.userId;
+        } else if (!localMatchedUser) {
           users.push(resolvedSession);
         }
         req.user = resolvedSession;
         return next();
       }
 
-      // Profile row absent/blocked by RLS: recover verified Supabase user via local store or facility administrator match
+      // Profile row absent/blocked by RLS: recover verified Supabase user via local store, membership, or facility admin match
       const emailLower = String(verified.email || '').trim().toLowerCase();
       const emailFacilityMatch = emailLower
         ? pharmacies.find(
@@ -652,29 +660,35 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
               (typeof p.administrator_email === 'string' && p.administrator_email.trim().toLowerCase() === emailLower)
           )
         : undefined;
-      if (localMatchedUser || emailFacilityMatch) {
-        const fallbackRole: Role =
-          localMatchedUser?.role ||
-          (emailFacilityMatch ? 'admin' : (requestedRole || 'patient'));
-        const resolvedFallback: UserSession = {
-          id: verified.userId,
-          pharmacy_id:
-            localMatchedUser?.pharmacy_id ||
-            emailFacilityMatch?.id ||
-            safeRequestedFacilityId ||
-            (fallbackRole === 'superadmin' ? 'klinik_platform' : 'all'),
-          name:
-            localMatchedUser?.name ||
-            emailFacilityMatch?.administrator_name ||
-            (verified.email ? verified.email.split('@')[0] : 'AfyaConnect User'),
-          email: localMatchedUser?.email || verified.email || '',
-          phone: localMatchedUser?.phone || emailFacilityMatch?.administrator_phone || '',
-          role: fallbackRole,
-          status: localMatchedUser?.status === 'deactivated' ? 'deactivated' : 'active',
-          mfa_enabled: false,
-          ...(fallbackRole === 'patient' ? { associated_patient_id: verified.userId } : {}),
-        };
-        if (!localMatchedUser && resolvedFallback.role !== 'patient') {
+      if (localMatchedUser || emailFacilityMatch || verified.appMetadata?.facility_role) {
+        const resolvedFallback = centreRbacEngine.hydrateAuthoritativeUserSession(
+          {
+            id: verified.userId,
+            pharmacy_id:
+              safeRequestedFacilityId ||
+              localMatchedUser?.pharmacy_id ||
+              emailFacilityMatch?.id ||
+              'all',
+            name:
+              localMatchedUser?.name ||
+              emailFacilityMatch?.administrator_name ||
+              (verified.email ? verified.email.split('@')[0] : 'AfyaConnect User'),
+            email: localMatchedUser?.email || emailLower || '',
+            phone: localMatchedUser?.phone || emailFacilityMatch?.administrator_phone || '',
+            role: localMatchedUser?.role || (requestedRole && String(requestedRole) !== 'facility' ? requestedRole : undefined),
+            status: localMatchedUser?.status || 'active',
+          },
+          {
+            activeFacilityId: safeRequestedFacilityId || emailFacilityMatch?.id,
+            appMetadataFacilityRole:
+              typeof verified.appMetadata?.facility_role === 'string'
+                ? verified.appMetadata.facility_role
+                : undefined,
+          }
+        );
+        if (resolvedFallback.role === 'patient') {
+          resolvedFallback.associated_patient_id = verified.userId;
+        } else if (!localMatchedUser) {
           users.push(resolvedFallback);
         }
         req.user = resolvedFallback;
@@ -695,7 +709,9 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
       }
       const tokenUser = users.find((u) => u.id === check.session!.user_id);
       if (tokenUser) {
-        req.user = tokenUser;
+        req.user = centreRbacEngine.hydrateAuthoritativeUserSession(tokenUser, {
+          activeFacilityId: requestedPharmacyId,
+        });
         return next();
       }
       (req as any).klinikAuthError = 'Associated internal user account not found.';
@@ -711,7 +727,9 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
       }
       const tokenUser = users.find((u) => u.id === check.session!.user_id);
       if (tokenUser) {
-        req.user = tokenUser;
+        req.user = centreRbacEngine.hydrateAuthoritativeUserSession(tokenUser, {
+          activeFacilityId: requestedPharmacyId,
+        });
         return next();
       }
       (req as any).klinikAuthError = 'Associated CEO user account not found.';
@@ -720,7 +738,9 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
     }
     const tokenUser = users.find((u) => token.includes(u.id) || (u as any).session_token === token);
     if (tokenUser) {
-      req.user = tokenUser;
+      req.user = centreRbacEngine.hydrateAuthoritativeUserSession(tokenUser, {
+        activeFacilityId: requestedPharmacyId,
+      });
       return next();
     }
   }
@@ -729,23 +749,19 @@ const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next
   if (requestedUserId) {
     const matchedUser = users.find((u) => u.id === requestedUserId);
     if (matchedUser) {
-      const matchedFac = pharmacies.find((p) => p.id === matchedUser.pharmacy_id);
-      const rawMatchedRole = String(matchedUser.role || '').trim().toLowerCase();
-      const normalizedMatchedRole: Role =
-        rawMatchedRole === 'pharmacy_admin' || rawMatchedRole === 'facility' || rawMatchedRole === 'facility_admin'
-          ? 'admin'
-          : matchedUser.role;
-      const effectiveStatus =
-        matchedUser.status === 'suspended' &&
+      const hydrated = centreRbacEngine.hydrateAuthoritativeUserSession(matchedUser, {
+        activeFacilityId: requestedPharmacyId,
+      });
+      const matchedFac = pharmacies.find((p) => p.id === hydrated.pharmacy_id);
+      if (
+        hydrated.status === 'suspended' &&
+        hydrated.account_status !== 'SUSPENDED' &&
+        hydrated.account_status !== 'PENDING_INVITATION' &&
         (!matchedFac || matchedFac.approval_status === 'pending_approval')
-          ? 'active'
-          : matchedUser.status;
-      req.user = {
-        ...matchedUser,
-        role: normalizedMatchedRole,
-        pharmacy_id: matchedUser.pharmacy_id || requestedPharmacyId || 'all',
-        status: effectiveStatus,
-      };
+      ) {
+        hydrated.status = 'active';
+      }
+      req.user = hydrated;
       return next();
     }
     if (isUuidString(requestedUserId) && requestedRole === 'patient') {
@@ -1033,6 +1049,7 @@ app.use(financeRouter);
 app.use(marketplaceBillingRouter);
 app.use(nonPharmacySubscriptionRouter);
 app.use(centreRbacRouter);
+app.use(identityHealthRouter);
 app.use(klinikInternalRouter);
 app.use(groupCeoRouter);
 
@@ -1078,6 +1095,8 @@ const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/klinik/invitations/accept',
   '/api/auth/klinik-mfa/verify',
   '/api/public/practitioner-activate',
+  '/api/public/activate-account',
+  '/api/public/activate-account/verify',
   '/api/security/auth-challenge',
   '/api/notifications/otp/send',
   '/api/notifications/otp/verify',
@@ -1472,12 +1491,43 @@ app.post('/api/auth/login', botAuthDefenseMiddleware, async (req: Request, res: 
     );
 
     if (matchedUser && matchedUser.temp_password && matchedUser.temp_password === String(password)) {
-      const mappedRole: Role =
-        matchedUser.role === 'centre_owner'
-          ? 'centre_admin'
-          : matchedUser.role || 'professional';
-      const fullName = matchedUser.name || matchedProf?.full_name || cleanEmail.split('@')[0];
       const resolvedLoginFacilityId = matchedUser.pharmacy_id || matchedProf?.facility_id || '';
+      const hydratedUser = centreRbacEngine.hydrateAuthoritativeUserSession(matchedUser, {
+        activeFacilityId: resolvedLoginFacilityId,
+      });
+
+      if (hydratedUser.account_status === 'PENDING_INVITATION') {
+        centreRbacEngine.recordIdentityAudit({
+          facility_id: hydratedUser.pharmacy_id,
+          actor: hydratedUser,
+          action: 'LOGIN_DENIED',
+          target_user_id: hydratedUser.id,
+          target_email: hydratedUser.email,
+          details: `Sign-in blocked for ${hydratedUser.email}: invitation is still pending activation.`,
+        });
+        return res.status(403).json({
+          error: 'Your account invitation is still pending. Please set your password using the activation link sent to your email.',
+          code: 'INVITATION_PENDING',
+        });
+      }
+
+      if (hydratedUser.account_status === 'SUSPENDED' || hydratedUser.account_status === 'DEACTIVATED' || hydratedUser.status !== 'active') {
+        const acctStatus = hydratedUser.account_status || String(hydratedUser.status || 'SUSPENDED').toUpperCase();
+        centreRbacEngine.recordIdentityAudit({
+          facility_id: hydratedUser.pharmacy_id,
+          actor: hydratedUser,
+          action: 'LOGIN_DENIED',
+          target_user_id: hydratedUser.id,
+          target_email: hydratedUser.email,
+          details: `Sign-in blocked for ${hydratedUser.email}: account status is ${acctStatus}.`,
+        });
+        return res.status(403).json({
+          error: `This account is ${acctStatus.toLowerCase()}. Contact your Facility Administrator or SuperAdmin.`,
+          code: `ACCOUNT_${acctStatus}`,
+        });
+      }
+
+      const mappedRole = hydratedUser.role;
 
       if (portalType === 'patient' && mappedRole !== 'patient') {
         return res.status(403).json({
@@ -1497,6 +1547,10 @@ app.post('/api/auth/login', botAuthDefenseMiddleware, async (req: Request, res: 
       const sessionToken = `session-${matchedUser.id}-${Date.now()}`;
       (matchedUser as any).session_token = sessionToken;
       matchedUser.last_login = new Date().toISOString();
+      matchedUser.role = mappedRole;
+      if (hydratedUser.practitioner_subtype && !matchedUser.practitioner_subtype) {
+        matchedUser.practitioner_subtype = hydratedUser.practitioner_subtype;
+      }
       storageManager.saveImmediate();
 
       // Background sync to Supabase Auth if configured
@@ -1505,39 +1559,43 @@ app.post('/api/auth/login', botAuthDefenseMiddleware, async (req: Request, res: 
           email: matchedUser.email,
           password: String(password),
           role: mappedRole,
-          pharmacy_id: resolvedLoginFacilityId,
-          full_name: fullName,
+          pharmacy_id: hydratedUser.pharmacy_id,
+          full_name: hydratedUser.name,
           userId: matchedUser.id,
         }).catch(() => {});
       }
 
-      const userSession: UserSession = {
-        id: matchedUser.id,
-        pharmacy_id: resolvedLoginFacilityId || (mappedRole === 'superadmin' ? 'klinik_platform' : 'all'),
-        name: fullName,
-        email: matchedUser.email || cleanEmail,
-        role: mappedRole,
-        phone: matchedUser.phone || matchedProf?.phone || '',
-        status: 'active',
-        mfa_enabled: false,
+      const safeUserSession: UserSession = {
+        ...hydratedUser,
+        temp_password: '',
         last_login: matchedUser.last_login,
         ...(mappedRole === 'patient' ? { associated_patient_id: matchedUser.id } : {}),
-        created_at: matchedUser.created_at || new Date().toISOString(),
       };
 
       botDefenseEngine.recordAuthSuccess(clientIp, cleanEmail);
+      centreRbacEngine.recordIdentityAudit({
+        facility_id: safeUserSession.pharmacy_id,
+        actor: safeUserSession,
+        action: 'LOGIN_SUCCESS',
+        target_user_id: safeUserSession.id,
+        target_email: safeUserSession.email,
+        details: `Authoritative sign-in as ${safeUserSession.role_display || safeUserSession.role} (${safeUserSession.email}).`,
+      });
+
       return res.json({
-        user: userSession,
+        user: safeUserSession,
         environment: storageManager.getEnvironment(),
         token: sessionToken,
         supabase_access_token: sessionToken,
         supabase_profile: {
-          id: matchedUser.id,
-          email: matchedUser.email,
-          full_name: fullName,
-          role: mappedRole,
+          id: safeUserSession.id,
+          email: safeUserSession.email,
+          full_name: safeUserSession.name,
+          role: safeUserSession.role,
+          application_role: safeUserSession.application_role,
+          role_display: safeUserSession.role_display,
           profile_type: mappedRole === 'patient' ? 'patient' : mappedRole === 'courier' ? 'courier' : 'facility',
-          facility_id: resolvedLoginFacilityId,
+          facility_id: safeUserSession.pharmacy_id,
         },
       });
     }
@@ -1575,7 +1633,7 @@ app.post('/api/auth/login', botAuthDefenseMiddleware, async (req: Request, res: 
   const rawRole = String(pRow.role || '').trim();
   const lowerRole = rawRole.toLowerCase();
 
-  if (portalType === 'patient' && profileType !== 'patient') {
+  if (portalType === 'patient' && profileType !== 'patient' && lowerRole !== 'patient') {
     return res.status(403).json({
       error: 'This account is not a Patient account',
       account_type: profileType || lowerRole,
@@ -1623,13 +1681,6 @@ app.post('/api/auth/login', botAuthDefenseMiddleware, async (req: Request, res: 
     }
   }
 
-  const mappedRole: Role =
-    lowerRole === 'pharmacy_admin'
-      ? 'admin'
-      : lowerRole === 'centre_owner'
-        ? 'centre_admin'
-        : ((rawRole || (profileType === 'patient' ? 'patient' : profileType === 'courier' ? 'courier' : 'admin')) as Role);
-
   const fullName =
     [pRow.first_name, pRow.last_name].filter(Boolean).join(' ').trim() ||
     String(pRow.full_name || '').trim() ||
@@ -1645,17 +1696,16 @@ app.post('/api/auth/login', botAuthDefenseMiddleware, async (req: Request, res: 
       resolvedLoginFacilityId = claimFacId;
     }
   }
-  if (
-    resolvedLoginFacilityId &&
-    !isUuidString(resolvedLoginFacilityId)
-  ) {
+  if (resolvedLoginFacilityId && !isUuidString(resolvedLoginFacilityId)) {
     resolvedLoginFacilityId = '';
   }
   if (
     !resolvedLoginFacilityId &&
-    mappedRole !== 'superadmin' &&
-    mappedRole !== 'patient' &&
-    mappedRole !== 'courier'
+    lowerRole !== 'superadmin' &&
+    lowerRole !== 'patient' &&
+    lowerRole !== 'courier' &&
+    profileType !== 'patient' &&
+    profileType !== 'courier'
   ) {
     const matchedFac = await supabaseRepository.selectFacilityForStaffUser(
       supaAuth.userId,
@@ -1667,27 +1717,138 @@ app.post('/api/auth/login', botAuthDefenseMiddleware, async (req: Request, res: 
     }
   }
 
-  const userSession: UserSession = {
-    id: supaAuth.userId,
-    pharmacy_id: resolvedLoginFacilityId || (mappedRole === 'superadmin' ? 'klinik_platform' : 'all'),
-    name: fullName,
-    email: pRow.email || supaAuth.email || rawInput.toLowerCase(),
-    role: mappedRole,
-    phone: pRow.phone || supaAuth.phone || '',
-    status: 'active',
-    mfa_enabled: false,
+  const hydratedSupaUser = centreRbacEngine.hydrateAuthoritativeUserSession(
+    {
+      id: supaAuth.userId,
+      pharmacy_id: resolvedLoginFacilityId || (lowerRole === 'superadmin' ? 'klinik_platform' : 'all'),
+      name: fullName,
+      email: pRow.email || supaAuth.email || rawInput.toLowerCase(),
+      phone: pRow.phone || supaAuth.phone || '',
+      role: (typeof supaAuth.appMetadata?.facility_role === 'string' && supaAuth.appMetadata.facility_role
+        ? supaAuth.appMetadata.facility_role
+        : lowerRole && lowerRole !== 'facility'
+          ? rawRole
+          : profileType === 'patient'
+            ? 'patient'
+            : profileType === 'courier'
+              ? 'courier'
+              : undefined) as Role,
+      status: 'active',
+      mfa_enabled: false,
+      last_login: new Date().toISOString(),
+      created_at: pRow.created_at || new Date().toISOString(),
+    },
+    {
+      activeFacilityId: resolvedLoginFacilityId,
+      profileRole: rawRole,
+      appMetadataFacilityRole:
+        typeof supaAuth.appMetadata?.facility_role === 'string'
+          ? supaAuth.appMetadata.facility_role
+          : undefined,
+    }
+  );
+
+  if (hydratedSupaUser.account_status === 'PENDING_INVITATION') {
+    centreRbacEngine.recordIdentityAudit({
+      facility_id: hydratedSupaUser.pharmacy_id,
+      actor: hydratedSupaUser,
+      action: 'LOGIN_DENIED',
+      target_user_id: hydratedSupaUser.id,
+      target_email: hydratedSupaUser.email,
+      details: `Sign-in blocked for ${hydratedSupaUser.email}: invitation is still pending activation.`,
+    });
+    return res.status(403).json({
+      error: 'Your account invitation is still pending. Please set your password using the activation link sent to your email.',
+      code: 'INVITATION_PENDING',
+    });
+  }
+
+  if (hydratedSupaUser.account_status === 'SUSPENDED' || hydratedSupaUser.account_status === 'DEACTIVATED' || hydratedSupaUser.status !== 'active') {
+    const acctStatus = hydratedSupaUser.account_status || String(hydratedSupaUser.status || 'SUSPENDED').toUpperCase();
+    centreRbacEngine.recordIdentityAudit({
+      facility_id: hydratedSupaUser.pharmacy_id,
+      actor: hydratedSupaUser,
+      action: 'LOGIN_DENIED',
+      target_user_id: hydratedSupaUser.id,
+      target_email: hydratedSupaUser.email,
+      details: `Sign-in blocked for ${hydratedSupaUser.email}: account status is ${acctStatus}.`,
+    });
+    return res.status(403).json({
+      error: `This account is ${acctStatus.toLowerCase()}. Contact your Facility Administrator or SuperAdmin.`,
+      code: `ACCOUNT_${acctStatus}`,
+    });
+  }
+
+  if (hydratedSupaUser.role === 'patient') {
+    hydratedSupaUser.associated_patient_id = supaAuth.userId;
+  }
+  const safeSupaSession: UserSession = {
+    ...hydratedSupaUser,
+    temp_password: '',
     last_login: new Date().toISOString(),
-    ...(mappedRole === 'patient' ? { associated_patient_id: supaAuth.userId } : {}),
-    created_at: pRow.created_at || new Date().toISOString(),
   };
 
   botDefenseEngine.recordAuthSuccess(clientIp, rawInput.toLowerCase());
+  centreRbacEngine.recordIdentityAudit({
+    facility_id: safeSupaSession.pharmacy_id,
+    actor: safeSupaSession,
+    action: 'LOGIN_SUCCESS',
+    target_user_id: safeSupaSession.id,
+    target_email: safeSupaSession.email,
+    details: `Authoritative Supabase Auth sign-in as ${safeSupaSession.role_display || safeSupaSession.role} (${safeSupaSession.email}).`,
+  });
+
   return res.json({
-    user: userSession,
+    user: safeSupaSession,
     environment: storageManager.getEnvironment(),
     token: supaAuth.accessToken,
     supabase_access_token: supaAuth.accessToken,
-    supabase_profile: pRow,
+    supabase_profile: {
+      ...pRow,
+      role: safeSupaSession.role,
+      application_role: safeSupaSession.application_role,
+      role_display: safeSupaSession.role_display,
+      facility_id: safeSupaSession.pharmacy_id,
+    },
+  });
+});
+
+// Authoritative Session Hydration Endpoint (prevents stale browser localStorage role/facility drift)
+app.get('/api/auth/me', (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Authentication required.', code: 'UNAUTHENTICATED' });
+  }
+  const requestedFacilityId =
+    typeof req.query.facility_id === 'string' && req.query.facility_id.trim()
+      ? req.query.facility_id.trim()
+      : undefined;
+
+  const hydrated = centreRbacEngine.hydrateAuthoritativeUserSession(req.user, {
+    activeFacilityId: requestedFacilityId || req.user.pharmacy_id,
+  });
+
+  if (
+    requestedFacilityId &&
+    hydrated.role !== 'superadmin' &&
+    hydrated.role !== 'patient' &&
+    hydrated.role !== 'courier'
+  ) {
+    const check = centreRbacEngine.resolveUserFacilityContext(hydrated, requestedFacilityId);
+    if (!check.ok) {
+      return res.status(check.status).json({ error: check.error, code: check.code });
+    }
+  }
+
+  const linkageSummary =
+    hydrated.pharmacy_id &&
+    !['all', 'klinik_platform', 'customer_portal'].includes(hydrated.pharmacy_id)
+      ? centreRbacEngine.getFacilityStaffRosterAndLinkage(hydrated.pharmacy_id).summary
+      : undefined;
+
+  return res.json({
+    user: { ...hydrated, temp_password: '' },
+    linkage_summary: linkageSummary,
+    environment: storageManager.getEnvironment(),
   });
 });
 
@@ -16788,16 +16949,41 @@ app.post('/api/users', async (req: AuthenticatedRequest, res: Response) => {
       });
     }
 
-    // Tenant scoping check
+    // Tenant scoping & role normalization check
+    const rawSubmittedRole = String(role || '').trim();
+    const submittedRoleLower = rawSubmittedRole.toLowerCase();
+    const isAdminTargetRole = ['admin', 'centre_admin', 'centre_owner', 'facility_admin'].includes(submittedRoleLower);
     let targetPharmacyId = pharmacy_id;
-    if (user.role === 'admin') {
+
+    const actorRoleStr = String(user.role);
+    if (actorRoleStr === 'admin' || actorRoleStr === 'centre_owner' || actorRoleStr === 'centre_admin') {
       targetPharmacyId = user.pharmacy_id;
-      if (role === 'superadmin' || role === 'admin' || role === 'centre_owner' || role === 'centre_admin') {
+      if (submittedRoleLower === 'superadmin' || submittedRoleLower === 'centre_owner') {
         return res.status(403).json({
           success: false,
           code: '42501',
-          message: "You don't have permission to do this. Contact admin.",
-          error: 'Permission Denied: Administrators cannot provision Owner or Administrator accounts.',
+          message: "You don't have permission to do this. Contact SuperAdmin.",
+          error: 'Permission Denied: Only SuperAdmin can provision Owner or SuperAdmin accounts.',
+        });
+      }
+      if (isAdminTargetRole) {
+        const { createSuperAdminApprovalRequest } = await import('./src/server/rbac/staffProvisioningService.ts');
+        const targetFac = pharmacies.find((p) => p.id === targetPharmacyId);
+        const approvalReq = createSuperAdminApprovalRequest({
+          facilityId: targetPharmacyId,
+          facilityName: targetFac?.name || 'AfyaConnect Facility',
+          requestType: 'create_facility_admin',
+          targetEmail: cleanEmail,
+          targetName: cleanName,
+          targetPhone: phoneVal.normalized,
+          requestedRole: targetFac?.facility_type === 'professional_centre' ? 'centre_admin' : 'admin',
+          actor: user,
+        });
+        return res.status(202).json({
+          success: true,
+          pending_superadmin_approval: true,
+          approval_request: approvalReq,
+          message: 'Facility Administrator creation requires Klinik SuperAdmin approval and has been queued without granting active access.',
         });
       }
     } else if (user.role === 'superadmin') {
@@ -16871,32 +17057,17 @@ app.post('/api/users', async (req: AuthenticatedRequest, res: Response) => {
       });
     }
 
-    let initialPassword = suppliedPassword;
-    if (!initialPassword || initialPassword.length < 6) {
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%';
-      const randPart = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-      initialPassword = `Afya#${randPart}`;
-    }
+    const { toCanonicalApplicationRole, formatAuthoritativeRoleBadge } = await import('./src/utils/identityDisplay.ts');
+    const { issueStaffActivationAndSendEmail } = await import('./src/server/rbac/staffProvisioningService.ts');
 
-    // Staff account quota check for non-superadmin
-    if (user.role === 'admin' && targetPharmacyId) {
-      const limitCheck = entitlementEngine.checkUsageLimit(targetPharmacyId, 'staff_users');
-      if (!limitCheck.allowed) {
-        return res.status(403).json({
-          success: false,
-          code: 'STAFF_QUOTA_EXCEEDED',
-          message: limitCheck.message || 'Staff account limit reached for your current subscription plan.',
-          error: 'STAFF_QUOTA_EXCEEDED',
-        });
-      }
-    }
-
-    const isMfaRequired = role === 'superadmin' || role === 'admin' || role === 'pharmacist' || role === 'pharmTech';
+    const initialPassword = `Afya!${crypto.randomBytes(18).toString('base64url')}`;
+    const isMfaRequired = role === 'superadmin' || role === 'admin' || role === 'centre_admin' || role === 'pharmacist' || role === 'pharmTech';
     const finalMfaEnabled = isMfaRequired ? true : (mfa_enabled !== false);
     const resolvedEmployeeId = employee_id || (role === 'courier' ? `CR-${Math.floor(1000 + Math.random() * 9000)}` : `EMP-${Math.floor(1000 + Math.random() * 9000)}`);
 
     let provisionedUserId = `user-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    if (supabaseRepository.isConfigured()) {
+    let authLinked = false;
+    if (supabaseRepository.isConfigured() && supabaseRepository.hasServiceRole()) {
       const lowerRole = String(role || '').trim().toLowerCase();
       const appRole: 'superadmin' | 'courier' | 'patient' | 'facility' =
         lowerRole === 'superadmin'
@@ -16910,13 +17081,15 @@ app.post('/api/users', async (req: AuthenticatedRequest, res: Response) => {
       const supaCreate = await supabaseRepository.createAuthUserWithAdminApi({
         email: cleanEmail,
         password: initialPassword,
+        email_confirm: false,
         app_metadata: {
           role: appRole,
           ...(appRole === 'facility' && isUuidString(String(targetPharmacyId || ''))
-            ? { pharmacy_id: String(targetPharmacyId).trim() }
+            ? { pharmacy_id: String(targetPharmacyId).trim(), facility_id: String(targetPharmacyId).trim() }
             : {}),
           ...(appRole === 'courier' ? { courier_id: resolvedEmployeeId } : {}),
           facility_role: role,
+          application_role: toCanonicalApplicationRole(role),
         },
         user_metadata: {
           profile_type: appRole,
@@ -16949,6 +17122,7 @@ app.post('/api/users', async (req: AuthenticatedRequest, res: Response) => {
       }
 
       provisionedUserId = supaCreate.userId;
+      authLinked = true;
 
       if (appRole === 'facility' && isUuidString(String(targetPharmacyId || ''))) {
         await supabaseRepository.upsertFacilityUser({
@@ -16958,19 +17132,24 @@ app.post('/api/users', async (req: AuthenticatedRequest, res: Response) => {
           email: cleanEmail,
           phone: phoneVal.normalized!,
           role,
-          status: 'active',
+          status: 'pending_invitation',
         });
       }
     }
 
+    const roleBadge = formatAuthoritativeRoleBadge({ role });
     const newUser: UserSession = {
       id: provisionedUserId,
       pharmacy_id: targetPharmacyId,
       name: cleanName,
       email: cleanEmail,
       role,
+      application_role: toCanonicalApplicationRole(role) || undefined,
+      role_display: roleBadge,
+      account_status: 'PENDING_INVITATION',
+      auth_provider_linked: authLinked,
       phone: phoneVal.normalized!,
-      status: 'active',
+      status: 'pending_invitation',
       mfa_enabled: finalMfaEnabled,
       temp_password: initialPassword,
       must_change_password: must_change_password !== false,
@@ -16980,6 +17159,16 @@ app.post('/api/users', async (req: AuthenticatedRequest, res: Response) => {
     };
 
     users.push(newUser);
+    centreRbacEngine.recordIdentityAudit({
+      facility_id: targetPharmacyId,
+      actor_user_id: user.id,
+      actor_name: user.name,
+      target_user_id: newUser.id,
+      target_email: newUser.email,
+      event_type: 'STAFF_CREATED',
+      outcome: 'success',
+      details: { role, application_role: newUser.application_role, role_display: roleBadge },
+    });
     try {
       storageManager.saveImmediate();
     } catch (err) {
@@ -16993,62 +17182,38 @@ app.post('/api/users', async (req: AuthenticatedRequest, res: Response) => {
       user.role,
       'USER_CREDENTIALS_CREATED',
       'info',
-      `Provisioned new ${role.toUpperCase()} account for ${cleanName} (${cleanEmail}) with initial login credentials`
+      `Provisioned new ${roleBadge} account for ${cleanName} (${cleanEmail}) with single-use activation link`
     );
 
-    if (phone) {
-      const targetPharmacy = pharmacies.find((p) => p.id === targetPharmacyId);
-      if (targetPharmacy) {
-        communicationRouter
-          .sendSMS(
-            targetPharmacy.communications,
-            phone,
-            `AfyaCare: Welcome ${cleanName}. Your login has been provisioned. Username: ${newUser.email}, Temp Password: ${initialPassword}. Please change your password upon initial sign-in.`
-          )
-          .catch(() => {});
-      }
-    }
+    const targetFacilityName = pharmacies.find((p) => p.id === targetPharmacyId)?.name || 'AfyaConnect Facility';
+    const emailOutcome = newUser.email
+      ? await issueStaffActivationAndSendEmail({
+          facilityId: targetPharmacyId,
+          facilityName: targetFacilityName,
+          user: newUser,
+          roleLabel: roleBadge,
+          actor: user,
+        })
+      : null;
 
-    if (newUser.email) {
-      const cfg = getNotificationConfig();
-      const { token } = issueSignedToken({
-        userId: newUser.id,
-        facilityId: targetPharmacyId,
-        recipient: newUser.email,
-        profileType: 'facility',
-        purpose: 'staff_invite',
-      });
-      void sendNotification({
-        userId: newUser.id,
-        facilityId: targetPharmacyId,
-        profileType: 'facility',
-        event: 'staff_invited',
-        category: 'security',
-        channel: 'email',
-        recipient: newUser.email,
-        payload: {
-          staff_name: newUser.name,
-          facility_name: pharmacies.find((p) => p.id === targetPharmacyId)?.name || 'AfyaConnect Facility',
-          role_label: String(newUser.role).toUpperCase(),
-          invite_url: `${cfg.appBaseUrl}/activate?token=${encodeURIComponent(token)}`,
-        },
-      }).catch(() => {});
-    }
-
+    const { temp_password: _hidden, ...safeUser } = newUser as any;
     return res.status(201).json({
       success: true,
-      data: newUser,
-      user: newUser,
-      message: `Staff ${newUser.name} created successfully`,
-      credentials: {
-        username: newUser.email,
-        temp_password: initialPassword,
-        role: newUser.role,
-        employee_id: newUser.employee_id,
-        mfa_enforced: newUser.mfa_enabled,
-        must_change_password: newUser.must_change_password,
-        login_url: '/login',
-      },
+      data: safeUser,
+      user: safeUser,
+      message: emailOutcome?.delivered
+        ? `Staff ${newUser.name} created and activation email sent to ${newUser.email}.`
+        : `Staff ${newUser.name} created (Pending Invitation). Welcome email delivery ${emailOutcome?.delivery_status || 'PENDING'}${emailOutcome?.error_message ? `: ${emailOutcome.error_message}` : '.'}`,
+      invitation: emailOutcome
+        ? {
+            id: emailOutcome.invitation.id,
+            status: emailOutcome.invitation.status,
+            delivery_status: emailOutcome.delivery_status,
+            delivered: emailOutcome.delivered,
+            error_message: emailOutcome.error_message,
+            expires_at: emailOutcome.invitation.expires_at,
+          }
+        : undefined,
     });
   } catch (err: any) {
     console.error('[POST /api/users] Unhandled error:', err?.message || err);

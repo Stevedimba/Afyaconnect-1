@@ -13,8 +13,12 @@ import {
   Search,
   Edit3,
   FileText,
+  Mail,
+  Clock,
+  Send,
 } from 'lucide-react';
 import {
+  AdminApprovalRequestRecord,
   CentreDepartment,
   CentreRbacAuditLog,
   CentreRoleCode,
@@ -24,6 +28,8 @@ import {
   PractitionerSubtype,
   Role,
   SensitiveRoleChangeRequest,
+  StaffInvitationRecord,
+  StaffLinkageSummary,
   UserSession,
 } from '../../types';
 import { api } from '../../services/api';
@@ -31,8 +37,11 @@ import { useCentreRbac } from '../../context/CentreRbacContext';
 import {
   CENTRE_PERMISSION_CATEGORIES,
   DEFAULT_CENTRE_ROLE_DEFINITIONS,
-  PRACTITIONER_SUBTYPES,
 } from '../../data/defaultCentreRbac';
+import {
+  formatAuthoritativeRoleBadge,
+  PRACTITIONER_CLINICAL_DISCIPLINES,
+} from '../../utils/identityDisplay';
 import {
   useCreateForm,
   emitAppToast,
@@ -62,6 +71,7 @@ type StaffRow = UserSession & {
   department_ids: string[];
   branch_ids: string[];
   assigned_corporate_client_ids: string[];
+  latest_invitation?: Partial<StaffInvitationRecord> | null;
 };
 
 const DEPARTMENT_CATEGORIES: Array<{ value: CentreDepartment['category']; label: string }> = [
@@ -90,6 +100,9 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
 
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [pendingRequests, setPendingRequests] = useState<SensitiveRoleChangeRequest[]>([]);
+  const [pendingAdminApprovals, setPendingAdminApprovals] = useState<AdminApprovalRequestRecord[]>([]);
+  const [linkageSummary, setLinkageSummary] = useState<StaffLinkageSummary | null>(null);
+  const [resendingUserId, setResendingUserId] = useState<string | null>(null);
   const [roleDefinitions, setRoleDefinitions] = useState<CentreRoleDefinition[]>(
     ctxRoles.length > 0 ? ctxRoles : DEFAULT_CENTRE_ROLE_DEFINITIONS
   );
@@ -113,11 +126,13 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
     phone: '',
     role_code: 'receptionist' as CentreRoleCode,
     practitioner_subtype: 'General Practitioner' as PractitionerSubtype,
+    registration_number: '',
+    licensing_body: 'KMPDC',
     department_ids: [] as string[],
     assigned_corporate_client_ids: [] as string[],
     employee_id: '',
-    temp_password: '',
     existing_user_id: '',
+    justification: '',
   });
 
   // Edit Role & Scope Modal
@@ -142,7 +157,13 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
   });
 
   const createStaffForm = useCreateForm<
-    'name' | 'email' | 'phone' | 'temp_password' | 'existing_user_id' | 'employee_id'
+    | 'name'
+    | 'email'
+    | 'phone'
+    | 'registration_number'
+    | 'licensing_body'
+    | 'existing_user_id'
+    | 'employee_id'
   >({ identifierLabel: 'Employee ID' });
   const editStaffForm = useCreateForm<'name' | 'phone'>();
   const deptFormHook = useCreateForm<'name' | 'code'>({ identifierLabel: 'Department Code' });
@@ -167,6 +188,7 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
   const canReadAudit = can('audit_logs', 'READ');
 
   const isOwnerOrSuper = context?.role_code === 'centre_owner' || context?.role_code === 'superadmin';
+  const isSuperAdminActor = context?.role_code === 'superadmin';
 
   const loadData = useCallback(async () => {
     if (!facilityId) return;
@@ -179,6 +201,8 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
           api.getCentreStaff(facilityId).then((res) => {
             setStaff(res.staff || []);
             setPendingRequests(res.pending_role_requests || []);
+            setPendingAdminApprovals(res.pending_admin_approvals || []);
+            setLinkageSummary(res.linkage_summary || null);
             if (Array.isArray(res.role_definitions) && res.role_definitions.length > 0) {
               setRoleDefinitions(res.role_definitions);
             }
@@ -263,13 +287,18 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
     e.preventDefault();
     setErrorMsg(null);
 
+    const isPractitioner = addForm.role_code === 'professional';
+
     if (addMode === 'new') {
       const valid = createStaffForm.validateFields([
         { field: 'name', value: addForm.name, required: true },
         { field: 'email', value: addForm.email, required: true, type: 'email' },
         { field: 'phone', value: addForm.phone, required: true, type: 'phone' },
-        ...(addForm.temp_password.trim()
-          ? [{ field: 'temp_password' as const, value: addForm.temp_password, type: 'password' as const, minLength: 6 }]
+        ...(isPractitioner
+          ? [
+              { field: 'registration_number' as const, value: addForm.registration_number.trim(), required: true },
+              { field: 'licensing_body' as const, value: addForm.licensing_body.trim(), required: true },
+            ]
           : []),
       ]);
       if (!valid) return;
@@ -308,22 +337,25 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
           ? {
               existing_user_id: addForm.existing_user_id.trim(),
               role_code: addForm.role_code,
-              practitioner_subtype:
-                addForm.role_code === 'professional' ? addForm.practitioner_subtype : undefined,
+              practitioner_subtype: isPractitioner ? addForm.practitioner_subtype : undefined,
+              clinical_discipline: isPractitioner ? addForm.practitioner_subtype : undefined,
               department_ids: addForm.department_ids,
               assigned_corporate_client_ids: addForm.assigned_corporate_client_ids,
+              justification: addForm.justification.trim() || undefined,
             }
           : {
               name: addForm.name.trim(),
               email: addForm.email.trim(),
               phone: addForm.phone.trim(),
               role_code: addForm.role_code,
-              practitioner_subtype:
-                addForm.role_code === 'professional' ? addForm.practitioner_subtype : undefined,
+              practitioner_subtype: isPractitioner ? addForm.practitioner_subtype : undefined,
+              clinical_discipline: isPractitioner ? addForm.practitioner_subtype : undefined,
+              registration_number: isPractitioner ? addForm.registration_number.trim() : undefined,
+              licensing_body: isPractitioner ? addForm.licensing_body.trim() : undefined,
               department_ids: addForm.department_ids,
               assigned_corporate_client_ids: addForm.assigned_corporate_client_ids,
               employee_id: addForm.employee_id.trim() || undefined,
-              temp_password: addForm.temp_password.trim() || undefined,
+              justification: addForm.justification.trim() || undefined,
             };
 
       const res = await api.createCentreStaff(facilityId, payload);
@@ -335,16 +367,32 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
         phone: '',
         role_code: 'receptionist',
         practitioner_subtype: 'General Practitioner',
+        registration_number: '',
+        licensing_body: 'KMPDC',
         department_ids: [],
         assigned_corporate_client_ids: [],
         employee_id: '',
-        temp_password: '',
         existing_user_id: '',
+        justification: '',
       });
       createStaffForm.resetFormState();
-      const msg = res.onboarding_notice || `Staff ${createdName} created successfully`;
-      notify(msg);
-      emitAppToast(`Staff ${createdName} created successfully`, 'success');
+
+      if (res.pending_superadmin_approval) {
+        const msg =
+          res.message ||
+          `Facility Administrator request for ${createdName} queued for Klinik SuperAdmin approval.`;
+        notify(msg);
+        emitAppToast('Queued for SuperAdmin approval', 'success');
+      } else {
+        const msg = res.onboarding_notice || res.message || `Staff ${createdName} provisioned`;
+        notify(msg);
+        emitAppToast(
+          res.invitation?.delivered === false
+            ? `Staff ${createdName} created (email delivery attention needed)`
+            : `Staff ${createdName} provisioned & activation email sent`,
+          res.invitation?.delivered === false ? 'error' : 'success'
+        );
+      }
       await loadData();
     });
   };
@@ -375,6 +423,8 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
         role_code: editForm.role_code,
         practitioner_subtype:
           editForm.role_code === 'professional' ? editForm.practitioner_subtype : undefined,
+        clinical_discipline:
+          editForm.role_code === 'professional' ? editForm.practitioner_subtype : undefined,
         department_ids: editForm.department_ids,
         assigned_corporate_client_ids: editForm.assigned_corporate_client_ids,
         justification: editForm.justification.trim() || undefined,
@@ -382,7 +432,9 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
       const updatedName = editForm.name.trim();
       setEditingStaff(null);
       editStaffForm.resetFormState();
-      const msg = res.pending_owner_approval
+      const msg = res.pending_superadmin_approval
+        ? res.message || 'Facility Administrator promotion queued for Klinik SuperAdmin approval.'
+        : res.pending_owner_approval
         ? res.message || 'Sensitive role elevation queued for Facility Owner approval.'
         : `Staff ${updatedName} updated successfully`;
       notify(msg);
@@ -442,6 +494,25 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
       const friendly = sanitizeFriendlyErrorMessage(err?.message);
       setErrorMsg(friendly);
       emitAppToast(friendly, 'error');
+    }
+  };
+
+  const handleResendInvite = async (row: StaffRow) => {
+    setErrorMsg(null);
+    setResendingUserId(row.id);
+    try {
+      const res = await api.resendCentreStaffInvite(facilityId, row.id);
+      const msg = res.message || `Activation invitation resent to ${row.email}.`;
+      notify(msg);
+      emitAppToast(msg, 'success');
+      await loadData();
+    } catch (err: any) {
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
+      await loadData();
+    } finally {
+      setResendingUserId(null);
     }
   };
 
@@ -582,6 +653,58 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
             </div>
           ) : (
             <>
+              {/* Dynamic Subscription Staff Linkage Summary */}
+              {linkageSummary && (
+                <div className="bg-slate-900 text-white rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <p className="font-bold text-sm">
+                      {linkageSummary.linked_auth_accounts} linked login account(s) under {linkageSummary.subscription_count || 1} subscription
+                    </p>
+                    <p className="text-slate-300 text-[11px] mt-0.5">
+                      {linkageSummary.active_accounts} active · {linkageSummary.pending_invitations} pending invitation ·{' '}
+                      {linkageSummary.practitioner_profiles_count} practitioner profile(s) · Zero duplicate-name merges
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 font-mono text-[11px]">
+                    <span className="px-2.5 py-1 rounded bg-white/10">
+                      Invited: {linkageSummary.pending_invitations}
+                    </span>
+                    <span className="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300">
+                      Active: {linkageSummary.active_accounts}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Pending SuperAdmin Admin Provisioning Approvals */}
+              {pendingAdminApprovals.length > 0 && (
+                <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 space-y-2.5 text-xs">
+                  <div className="flex items-center gap-2 text-sky-950 font-bold">
+                    <Clock className="w-4 h-4 text-sky-700 shrink-0" />
+                    <span>
+                      Pending SuperAdmin Approval for Administrator Accounts ({pendingAdminApprovals.length})
+                    </span>
+                  </div>
+                  <div className="divide-y divide-sky-200/80 bg-white border border-sky-200 rounded-lg">
+                    {pendingAdminApprovals.map((req) => (
+                      <div key={req.id} className="p-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-slate-900">
+                            {req.target_name} ({req.target_email})
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            Requested by {req.requested_by_name} · {req.request_type.replace(/_/g, ' ')} · Status: PENDING SUPERADMIN APPROVAL
+                          </p>
+                        </div>
+                        <span className="px-2.5 py-1 rounded bg-amber-100 text-amber-900 font-semibold text-[11px]">
+                          Awaiting SuperAdmin
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Pending Sensitive Role Change Approvals */}
               {pendingRequests.length > 0 && (
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3 text-xs">
@@ -673,9 +796,9 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         <th className="py-3 px-4">Staff Member</th>
-                        <th className="py-3 px-4">Assigned Role &amp; Subtype</th>
-                        <th className="py-3 px-4">Departments / Corporate Scope</th>
-                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Authoritative Role</th>
+                        <th className="py-3 px-4">Invite &amp; Email Delivery</th>
+                        <th className="py-3 px-4">Account Status</th>
                         <th className="py-3 px-4 text-right">Governance Actions</th>
                       </tr>
                     </thead>
@@ -695,13 +818,20 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                       ) : (
                         filteredStaff.map((row) => {
                           const roleLabel =
-                            roleDisplayMap[row.effective_role] || String(row.effective_role);
+                            row.role_display ||
+                            formatAuthoritativeRoleBadge({
+                              role: row.effective_role,
+                              clinicalDiscipline: row.clinical_discipline || row.practitioner_subtype,
+                            });
                           const deptNames = (row.department_ids || [])
                             .map((id) => departments.find((d) => d.id === id)?.name || id)
                             .join(', ');
                           const corpNames = (row.assigned_corporate_client_ids || [])
                             .map((id) => corporateClients.find((c) => c.id === id)?.organization_name || id)
                             .join(', ');
+                          const invite = row.latest_invitation;
+                          const acctStatus = (row.account_status || row.assignment_status || 'ACTIVE').toUpperCase();
+
                           return (
                             <tr key={row.id} className="hover:bg-slate-50/70">
                               <td className="py-3 px-4">
@@ -709,32 +839,65 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                                 <p className="text-[11px] text-slate-500 font-mono">
                                   {row.email} · {row.phone}
                                 </p>
+                                {(deptNames || corpNames) && (
+                                  <p className="text-[10px] text-slate-500 mt-0.5">
+                                    {deptNames ? `Depts: ${deptNames}` : ''} {corpNames ? `· Corps: ${corpNames}` : ''}
+                                  </p>
+                                )}
                               </td>
                               <td className="py-3 px-4">
                                 <p className="font-semibold text-slate-900">{roleLabel}</p>
                                 <p className="text-[11px] text-slate-500">
-                                  {row.practitioner_subtype || (row.effective_role === 'centre_owner' || row.effective_role === 'centre_admin' ? 'Administrative / Operational' : 'Facility Assignment')}
+                                  {row.registration_number
+                                    ? `Licence: ${row.registration_number}${row.licensing_body ? ` (${row.licensing_body})` : ''}`
+                                    : roleDisplayMap[row.effective_role] || row.effective_role}
                                 </p>
                               </td>
-                              <td className="py-3 px-4 text-[11px] text-slate-600">
-                                <p>{deptNames ? `Depts: ${deptNames}` : 'All / Facility-wide'}</p>
-                                {corpNames && <p className="text-cyan-800">Corps: {corpNames}</p>}
+                              <td className="py-3 px-4 text-[11px]">
+                                {invite ? (
+                                  <div className="space-y-0.5">
+                                    <span
+                                      className={`inline-block font-bold uppercase ${
+                                        invite.status === 'ACCEPTED'
+                                          ? 'text-emerald-700'
+                                          : invite.delivery_status === 'FAILED'
+                                          ? 'text-rose-700'
+                                          : invite.delivery_status === 'SENT' || invite.delivery_status === 'DELIVERED'
+                                          ? 'text-sky-700'
+                                          : 'text-amber-700'
+                                      }`}
+                                    >
+                                      {invite.status === 'ACCEPTED'
+                                        ? 'INVITE ACCEPTED'
+                                        : `EMAIL ${invite.delivery_status || invite.status}`}
+                                    </span>
+                                    {invite.delivery_error && (
+                                      <p className="text-[10px] text-rose-700 max-w-[220px] truncate" title={invite.delivery_error}>
+                                        {invite.delivery_error}
+                                      </p>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-400">Existing / Pre-seeded</span>
+                                )}
                               </td>
                               <td className="py-3 px-4">
                                 <span
                                   className={`font-bold uppercase text-[11px] ${
-                                    row.assignment_status === 'active'
+                                    acctStatus === 'ACTIVE'
                                       ? 'text-emerald-700'
-                                      : row.assignment_status === 'suspended'
+                                      : acctStatus.includes('PENDING')
+                                      ? 'text-sky-700'
+                                      : acctStatus === 'SUSPENDED'
                                       ? 'text-amber-700'
                                       : 'text-rose-700'
                                   }`}
                                 >
-                                  {row.assignment_status}
+                                  {acctStatus.replace(/_/g, ' ')}
                                 </span>
                               </td>
                               <td className="py-3 px-4 text-right">
-                                <div className="inline-flex items-center gap-1.5">
+                                <div className="inline-flex items-center gap-1.5 flex-wrap justify-end">
                                   {canUpdateStaff && (
                                     <>
                                       <button
@@ -749,7 +912,9 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                                               ? 'centre_admin'
                                               : row.effective_role) as CentreRoleCode,
                                             practitioner_subtype:
-                                              row.practitioner_subtype || 'General Practitioner',
+                                              (row.clinical_discipline as PractitionerSubtype) ||
+                                              row.practitioner_subtype ||
+                                              'General Practitioner',
                                             department_ids: row.department_ids || [],
                                             assigned_corporate_client_ids:
                                               row.assigned_corporate_client_ids || [],
@@ -761,6 +926,17 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                                         <Edit3 className="w-3 h-3" />
                                         <span>Edit Role</span>
                                       </button>
+                                      {row.assignment_status !== 'suspended' && row.assignment_status !== 'deactivated' && (
+                                        <button
+                                          type="button"
+                                          disabled={resendingUserId === row.id}
+                                          onClick={() => handleResendInvite(row)}
+                                          className="px-2.5 py-1 border border-sky-300 text-sky-800 hover:bg-sky-50 rounded text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                        >
+                                          <Send className="w-3 h-3" />
+                                          <span>{resendingUserId === row.id ? 'Sending...' : 'Resend Invite'}</span>
+                                        </button>
+                                      )}
                                       {row.assignment_status === 'active' ? (
                                         <button
                                           type="button"
@@ -1267,22 +1443,21 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                     <FormFieldError message={createStaffForm.fieldErrors.phone} />
                   </div>
                   <div>
-                    <label className="block font-semibold mb-1">Initial Password (Optional)</label>
+                    <label className="block font-semibold mb-1">Staff / Employee ID (Optional)</label>
                     <input
-                      name="temp_password"
-                      type="password"
-                      value={addForm.temp_password}
+                      name="employee_id"
+                      value={addForm.employee_id}
                       onChange={(e) => {
-                        setAddForm({ ...addForm, temp_password: e.target.value });
-                        createStaffForm.clearFieldError('temp_password');
+                        setAddForm({ ...addForm, employee_id: e.target.value });
+                        createStaffForm.clearFieldError('employee_id');
                       }}
-                      placeholder="Min 6 chars (or system default)"
+                      placeholder="e.g. PC-2045"
                       className={getInputErrorClass(
-                        createStaffForm.fieldErrors.temp_password,
-                        'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                        createStaffForm.fieldErrors.employee_id,
+                        'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
                       )}
                     />
-                    <FormFieldError message={createStaffForm.fieldErrors.temp_password} />
+                    <FormFieldError message={createStaffForm.fieldErrors.employee_id} />
                   </div>
                 </div>
               ) : (
@@ -1307,7 +1482,7 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold mb-1">Centre Role *</label>
+                  <label className="block font-semibold mb-1">Official Role *</label>
                   <select
                     value={addForm.role_code}
                     onChange={(e) => setAddForm({ ...addForm, role_code: e.target.value as CentreRoleCode })}
@@ -1323,7 +1498,7 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
 
                 {addForm.role_code === 'professional' && (
                   <div>
-                    <label className="block font-semibold mb-1">Practitioner Subtype *</label>
+                    <label className="block font-semibold mb-1">Clinical Discipline *</label>
                     <select
                       value={addForm.practitioner_subtype}
                       onChange={(e) =>
@@ -1331,7 +1506,7 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                       }
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                     >
-                      {PRACTITIONER_SUBTYPES.map((st) => (
+                      {PRACTITIONER_CLINICAL_DISCIPLINES.map((st) => (
                         <option key={st} value={st}>
                           {st}
                         </option>
@@ -1339,6 +1514,67 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                     </select>
                   </div>
                 )}
+              </div>
+
+              {addMode === 'new' && addForm.role_code === 'professional' && (
+                <div className="p-3 bg-sky-50 border border-sky-200 rounded-xl grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1 text-sky-950">Registration / Licence No. *</label>
+                    <input
+                      name="registration_number"
+                      value={addForm.registration_number}
+                      onChange={(e) => {
+                        setAddForm({ ...addForm, registration_number: e.target.value });
+                        createStaffForm.clearFieldError('registration_number');
+                      }}
+                      placeholder="e.g. A-89241"
+                      className={getInputErrorClass(
+                        createStaffForm.fieldErrors.registration_number,
+                        'w-full px-3 py-2 border rounded-lg bg-white font-mono focus:outline-none'
+                      )}
+                    />
+                    <FormFieldError message={createStaffForm.fieldErrors.registration_number} />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1 text-sky-950">Licensing Body *</label>
+                    <input
+                      name="licensing_body"
+                      value={addForm.licensing_body}
+                      onChange={(e) => {
+                        setAddForm({ ...addForm, licensing_body: e.target.value });
+                        createStaffForm.clearFieldError('licensing_body');
+                      }}
+                      placeholder="e.g. KMPDC / NCK / PPB"
+                      className={getInputErrorClass(
+                        createStaffForm.fieldErrors.licensing_body,
+                        'w-full px-3 py-2 border rounded-lg bg-white focus:outline-none'
+                      )}
+                    />
+                    <FormFieldError message={createStaffForm.fieldErrors.licensing_body} />
+                  </div>
+                </div>
+              )}
+
+              {addForm.role_code === 'centre_admin' && !isSuperAdminActor && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-2 text-amber-950">
+                  <p className="font-bold">SuperAdmin Approval Gate Enforced</p>
+                  <p className="text-[11px] text-amber-900">
+                    Creating or promoting a Facility Administrator requires Klinik SuperAdmin approval. Submitting this form queues an approval request without granting active admin access.
+                  </p>
+                  <input
+                    value={addForm.justification}
+                    onChange={(e) => setAddForm({ ...addForm, justification: e.target.value })}
+                    placeholder="Operational justification for SuperAdmin review (optional)"
+                    className="w-full px-3 py-1.5 border border-amber-300 rounded-lg bg-white text-slate-900"
+                  />
+                </div>
+              )}
+
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 flex items-center gap-2">
+                <Mail className="w-4 h-4 text-slate-500 shrink-0" />
+                <span>
+                  A single-use 48-hour activation link is sent from <strong>AfyaConnect | Klinik Telehealth &lt;info@klinik.co.ke&gt;</strong>. Passwords are never emailed in plaintext.
+                </span>
               </div>
 
               {departments.length > 0 && (
@@ -1485,7 +1721,7 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                 </div>
                 {editForm.role_code === 'professional' && (
                   <div>
-                    <label className="block font-semibold mb-1">Practitioner Subtype</label>
+                    <label className="block font-semibold mb-1">Clinical Discipline</label>
                     <select
                       value={editForm.practitioner_subtype}
                       onChange={(e) =>
@@ -1493,7 +1729,7 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                       }
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                     >
-                      {PRACTITIONER_SUBTYPES.map((st) => (
+                      {PRACTITIONER_CLINICAL_DISCIPLINES.map((st) => (
                         <option key={st} value={st}>
                           {st}
                         </option>

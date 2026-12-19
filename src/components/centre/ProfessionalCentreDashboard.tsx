@@ -41,8 +41,10 @@ import {
   ProfessionalCredential,
   ProfessionalProfile,
   ProfessionalService,
+  StaffLinkageSummary,
   UserSession,
 } from '../../types';
+import { formatAuthoritativeRoleBadge } from '../../utils/identityDisplay';
 import { api } from '../../services/api';
 import { useCentreRbac } from '../../context/CentreRbacContext';
 import { CorporateManagementView } from '../corporate/CorporateManagementView';
@@ -184,6 +186,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
   const [staffAccounts, setStaffAccounts] = useState<
     Array<{ id: string; name: string; email: string; phone: string; role: string; status: string; last_login?: string }>
   >([]);
+  const [staffLinkageSummary, setStaffLinkageSummary] = useState<StaffLinkageSummary | null>(null);
 
   // Organisation filters
   const [profCategoryFilter, setProfCategoryFilter] = useState<string>('all');
@@ -397,6 +400,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         });
       }
       setStaffAccounts(dash.staff_accounts || []);
+      setStaffLinkageSummary((dash as any).staff_linkage_summary || null);
       if (dash.subscription) setFacilitySub(dash.subscription);
       if (dash.subscription_entitlements) setSubEntitlements(dash.subscription_entitlements);
       if (dash.consultation_config) setConsultationConfig(dash.consultation_config);
@@ -1337,9 +1341,13 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
           <h1 className="text-xl font-bold text-slate-900 mt-0.5">{facility.name}</h1>
           <p className="text-xs text-slate-500 mt-0.5">
             Signed in as <strong className="text-slate-800">{currentUser.name}</strong> (
-            {rbacContext?.role_display_name || currentUser.role}
-            {rbacContext?.practitioner_subtype ? ` · ${rbacContext.practitioner_subtype}` : ''}
-            ) · Unified Subscription:{' '}
+            {currentUser.role_display ||
+              formatAuthoritativeRoleBadge({
+                role: rbacContext?.role_code || currentUser.role,
+                practitionerSubtype: rbacContext?.practitioner_subtype || currentUser.clinical_discipline || currentUser.practitioner_subtype,
+                facilityType: facility.facility_type,
+              })}
+            ) · Email: <span className="font-mono">{currentUser.email}</span> · Unified Subscription:{' '}
             <strong className="uppercase text-emerald-700">{facility.subscription_plan || 'STANDARD'}</strong>
           </p>
         </div>
@@ -1504,8 +1512,14 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   {facility.pharmacy_code} · Plan: {(facility.subscription_plan || 'standard').toUpperCase()}
                 </p>
                 <p className="text-[11px] text-emerald-700 font-medium">
-                  {staffAccounts.length} linked login account(s) under 1 subscription
+                  {staffLinkageSummary?.linked_auth_accounts ?? staffAccounts.length} linked login account(s) under{' '}
+                  {staffLinkageSummary?.subscription_count ?? 1} subscription
                 </p>
+                {staffLinkageSummary && (
+                  <p className="text-[10px] text-slate-500">
+                    {staffLinkageSummary.active_accounts} active · {staffLinkageSummary.pending_invitations} pending invitation
+                  </p>
+                )}
               </div>
 
               <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
@@ -2070,10 +2084,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Organisation Staff &amp; Role Assignments ({staffAccounts.length} under 1 subscription)
+                    Organisation Staff &amp; Role Assignments ({staffLinkageSummary?.linked_auth_accounts ?? staffAccounts.length} under {staffLinkageSummary?.subscription_count ?? 1} subscription)
                   </h4>
                   <p className="text-[11px] text-slate-500">
-                    Facility Administrator, Clinical Director, and Practitioner login credentials linked to {facility.name}.
+                    Staff login accounts and distinct identities linked to {facility.name}.
                   </p>
                 </div>
                 <button
@@ -2098,13 +2112,12 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                     </div>
                     <div className="flex items-center gap-3">
                       <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold uppercase text-[10px]">
-                        {sa.role === 'centre_admin'
-                          ? 'Administrator (Facility Management)'
-                          : sa.role === 'clinical_director'
-                            ? 'Clinical Director (Oversight)'
-                            : sa.role === 'professional'
-                              ? 'Practitioner'
-                              : sa.role}
+                        {(sa as any).role_display ||
+                          formatAuthoritativeRoleBadge({
+                            role: sa.role,
+                            practitionerSubtype: (sa as any).clinical_discipline || (sa as any).practitioner_subtype,
+                            facilityType: facility.facility_type,
+                          })}
                       </span>
                       <span
                         className={`text-[11px] font-bold uppercase ${

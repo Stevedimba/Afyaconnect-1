@@ -69,7 +69,7 @@ export function isValidEmailAddress(email: unknown): boolean {
 
 /**
  * Resolves central platform email identity.
- * Always enforces AfyaConnect | Klinik <info@klinik.co.ke> and Reply-To support@klinik.co.ke
+ * Always enforces AfyaConnect | Klinik Telehealth <info@klinik.co.ke> and Reply-To support@klinik.co.ke
  * and NEVER allows facility, practitioner, or patient overrides.
  */
 export function getCentralEmailIdentity(): {
@@ -90,8 +90,8 @@ export function getCentralEmailIdentity(): {
       process.env.SMTP_FROM_NAME ||
         process.env.FROM_NAME ||
         process.env.MAIL_FROM_NAME ||
-        'AfyaConnect | Klinik'
-    ) || 'AfyaConnect | Klinik';
+        'AfyaConnect | Klinik Telehealth'
+    ) || 'AfyaConnect | Klinik Telehealth';
   const replyTo =
     stripHeaderInjection(
       process.env.SMTP_REPLY_TO ||
@@ -177,6 +177,30 @@ export function getTruehostSmtpConfig(): TruehostSmtpConfig {
     configured,
     missingFields,
     configWarnings,
+  };
+}
+
+export function getEmailConfigHealth(): {
+  smtpConfigured: boolean;
+  resendConfigured: boolean;
+  emailTransportReady: boolean;
+  senderName: string;
+  senderEmail: string;
+  replyToEmail: string;
+  smtpHost: string;
+  smtpPort: number;
+} {
+  const cfg = getTruehostSmtpConfig();
+  const resendConfigured = Boolean(process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim().length > 5);
+  return {
+    smtpConfigured: cfg.configured,
+    resendConfigured,
+    emailTransportReady: cfg.configured || resendConfigured,
+    senderName: cfg.fromName,
+    senderEmail: cfg.fromEmail,
+    replyToEmail: cfg.replyTo,
+    smtpHost: cfg.host || '',
+    smtpPort: cfg.port,
   };
 }
 

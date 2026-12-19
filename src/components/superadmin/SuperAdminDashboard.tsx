@@ -91,6 +91,7 @@ import { SuperAdminFinanceHub } from '../finance/SuperAdminFinanceHub';
 import { KlinikStaffDepartmentsAdminView } from '../klinik/KlinikStaffDepartmentsAdminView';
 import { StockIntelligenceGovernanceView } from './StockIntelligenceGovernanceView';
 import { NotificationCentreView } from './NotificationCentreView';
+import { IdentityHealthAndAuditPanel } from './IdentityHealthAndAuditPanel';
 import { useCreateForm, emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
 import {
   FormFieldError,
@@ -704,6 +705,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             { id: 'facility_governance', label: 'Categories & Services', icon: Layers },
             { id: 'corporate_consultations', label: 'Corporate & Consultations', icon: Briefcase },
             { id: 'centre_rbac', label: 'Centre RBAC & Privacy', icon: ShieldCheck },
+            { id: 'identity_health', label: 'Identity & Email Health', icon: ShieldCheck },
+            { id: 'identity_audit_report', label: 'Identity Audit Report', icon: FileText },
             { id: 'finance:dashboard', label: 'Finance & Wallets', icon: Wallet },
             { id: 'growth:executive', label: 'Growth & Success Centre', icon: TrendingUp },
             { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: FileText },
@@ -746,6 +749,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       {/* Main View Router based on effectiveTab */}
       {effectiveTab === 'notifications_centre' ? (
         <NotificationCentreView />
+      ) : effectiveTab === 'identity_health' || effectiveTab === 'identity_audit_report' ? (
+        <IdentityHealthAndAuditPanel
+          initialMode={effectiveTab === 'identity_audit_report' ? 'report' : 'health'}
+        />
       ) : effectiveTab === 'klinik_staff' ? (
         <KlinikStaffDepartmentsAdminView />
       ) : effectiveTab === 'consultation_payments' ? (

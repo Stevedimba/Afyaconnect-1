@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import {
+  AdminApprovalRequestRecord,
   CentreDepartment,
   CentrePatientRegistration,
   CentrePermissionCategory,
@@ -11,14 +12,23 @@ import {
   ConsultationAppointment,
   FacilityCategoryType,
   FacilityUserAssignment,
+  IdentityAuditLogRecord,
   PermissionAction,
   PharmacyTenant,
   PractitionerSubtype,
+  ProfessionalProfile,
   RecordScope,
   ResolvedCentreRbacContext,
   Role,
+  StaffInvitationRecord,
+  StaffLinkageSummary,
   UserSession,
 } from '../../types/index.ts';
+import {
+  formatAuthoritativeRoleBadge,
+  normalizeAccountStatus,
+  toCanonicalApplicationRole,
+} from '../../utils/identityDisplay.ts';
 import {
   CENTRE_ROLE_CODE_SET,
   CLINICAL_SENSITIVE_CATEGORIES,
@@ -49,6 +59,9 @@ export type RbacDbState = DatabaseState &
       | 'centreDepartments'
       | 'facilityUserAssignments'
       | 'sensitiveRoleChangeRequests'
+      | 'staffInvitations'
+      | 'adminApprovalRequests'
+      | 'identityAuditLogs'
       | 'clinicalBreakGlassGrants'
       | 'centrePatientRegistrations'
       | 'centreClinicalRecords'
@@ -98,6 +111,9 @@ class CentreRbacEngine {
     if (!db.centreDepartments) db.centreDepartments = [];
     if (!db.facilityUserAssignments) db.facilityUserAssignments = [];
     if (!db.sensitiveRoleChangeRequests) db.sensitiveRoleChangeRequests = [];
+    if (!db.staffInvitations) db.staffInvitations = [];
+    if (!db.adminApprovalRequests) db.adminApprovalRequests = [];
+    if (!db.identityAuditLogs) db.identityAuditLogs = [];
     if (!db.clinicalBreakGlassGrants) db.clinicalBreakGlassGrants = [];
     if (!db.centrePatientRegistrations) db.centrePatientRegistrations = [];
     if (!db.centreClinicalRecords) db.centreClinicalRecords = [];
@@ -257,6 +273,10 @@ class CentreRbacEngine {
       }
     }
 
+    // Reconcile Test Medical Center accounts & links deterministically by email/user_id
+    const tmcRecon = this.reconcileTestMedicalCenterAccounts(db);
+    created += tmcRecon.changes;
+
     if (created > 0) {
       storageManager.saveImmediate();
     }
@@ -315,7 +335,7 @@ class CentreRbacEngine {
     branch_ids?: string[];
     assigned_corporate_client_ids?: string[];
     custom_permission_overrides?: CentrePermissionEntry[];
-    status?: 'active' | 'suspended' | 'deactivated';
+    status?: 'active' | 'pending_invitation' | 'suspended' | 'deactivated';
     actor: UserSession;
   }): FacilityUserAssignment {
     const db = this.ensureRbacCollections();
@@ -490,11 +510,20 @@ class CentreRbacEngine {
     }
 
     if (assignment && assignment.status !== 'active') {
+      const errCode =
+        assignment.status === 'pending_invitation'
+          ? 'INVITATION_PENDING'
+          : assignment.status === 'deactivated'
+            ? 'ACCOUNT_DEACTIVATED'
+            : 'ASSIGNMENT_INACTIVE';
       return {
         ok: false,
         status: 403,
-        code: 'ASSIGNMENT_INACTIVE',
-        error: `Your assignment at ${facility.name} is currently ${assignment.status}.`,
+        code: errCode,
+        error:
+          assignment.status === 'pending_invitation'
+            ? `Your invitation for ${facility.name} has not been activated yet. Please set your password using the activation email link.`
+            : `Your assignment at ${facility.name} is currently ${assignment.status}.`,
       };
     }
 
@@ -1081,6 +1110,737 @@ class CentreRbacEngine {
         'Aggregated non-clinical wellness report only. Employee identities, diagnoses, ICD-10 codes, consultation notes, prescriptions, and therapy notes are strictly excluded.',
       generated_at: new Date().toISOString(),
       organizations: orgReports,
+    };
+  }
+
+  /**
+   * Authoritative server-side session hydrator.
+   * Resolves identity strictly by user.id and exact normalized email (NEVER by display name),
+   * enforces active FacilityUserAssignment role precedence over generic 'facility' profile markers,
+   * and attaches practitioner discipline, registration details, and canonical display labels.
+   */
+  public hydrateAuthoritativeUserSession(
+    baseUser: Partial<UserSession> & { id: string },
+    options?: {
+      activeFacilityId?: string;
+      profileRole?: string;
+      appMetadataFacilityRole?: string;
+    }
+  ): UserSession {
+    const db = this.ensureRbacCollections();
+    const emailLower = String(baseUser.email || '').trim().toLowerCase();
+
+    const dbUser =
+      db.users.find((u) => u.id === baseUser.id) ||
+      (emailLower ? db.users.find((u) => u.email?.trim().toLowerCase() === emailLower) : undefined);
+
+    const candidateUserIds = Array.from(
+      new Set(
+        [
+          baseUser.id,
+          dbUser?.id,
+          ...(emailLower
+            ? db.users
+                .filter((u) => u.email?.trim().toLowerCase() === emailLower)
+                .map((u) => u.id)
+            : []),
+        ].filter(Boolean) as string[]
+      )
+    );
+
+    const cleanActiveFac =
+      options?.activeFacilityId && !['all', 'klinik_platform', 'customer_portal'].includes(options.activeFacilityId)
+        ? options.activeFacilityId.trim()
+        : undefined;
+
+    const userAssignments = db.facilityUserAssignments.filter((a) => candidateUserIds.includes(a.user_id));
+
+    let targetFacilityId =
+      cleanActiveFac ||
+      dbUser?.pharmacy_id ||
+      (baseUser.pharmacy_id && !['all', ''].includes(baseUser.pharmacy_id) ? baseUser.pharmacy_id : undefined) ||
+      userAssignments.find((a) => a.status === 'active')?.facility_id ||
+      userAssignments[0]?.facility_id;
+
+    if (!targetFacilityId && emailLower) {
+      const adminFac = db.pharmacies.find(
+        (p) =>
+          p.email?.trim().toLowerCase() === emailLower ||
+          p.administrator_email?.trim().toLowerCase() === emailLower
+      );
+      if (adminFac) targetFacilityId = adminFac.id;
+    }
+
+    const assignment = targetFacilityId
+      ? userAssignments.find((a) => a.facility_id === targetFacilityId) ||
+        db.facilityUserAssignments.find(
+          (a) => candidateUserIds.includes(a.user_id) && a.facility_id === targetFacilityId
+        )
+      : userAssignments[0];
+
+    const facility = targetFacilityId ? db.pharmacies.find((p) => p.id === targetFacilityId) : undefined;
+    const facType = getNormalizedFacilityType(facility);
+
+    // Strictly match ProfessionalProfile by user_id or exact normalized email (NEVER by name)
+    const linkedProf = db.professionals.find(
+      (p) =>
+        (!targetFacilityId || p.facility_id === targetFacilityId) &&
+        (candidateUserIds.includes(p.user_id || '') ||
+          (emailLower && p.email?.trim().toLowerCase() === emailLower))
+    );
+
+    const isGenericRoleMarker = (r?: string | null) => {
+      const lower = String(r || '').trim().toLowerCase();
+      return !lower || lower === 'facility' || lower === 'staff';
+    };
+
+    const isFacilityAdminEmailMatch = Boolean(
+      facility &&
+        emailLower &&
+        (facility.administrator_email?.trim().toLowerCase() === emailLower ||
+          facility.email?.trim().toLowerCase() === emailLower)
+    );
+
+    let effectiveRole: Role;
+    if (assignment?.role_code && !isGenericRoleMarker(assignment.role_code)) {
+      effectiveRole = assignment.role_code;
+    } else if (options?.appMetadataFacilityRole && !isGenericRoleMarker(options.appMetadataFacilityRole)) {
+      effectiveRole = options.appMetadataFacilityRole as Role;
+    } else if (dbUser?.role && !isGenericRoleMarker(dbUser.role)) {
+      effectiveRole = dbUser.role;
+    } else if (options?.profileRole && !isGenericRoleMarker(options.profileRole)) {
+      effectiveRole = options.profileRole as Role;
+    } else if (linkedProf) {
+      effectiveRole = 'professional';
+    } else if (isFacilityAdminEmailMatch) {
+      effectiveRole = facType === 'PROFESSIONAL_CENTRE' ? 'centre_admin' : 'admin';
+    } else if (baseUser.role && !isGenericRoleMarker(baseUser.role)) {
+      effectiveRole = baseUser.role;
+    } else {
+      effectiveRole = 'patient';
+    }
+
+    // Never silently keep 'admin'/'centre_admin' when membership/practitioner record specifies another role
+    if (assignment?.role_code && assignment.role_code !== 'centre_admin' && ['admin', 'centre_admin'].includes(effectiveRole)) {
+      effectiveRole = assignment.role_code;
+    }
+
+    const discipline =
+      assignment?.clinical_discipline ||
+      assignment?.practitioner_subtype ||
+      dbUser?.clinical_discipline ||
+      dbUser?.practitioner_subtype ||
+      baseUser.practitioner_subtype ||
+      linkedProf?.category_name;
+
+    const latestInvite = (db.staffInvitations || [])
+      .filter(
+        (inv) =>
+          (!targetFacilityId || inv.facility_id === targetFacilityId) &&
+          (candidateUserIds.includes(inv.user_id) || (emailLower && inv.email?.toLowerCase() === emailLower))
+      )
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+
+    const rawStatus = assignment?.status || dbUser?.status || baseUser.status || 'active';
+    const canonicalAccountStatus = normalizeAccountStatus(rawStatus, {
+      hasPendingInvite: latestInvite
+        ? ['PENDING', 'QUEUED', 'SENT', 'DELIVERED'].includes(latestInvite.delivery_status)
+        : false,
+      mustChangePassword: dbUser?.must_change_password,
+      lastLogin: dbUser?.last_login || baseUser.last_login,
+    });
+
+    const normalizedSessionStatus: UserSession['status'] =
+      rawStatus === 'deactivated'
+        ? 'deactivated'
+        : rawStatus === 'suspended' || rawStatus === 'pending_invitation'
+          ? 'suspended'
+          : 'active';
+
+    const resolvedName =
+      dbUser?.name ||
+      baseUser.name ||
+      linkedProf?.full_name ||
+      (emailLower ? emailLower.split('@')[0] : 'AfyaConnect User');
+
+    const roleDisplay = formatAuthoritativeRoleBadge({
+      role: effectiveRole,
+      practitionerSubtype: discipline,
+      clinicalDiscipline: discipline,
+      facilityType: facType,
+      isClinicalDirector: Boolean(linkedProf?.is_clinical_director || effectiveRole === 'clinical_director'),
+    });
+
+    const canonicalAppRole =
+      toCanonicalApplicationRole(effectiveRole, facType) || String(effectiveRole).toUpperCase();
+
+    return {
+      ...(dbUser || {}),
+      ...baseUser,
+      id: baseUser.id || dbUser?.id || '',
+      pharmacy_id:
+        targetFacilityId ||
+        dbUser?.pharmacy_id ||
+        baseUser.pharmacy_id ||
+        (effectiveRole === 'superadmin' ? 'klinik_platform' : 'all'),
+      name: resolvedName,
+      email: dbUser?.email || emailLower || baseUser.email || '',
+      phone: dbUser?.phone || baseUser.phone || linkedProf?.phone || '',
+      role: effectiveRole,
+      application_role: canonicalAppRole,
+      role_display: roleDisplay,
+      status: normalizedSessionStatus,
+      account_status: canonicalAccountStatus,
+      mfa_enabled: dbUser?.mfa_enabled ?? baseUser.mfa_enabled ?? false,
+      must_change_password: dbUser?.must_change_password ?? baseUser.must_change_password,
+      last_login: dbUser?.last_login || baseUser.last_login,
+      practitioner_subtype: (discipline as PractitionerSubtype | undefined) || dbUser?.practitioner_subtype,
+      clinical_discipline: discipline,
+      professional_designation: discipline,
+      registration_number: dbUser?.registration_number || linkedProf?.registration_number,
+      licensing_body: dbUser?.licensing_body || linkedProf?.licensing_body,
+      auth_provider_linked: dbUser?.auth_provider_linked ?? true,
+      membership_id: assignment?.id,
+      department_ids: assignment?.department_ids || dbUser?.department_ids || baseUser.department_ids || [],
+      branch_ids: assignment?.branch_ids || dbUser?.branch_ids || baseUser.branch_ids || [],
+      assigned_corporate_client_ids:
+        assignment?.assigned_corporate_client_ids ||
+        dbUser?.assigned_corporate_client_ids ||
+        baseUser.assigned_corporate_client_ids ||
+        [],
+      assigned_facility_ids: userAssignments.filter((a) => a.status === 'active').map((a) => a.facility_id),
+    };
+  }
+
+  public recordIdentityAudit(params: {
+    facility_id?: string;
+    actor?: Pick<UserSession, 'id' | 'name' | 'role'>;
+    actor_user_id?: string;
+    actor_name?: string;
+    actor_role?: string;
+    action?: IdentityAuditLogRecord['action'];
+    event_type?: IdentityAuditLogRecord['action'];
+    outcome?: 'success' | 'allowed' | 'denied' | 'failed';
+    ip_address?: string;
+    user_agent?: string;
+    target_user_id?: string;
+    target_email?: string;
+    details: string | Record<string, unknown>;
+    metadata?: Record<string, unknown>;
+  }): IdentityAuditLogRecord {
+    const db = this.ensureRbacCollections();
+    const resolvedAction = (params.action || params.event_type || 'STAFF_CREATED') as IdentityAuditLogRecord['action'];
+    const actorId = params.actor?.id || params.actor_user_id || 'system';
+    const actorName = params.actor?.name || params.actor_name || 'System';
+    const actorRole = params.actor?.role
+      ? formatAuthoritativeRoleBadge({ role: params.actor.role })
+      : params.actor_role || 'SYSTEM';
+    const detailsText =
+      typeof params.details === 'string'
+        ? params.details
+        : JSON.stringify(params.details);
+    const mergedMeta: Record<string, unknown> | undefined =
+      typeof params.details === 'object' && params.details !== null
+        ? { ...params.details, ...(params.metadata || {}), ...(params.outcome ? { outcome: params.outcome } : {}) }
+        : params.metadata;
+
+    const record: IdentityAuditLogRecord = {
+      id: `id-audit-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      facility_id: params.facility_id,
+      actor_id: actorId,
+      actor_name: actorName,
+      actor_role: actorRole,
+      action: resolvedAction,
+      target_user_id: params.target_user_id,
+      target_email: params.target_email ? params.target_email.trim().toLowerCase() : undefined,
+      details: detailsText,
+      metadata: mergedMeta,
+      created_at: new Date().toISOString(),
+    };
+    db.identityAuditLogs.unshift(record);
+    if (db.identityAuditLogs.length > 2000) {
+      db.identityAuditLogs.length = 2000;
+    }
+    storageManager.scheduleSave();
+    return record;
+  }
+
+  public getFacilityStaffRosterAndLinkage(facilityId: string): {
+    summary: StaffLinkageSummary;
+    members: Array<{
+      user_id: string;
+      membership_id?: string;
+      name: string;
+      email: string;
+      phone: string;
+      role_code: Role;
+      application_role: string;
+      role_display: string;
+      practitioner_subtype?: string;
+      clinical_discipline?: string;
+      registration_number?: string;
+      licensing_body?: string;
+      professional_profile_id?: string;
+      account_status: 'ACTIVE' | 'PENDING_INVITATION' | 'SUSPENDED' | 'DEACTIVATED';
+      raw_status: string;
+      auth_provider_linked: boolean;
+      last_login?: string;
+      invite_status?: StaffInvitationRecord['delivery_status'];
+      invite_error?: string;
+      invite_sent_at?: string;
+      invite_expires_at?: string;
+    }>;
+    staffRecords: Array<{
+      user: UserSession;
+      assignment?: FacilityUserAssignment;
+      effective_role: Role;
+      professional?: ProfessionalProfile;
+      account_status: 'ACTIVE' | 'PENDING_INVITATION' | 'SUSPENDED' | 'DEACTIVATED';
+    }>;
+  } {
+    const db = this.ensureRbacCollections();
+    const facility = db.pharmacies.find((p) => p.id === facilityId);
+    const facType = getNormalizedFacilityType(facility);
+
+    const assignments = db.facilityUserAssignments.filter((a) => a.facility_id === facilityId);
+    const facilityUsers = db.users.filter((u) => u.pharmacy_id === facilityId);
+    const facilityProfs = db.professionals.filter((p) => p.facility_id === facilityId);
+    const facilityInvites = (db.staffInvitations || []).filter((i) => i.facility_id === facilityId);
+
+    const memberMap = new Map<string, { user?: UserSession; assignment?: FacilityUserAssignment }>();
+    for (const u of facilityUsers) {
+      memberMap.set(u.id, { user: u });
+    }
+    for (const a of assignments) {
+      const existing = memberMap.get(a.user_id);
+      const u = existing?.user || db.users.find((x) => x.id === a.user_id);
+      memberMap.set(a.user_id, { user: u, assignment: a });
+    }
+
+    const members: Array<{
+      user_id: string;
+      membership_id?: string;
+      name: string;
+      email: string;
+      phone: string;
+      role_code: Role;
+      application_role: string;
+      role_display: string;
+      practitioner_subtype?: string;
+      clinical_discipline?: string;
+      registration_number?: string;
+      licensing_body?: string;
+      professional_profile_id?: string;
+      account_status: 'ACTIVE' | 'PENDING_INVITATION' | 'SUSPENDED' | 'DEACTIVATED';
+      raw_status: string;
+      auth_provider_linked: boolean;
+      last_login?: string;
+      invite_status?: StaffInvitationRecord['delivery_status'];
+      invite_error?: string;
+      invite_sent_at?: string;
+      invite_expires_at?: string;
+    }> = [];
+    const staffRecords: Array<{
+      user: UserSession;
+      assignment?: FacilityUserAssignment;
+      effective_role: Role;
+      professional?: ProfessionalProfile;
+      account_status: 'ACTIVE' | 'PENDING_INVITATION' | 'SUSPENDED' | 'DEACTIVATED';
+    }> = [];
+
+    for (const [uid, entry] of memberMap.entries()) {
+      const u = entry.user;
+      const a = entry.assignment;
+      if (!u && !a) continue;
+
+      const emailLower = String(u?.email || '').trim().toLowerCase();
+      // Strictly match practitioner profile by user_id or normalized email — NEVER by name
+      const linkedProf = facilityProfs.find(
+        (p) =>
+          p.user_id === uid ||
+          (emailLower && p.email && p.email.trim().toLowerCase() === emailLower)
+      );
+
+      const latestInvite = facilityInvites
+        .filter((inv) => inv.user_id === uid || (emailLower && inv.email.trim().toLowerCase() === emailLower))
+        .sort((x, y) => y.created_at.localeCompare(x.created_at))[0];
+
+      const effectiveRole = (a?.role_code || u?.role || (linkedProf ? 'professional' : 'assistant')) as Role;
+      const canonicalRole = toCanonicalApplicationRole(effectiveRole, facType) || String(effectiveRole).toUpperCase();
+      const discipline =
+        a?.clinical_discipline ||
+        a?.practitioner_subtype ||
+        u?.clinical_discipline ||
+        u?.practitioner_subtype ||
+        linkedProf?.category_name;
+
+      const rawStatus = a?.status || u?.status || 'active';
+      const accountStatus = normalizeAccountStatus(rawStatus, {
+        hasPendingInvite: latestInvite ? ['PENDING', 'QUEUED', 'SENT', 'DELIVERED'].includes(latestInvite.delivery_status) : false,
+        mustChangePassword: u?.must_change_password,
+        lastLogin: u?.last_login,
+      });
+
+      const hasSupabaseAdmin =
+        typeof process !== 'undefined' &&
+        Boolean((process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim());
+      const isAuthLinked = Boolean(
+        u &&
+          rawStatus !== 'deactivated' &&
+          (!hasSupabaseAdmin || u.auth_provider_linked !== false) &&
+          (u.id || emailLower)
+      );
+
+      members.push({
+        user_id: uid,
+        membership_id: a?.id,
+        name: u?.name || linkedProf?.full_name || 'Facility Staff',
+        email: emailLower,
+        phone: u?.phone || linkedProf?.phone || '',
+        role_code: effectiveRole,
+        application_role: canonicalRole,
+        role_display: formatAuthoritativeRoleBadge({
+          role: effectiveRole,
+          practitionerSubtype: discipline,
+          clinicalDiscipline: discipline,
+          facilityType: facType,
+          isClinicalDirector: linkedProf?.is_clinical_director || effectiveRole === 'clinical_director',
+        }),
+        practitioner_subtype: discipline,
+        clinical_discipline: discipline,
+        registration_number: u?.registration_number || linkedProf?.registration_number,
+        licensing_body: u?.licensing_body || linkedProf?.licensing_body,
+        professional_profile_id: linkedProf?.id,
+        account_status: accountStatus,
+        raw_status: rawStatus,
+        auth_provider_linked: isAuthLinked,
+        last_login: u?.last_login,
+        invite_status: latestInvite?.delivery_status,
+        invite_error: latestInvite?.error_message,
+        invite_sent_at: latestInvite?.sent_at || latestInvite?.last_attempt_at,
+        invite_expires_at: latestInvite?.expires_at,
+      });
+
+      const synthUser: UserSession = u || {
+        id: uid,
+        pharmacy_id: facilityId,
+        name: linkedProf?.full_name || 'Facility Staff',
+        email: emailLower,
+        role: effectiveRole,
+        phone: linkedProf?.phone || '',
+        status: rawStatus === 'suspended' ? 'suspended' : rawStatus === 'deactivated' ? 'deactivated' : 'active',
+        account_status: accountStatus,
+        mfa_enabled: false,
+      };
+      staffRecords.push({
+        user: synthUser,
+        assignment: a,
+        effective_role: effectiveRole,
+        professional: linkedProf,
+        account_status: accountStatus,
+      });
+    }
+
+    const activeSubs = (db.facilitySubscriptions || []).filter((s) => s.facility_id === facilityId);
+    const facSub = (facility as any)?.subscription;
+    const subscriptionCount = activeSubs.length > 0 ? activeSubs.length : facSub || facility?.subscription_plan ? 1 : 0;
+    const subscriptionStatus =
+      activeSubs[0]?.status || facSub?.status || (facility as any)?.subscription_status || 'ACTIVE';
+
+    const linkedProfileIds = new Set(members.map((m) => m.professional_profile_id).filter(Boolean));
+    const unlinkedProfiles = facilityProfs.filter((p) => !p.user_id || !linkedProfileIds.has(p.id));
+
+    return {
+      summary: {
+        facility_id: facilityId,
+        subscription_count: subscriptionCount,
+        subscription_status: String(subscriptionStatus).toUpperCase(),
+        total_staff_records: members.length,
+        linked_auth_accounts: members.filter((m) => m.auth_provider_linked).length,
+        active_accounts: members.filter((m) => m.account_status === 'ACTIVE').length,
+        pending_invitations: members.filter((m) => m.account_status === 'PENDING_INVITATION').length,
+        suspended_accounts: members.filter((m) => m.account_status === 'SUSPENDED').length,
+        deactivated_accounts: members.filter((m) => m.account_status === 'DEACTIVATED').length,
+        practitioner_profiles_count: facilityProfs.length,
+        unlinked_profiles_count: unlinkedProfiles.length,
+      },
+      members,
+      staffRecords,
+    };
+  }
+
+  /**
+   * Deterministic, idempotent reconciliation for Test Medical Center (e332394b-09bf-462d-8089-b192c096a4dc).
+   * Guarantees all 6 confirmed accounts remain distinct by email/user_id (never merging the two Dr. John Test users),
+   * repairs orphaned placeholder practitioner links, and aligns roles and memberships.
+   */
+  public reconcileTestMedicalCenterAccounts(dbInput?: RbacDbState): {
+    changes: number;
+    reconciled_emails: string[];
+  } {
+    const db = dbInput || this.ensureRbacCollections();
+    const TMC_ID = 'e332394b-09bf-462d-8089-b192c096a4dc';
+    const tmc = db.pharmacies.find((p) => p.id === TMC_ID);
+    if (!tmc) return { changes: 0, reconciled_emails: [] };
+
+    let changes = 0;
+    const now = new Date().toISOString();
+
+    const confirmedStaff: Array<{
+      id: string;
+      name: string;
+      email: string;
+      phone: string;
+      role: Role;
+      practitioner_subtype?: PractitionerSubtype;
+      registration_number?: string;
+      licensing_body?: string;
+      prof_id?: string;
+    }> = [
+      {
+        id: 'user-tmc-jane-test-2026',
+        name: 'Dr. Jane Test',
+        email: 'stevedimba+test2@gmail.com',
+        phone: '+254700000002',
+        role: 'professional',
+        practitioner_subtype: 'General Practitioner',
+        registration_number: 'KMPDC/B67890/2026',
+        licensing_body: 'KMPDC',
+        prof_id: 'prof-tmc-jane-test-2026',
+      },
+      {
+        id: 'user-tmc-admin-2026',
+        name: 'Dr. John Test',
+        email: 'stevedimba+testmed@gmail.com',
+        phone: '+254712000000',
+        role: 'centre_admin',
+      },
+      {
+        id: 'user-tmc-john-doc-2026',
+        name: 'Dr. John Test',
+        email: 'stevedimba+doc@gmail.com',
+        phone: '+254700000012',
+        role: 'professional',
+        practitioner_subtype: 'General Practitioner',
+        registration_number: 'KMPDC/A12345/2026',
+        licensing_body: 'KMPDC',
+        prof_id: 'prof-tmc-john-doc-2026',
+      },
+      {
+        id: 'user-tmc-alice-test-2026',
+        name: 'Alice Test',
+        email: 'stevedimba+test3@gmail.com',
+        phone: '+254700000003',
+        role: 'receptionist',
+      },
+      {
+        id: 'user-tmc-bob-test-2026',
+        name: 'Bob Test',
+        email: 'stevedimba+test4@gmail.com',
+        phone: '+254700000004',
+        role: 'receptionist',
+      },
+      {
+        id: 'user-tmc-grace-test-2026',
+        name: 'Grace TEST',
+        email: 'stevedimba+test5@gmail.com',
+        phone: '+254700000005',
+        role: 'intake_officer',
+      },
+    ];
+
+    const systemActor: UserSession = {
+      id: 'system-reconciliation',
+      pharmacy_id: TMC_ID,
+      name: 'AfyaConnect Identity Reconciliation',
+      email: 'support@klinik.co.ke',
+      role: 'superadmin',
+      phone: '',
+      status: 'active',
+      mfa_enabled: false,
+    };
+
+    for (const spec of confirmedStaff) {
+      let usr = db.users.find((u) => u.email?.trim().toLowerCase() === spec.email);
+      if (!usr) {
+        usr = {
+          id: spec.id,
+          pharmacy_id: TMC_ID,
+          name: spec.name,
+          email: spec.email,
+          phone: spec.phone,
+          role: spec.role,
+          status: 'active',
+          account_status: 'ACTIVE',
+          mfa_enabled: false,
+          temp_password: 'Afya#2026Secure',
+          must_change_password: false,
+          auth_provider_linked: true,
+          ...(spec.practitioner_subtype
+            ? {
+                practitioner_subtype: spec.practitioner_subtype,
+                clinical_discipline: spec.practitioner_subtype,
+                professional_designation: spec.practitioner_subtype,
+                registration_number: spec.registration_number,
+                licensing_body: spec.licensing_body,
+              }
+            : {}),
+          created_at: now,
+        };
+        db.users.push(usr);
+        changes += 1;
+      } else {
+        if (usr.role !== spec.role) {
+          usr.role = spec.role;
+          changes += 1;
+        }
+        if (usr.pharmacy_id !== TMC_ID) {
+          usr.pharmacy_id = TMC_ID;
+          changes += 1;
+        }
+        if (usr.status !== 'active') {
+          usr.status = 'active';
+          changes += 1;
+        }
+        if (usr.account_status !== 'ACTIVE') {
+          usr.account_status = 'ACTIVE';
+          changes += 1;
+        }
+        if (spec.practitioner_subtype && usr.practitioner_subtype !== spec.practitioner_subtype) {
+          usr.practitioner_subtype = spec.practitioner_subtype;
+          usr.clinical_discipline = spec.practitioner_subtype;
+          usr.professional_designation = spec.practitioner_subtype;
+          usr.registration_number = spec.registration_number || usr.registration_number;
+          usr.licensing_body = spec.licensing_body || usr.licensing_body;
+          changes += 1;
+        }
+        if (!spec.practitioner_subtype && usr.practitioner_subtype) {
+          delete usr.practitioner_subtype;
+          delete usr.clinical_discipline;
+          delete usr.professional_designation;
+          changes += 1;
+        }
+      }
+
+      const existingAssn = db.facilityUserAssignments.find(
+        (a) => a.user_id === usr!.id && a.facility_id === TMC_ID
+      );
+      if (
+        !existingAssn ||
+        existingAssn.role_code !== spec.role ||
+        existingAssn.status !== 'active' ||
+        (spec.practitioner_subtype && existingAssn.practitioner_subtype !== spec.practitioner_subtype)
+      ) {
+        this.upsertAssignment({
+          user_id: usr.id,
+          facility_id: TMC_ID,
+          role_code: spec.role,
+          practitioner_subtype: spec.practitioner_subtype,
+          status: 'active',
+          actor: systemActor,
+        });
+        changes += 1;
+      }
+
+      // Ensure practitioner profile exists & is linked strictly by user_id & email for PRACTITIONER roles ONLY
+      if (spec.role === 'professional' && spec.prof_id) {
+        const linkedProf = db.professionals.find(
+          (p) =>
+            p.facility_id === TMC_ID &&
+            (p.user_id === usr!.id || p.email?.trim().toLowerCase() === spec.email)
+        );
+        if (!linkedProf) {
+          db.professionals.push({
+            id: spec.prof_id,
+            user_id: usr.id,
+            facility_id: TMC_ID,
+            facility_name: tmc.name,
+            category_id: 'cat-gp-doctor',
+            category_name: spec.practitioner_subtype || 'General Practitioner',
+            category_slug: 'general-practitioner',
+            full_name: spec.name,
+            title: 'General Practitioner & Medical Officer',
+            bio: `Licensed General Practitioner at ${tmc.name}.`,
+            qualifications: ['MBChB', 'KMPDC Registered Practitioner'],
+            registration_number: spec.registration_number || 'KMPDC/A12345/2026',
+            licensing_body: spec.licensing_body || 'KMPDC',
+            years_experience: 7,
+            specializations: ['General Practice', 'Primary Care', 'Telehealth'],
+            languages: ['English', 'Swahili'],
+            consultation_fee_kes: 1150,
+            physical_enabled: true,
+            phone_enabled: true,
+            video_enabled: true,
+            chat_enabled: true,
+            verification_status: 'verified',
+            verification_state: 'APPROVED',
+            regulatory_verification_status: 'verified',
+            status: 'active',
+            email: spec.email,
+            phone: spec.phone,
+            created_at: now,
+            updated_at: now,
+          });
+          changes += 1;
+        } else {
+          if (linkedProf.user_id !== usr.id) {
+            linkedProf.user_id = usr.id;
+            changes += 1;
+          }
+          if (linkedProf.email?.toLowerCase() !== spec.email) {
+            linkedProf.email = spec.email;
+            changes += 1;
+          }
+        }
+      }
+    }
+
+    // Re-link any consultations/payments that referenced the legacy unlinked placeholder prof-tmc-gp-*
+    const phantomProfs = db.professionals.filter(
+      (p) => p.facility_id === TMC_ID && p.email?.trim().toLowerCase() === 'stevedimba+testgp@gmail.com'
+    );
+    if (phantomProfs.length > 0) {
+      const targetProf = db.professionals.find(
+        (p) => p.facility_id === TMC_ID && p.email?.trim().toLowerCase() === 'stevedimba+doc@gmail.com'
+      );
+      const phantomIds = new Set(phantomProfs.map((p) => p.id));
+      if (targetProf) {
+        for (const appt of db.consultationAppointments || []) {
+          if (appt.facility_id === TMC_ID && phantomIds.has(appt.professional_id)) {
+            appt.professional_id = targetProf.id;
+            appt.professional_name = targetProf.full_name;
+            appt.professional_reg_number = targetProf.registration_number;
+            changes += 1;
+          }
+        }
+        for (const cpay of (db as any).consultationPaymentSubmissions || []) {
+          if (cpay.facility_id === TMC_ID && phantomIds.has(cpay.professional_id)) {
+            cpay.professional_id = targetProf.id;
+            cpay.professional_name = targetProf.full_name;
+            changes += 1;
+          }
+        }
+        db.professionals = db.professionals.filter((p) => !phantomIds.has(p.id));
+        changes += 1;
+      }
+    }
+
+    // Ensure stevedimba+testmed@gmail.com (FACILITY_ADMIN) is NOT mistakenly attached as a practitioner profile
+    const adminProfConflict = db.professionals.find(
+      (p) => p.facility_id === TMC_ID && p.email?.trim().toLowerCase() === 'stevedimba+testmed@gmail.com'
+    );
+    if (adminProfConflict && !adminProfConflict.user_id) {
+      db.professionals = db.professionals.filter((p) => p.id !== adminProfConflict.id);
+      changes += 1;
+    }
+
+    if (changes > 0) {
+      storageManager.scheduleSave();
+    }
+
+    return {
+      changes,
+      reconciled_emails: confirmedStaff.map((s) => s.email),
     };
   }
 }

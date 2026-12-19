@@ -34,7 +34,7 @@ export function getNotificationConfig(): NotificationPlatformConfig {
       process.env.SMTP_FROM_NAME ||
       process.env.FROM_NAME ||
       process.env.MAIL_FROM_NAME ||
-      'AfyaConnect | Klinik'
+      'AfyaConnect | Klinik Telehealth'
     ).trim(),
     mailReplyTo: (
       process.env.SMTP_REPLY_TO ||
@@ -182,16 +182,21 @@ const EMAIL_SPECS: EmailSpecItem[] = [
     name: 'Facility Staff Invitation',
     description: 'Sends single-use 48-hour invitation link to new facility staff member.',
     required_vars: ['staff_name', 'facility_name', 'role_label', 'invite_url'],
-    subject: (v) => `Invitation to join ${v.facility_name} on AfyaConnect`,
-    headline: (v) => `You have been invited to ${v.facility_name}`,
+    subject: (v) => `Activate your ${v.facility_name} staff account on AfyaConnect`,
+    headline: (v) => `Welcome to ${v.facility_name}`,
     bodyHtml: (v) => `
       <p style="margin:0 0 14px;">Hello <strong>${v.staff_name}</strong>,</p>
-      <p style="margin:0 0 14px;"><strong>${v.facility_name}</strong> has provisioned your staff profile as <strong>${v.role_label}</strong> on AfyaConnect.</p>
-      <p style="margin:0 0 14px;">Accept your invitation and set your private password using the secure link below. This link expires in <strong>48 hours</strong> and can only be used once.</p>
+      <p style="margin:0 0 14px;"><strong>${v.facility_name}</strong> has provisioned your staff account on <strong>AfyaConnect | Klinik Telehealth</strong>.</p>
+      <table style="width:100%;border-collapse:collapse;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;margin:0 0 16px;">
+        <tr><td style="padding:8px 12px;font-size:13px;"><strong>Facility:</strong> ${v.facility_name}</td></tr>
+        <tr><td style="padding:8px 12px;font-size:13px;border-top:1px solid #e2e8f0;"><strong>Assigned Role:</strong> ${v.role_label}${v.clinical_discipline ? ` · ${v.clinical_discipline}` : ''}</td></tr>
+        ${v.recipient_email ? `<tr><td style="padding:8px 12px;font-size:13px;border-top:1px solid #e2e8f0;"><strong>Sign-In Email:</strong> ${v.recipient_email}</td></tr>` : ''}
+      </table>
+      <p style="margin:0 0 14px;">Activate your account and set your private password using the single-use link below. This link expires in <strong>48 hours</strong> and cannot be reused after activation.</p>
     `,
-    ctaLabel: 'Accept Staff Invitation',
+    ctaLabel: 'Activate Account & Set Password',
     ctaUrlKey: 'invite_url',
-    secondaryNote: 'Never share your activation link or password with anyone, including facility colleagues.',
+    secondaryNote: 'For your security, temporary passwords are never emailed in plaintext. Never share your activation link or password with anyone.',
   },
   {
     event_key: 'staff_onboarded',
@@ -1485,7 +1490,7 @@ export function renderEmailTemplate(
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
                   <td style="font-size:18px;font-weight:700;color:#0f172a;letter-spacing:-0.01em;">
-                    ${logoMarkup}AfyaConnect <span style="font-weight:500;color:#64748b;font-size:13px;">| Klinik</span>
+                    ${logoMarkup}AfyaConnect <span style="font-weight:500;color:#64748b;font-size:13px;">| Klinik Telehealth</span>
                   </td>
                   <td align="right" style="font-size:11px;font-weight:700;color:${theme.badgeText};background-color:${theme.softBg};padding:4px 10px;border-radius:6px;">
                     ${theme.label}
@@ -1520,7 +1525,7 @@ export function renderEmailTemplate(
           </tr>
           <tr>
             <td style="padding:20px 28px;background-color:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#64748b;">
-              <p style="margin:0 0 4px;font-weight:700;color:#0f172a;">AfyaConnect | Klinik</p>
+              <p style="margin:0 0 4px;font-weight:700;color:#0f172a;">AfyaConnect | Klinik Telehealth</p>
               <p style="margin:0 0 4px;color:#475569;">Operated by Klinik Telehealth Ltd.</p>
               <p style="margin:0 0 6px;color:#475569;">
                 Website: <a href="${escapeHtml(cfg.appBaseUrl)}" style="color:#0f172a;text-decoration:underline;">${escapeHtml(cfg.appBaseUrl)}</a>
@@ -1549,7 +1554,7 @@ export function renderEmailTemplate(
 </html>`;
 
   const plainText = [
-    'AfyaConnect | Klinik',
+    'AfyaConnect | Klinik Telehealth',
     'Operated by Klinik Telehealth Ltd.',
     subject,
     '',
